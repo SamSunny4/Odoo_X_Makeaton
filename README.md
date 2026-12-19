@@ -77,7 +77,7 @@ Use **Home** to find the next pickup, **My schedule** for training notes and wea
 
 ## Optional tools
 
-- The [standalone chatbot](chatbox/README.md) runs separately on port 8010. Its sandbox leads remain outside Django.
+- The [chatbot](chatbox/README.md) is connected on the landing page via `POST /chat/` (deduplicating repeat leads and linking `web_enquiry` for registration) and can also run standalone on port 8010 for isolated testing.
 - The [voice receptionist](ai_calling/README.md) runs in a separate notebook. Review the JSON export and paste up to 50 fictional calls into **Home → Import voice leads**. Exact retries are skipped. No live phone or WhatsApp integration is configured.
 
 ## Verify changes
@@ -92,7 +92,7 @@ Django uses cached templates with debugging disabled. Restart the local server a
 
 ## Project history
 
-The [original brief](ProblemSatement.md), [initial scope](Enhanced_Problem_Statement.md), [implementation plan](Implementation_Plan.md), [hackathon audit](plan/06_Hackathon_Audit.md) and [historical worktree notes](docs/worktrees.md) describe earlier stages. Use the project guide above for current behaviour.
+The [original brief](ProblemSatement.md), [initial scope](Enhanced_Problem_Statement.md), [implementation plan](Implementation_Plan.md), [hackathon audit](plan/06_Hackathon_Audit.md), [workflow audit & resolution status](docs/workflow-audit.md) and [historical worktree notes](docs/worktrees.md) describe earlier reviews and fixes. Use the project guide above for current behaviour.
 
 ## Remove a disposable demo
 

@@ -60,8 +60,8 @@ URL (urls.py) → View (views.py: auth/role/CSRF) → Form/Validator (forms.py, 
 | **Routing & config** | Global URLs, settings, `DEBUG = False`, per-checkout session/CSRF cookie names | `config/urls.py`, `config/settings.py`, `config/wsgi.py` |
 | **Auth & roles** | Single-group RBAC (`admin`, `instructor`, `learner`) via `@require_role(...)` | `core/roles.py` |
 | **Domain data** | Shared courses, money formatting, `Learner`, `Instructor`, `Vehicle` | `core/courses.py`, `core/models.py`, `core/templatetags/core_money.py` |
-| **Office & ledger** | Registration, OTP (`offline` / `firebase`), intake, atomic enrolment, exact integer-paise payments, demo student checkout, licence date clamping, callbacks | `office/models.py`, `office/services.py`, `office/forms.py`, `office/validators.py`, `office/otp.py`, `office/views.py` |
-| **Timetable & fleet** | Daily/week schedule, conflict checks, 3-hour cancel rule, breakdown recovery, RTO test checklists & post-test odometer/issue reporting (with demo mode preview), vehicle and instructor checks, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
+| **Office & ledger** | Registration, OTP (`offline` / `firebase`), intake, atomic enrolment, exact integer-paise charges/payments (`confirmed` / `demo` / `reversed`), audited voids/reversals, licence date clamping, callbacks, landing-page chatbox endpoint (`/chat/`) | `office/models.py`, `office/services.py`, `office/forms.py`, `office/validators.py`, `office/otp.py`, `office/views.py` |
+| **Timetable & fleet** | Daily/week schedule, optional move proposals, conflict & pickup-buffer checks, optimistic-lock `version` checks, `InstructorBlock` emergency unavailability, overdue outcome review queue, `ContactAttempt` call tracking, 3-hour cancel rule, breakdown recovery, RTO test checklists & post-test odometer/issue reporting (with demo mode preview), vehicle and instructor onboarding checks, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/recovery.py`, `timetable/leave_views.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
 | **Academy** | Learner bookings and account recovery, quizzes, family links, private files, tests, schedule updates, call import and reporting | `academy/booking.py`, `academy/learning.py`, `academy/mock.py`, `academy/alerts.py`, `academy/intake.py`, `academy/operations.py` |
 | **Learner portraits** | Bounded uploads, private portrait access, replacement and course closure | `core/uploads.py`, `academy/portraits.py`, `academy/learning.py`, `office/views.py`, `timetable/services.py` |
 | **Revenue** | Office-only totals, period comparison, chart intervals and CSV export | `core/views.py`, `office/services.py`, `office/revenue.py`, `core/templates/core/revenue.html`, `core/static/core/revenue.js` |
@@ -90,9 +90,12 @@ erDiagram
     Learner ||--o{ Callback : "follow-up"
     Learner ||--o{ Lesson : "books"
 
-    Instructor ||--o| InstructorProfile : "compliance"
+    Instructor ||--o| InstructorProfile : "compliance & onboarding"
     Instructor ||--o{ InstructorLeave : "takes"
+    Instructor ||--o{ LeaveRequest : "applies"
+    Instructor ||--o{ InstructorBlock : "unavailable"
     Instructor ||--o{ Lesson : "teaches"
+    Lesson ||--o{ ContactAttempt : "call log"
 
     Vehicle ||--o| VehicleProfile : "compliance"
     Vehicle ||--o{ VehicleOutage : "outages"
@@ -110,7 +113,9 @@ erDiagram
 
 - SQLite uses `IMMEDIATE` transactions. Booking checks and writes run together so competing reservations see the latest committed schedule.
 - A paid lesson uses a credit. Free trials and test-car reservations occupy time without spending paid lesson credits. Slot checks cover shifts, leave, pickup time, learner availability, vehicle eligibility, outages and conflicting reservations. See [school operations](docs/operations.md) for cancellation and recovery rules.
-- Charge and payment amounts use integer paise. Unique request keys protect against duplicate submissions. Each learner can have one initial charge. Extra charges and additional credits are recorded together. Payment recording rejects overpayment.
+- Charge and payment amounts use integer paise. Unique request keys protect against duplicate submissions (including `Fuel` and `Fine`). Each learner can have one initial charge. Extra charges and additional credits are recorded together (and reopen `completed` courses). `Payment.status` keeps `demo` checkouts and `reversed` entries out of balances, collections, and revenue; voided charges are similarly excluded.
+- Office booking/outcome mutations validate `version` tokens under `select_for_update()` inside `transaction.atomic()`. Optional office moves populate `Lesson.proposed_*` fields so the original confirmed booking and official RTO `test_date` remain intact until acceptance.
+- Completed lessons snapshot `instructor_rate_paise` at completion for stable historical payroll. `AccountAccess` and `InstructorProfile` record onboarding error details and confirmed invitation delivery timestamps.
 - Licence reminders use calendar months and clamp the day to the final valid day of the target month.
 
 ### Weather and instructor workflow
@@ -166,7 +171,7 @@ The shared layout lives in `templates/base.html`. Theme tokens in `static/core/b
 
 | Tool | Boundary |
 | --- | --- |
-| [FAQ sandbox](chatbox/README.md) | Separate server on port 8010. Reads course definitions and stores sandbox leads locally. No website connection. |
+| [Chatbox](chatbox/README.md) | Connected on the landing page via `POST /chat/` (with per-day fingerprint dedup and `web_enquiry` session linking). Also runs standalone on port 8010 saving leads locally. |
 | [Voice receptionist](ai_calling/README.md) | Separate notebook. Office staff can review exported JSON and manually import up to 50 calls at a time through `/academy/calls/`. |
 
 See [verification commands](README.md#verify-changes) for checks and tests.

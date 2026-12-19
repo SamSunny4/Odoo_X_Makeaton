@@ -8,11 +8,12 @@ Sign in as office staff. Choose **Today**, **7 days**, **30 days**, **90 days** 
 
 | Figure | Calculation |
 | --- | --- |
-| Collected | Sum of payments by payment date, including receipts for government fees |
-| Billed | Sum of charges by charge date, including course fees, extras and licence fees |
+| Collected | Sum of **confirmed** payments by payment date, including receipts for government fees. Simulated `demo` checkouts and `reversed` payments are excluded. |
+| Billed | Sum of non-voided charges by charge date, including course fees, extras and licence fees |
 | Change | Selected total minus the preceding period of the same length. Today compares with yesterday. All time has no comparison. |
-| Average payment | Total collected divided by payment count, rounded to the nearest paise |
-| Outstanding today | All charges to date less payments to date across enrolled learners. This amount stays fixed when the period changes. |
+| Average payment | Total confirmed collections divided by confirmed payment count, rounded to the nearest paise |
+| Outstanding today | Non-voided charges to date less confirmed payments to date across **active** (non-withdrawn) enrolled learners. Withdrawn balances appear separately on Collections. This amount stays fixed when the period changes. |
+| Fuel logged / Fines | Actual fuel purchases and traffic fines logged in `/academy/operations/` during the selected window |
 | Estimated net cash | Collections less recorded maintenance and the current daily rate of active vehicles multiplied by the selected day count |
 | After maintenance | All-time receipts less maintenance. No historical operating rates are available. |
 
@@ -30,4 +31,4 @@ A learner can pay this week for a course billed last month. Collections can ther
 
 On a fresh demo database, four course charges of ₹7,500 total ₹30,000. One UPI payment of ₹3,750 leaves ₹26,250 outstanding. Record a partial payment from a different learner, then compare the changed total, payment ring and CSV. Select **90 days** to include the seeded maintenance entry from 60 days ago.
 
-The cash figure is an operating estimate. Actual fuel purchases and payroll appear separately in performance reports. Payroll uses completed teaching minutes at the instructor's current hourly rate. Internal test reservations are excluded from teaching hours. The app does not calculate GST or move money.
+The cash figure is an operating estimate. Fuel purchases and fines appear alongside maintenance on `/revenue/`, and the [performance report](http://127.0.0.1:8000/academy/reports/) combines fuel, service, and fine totals per vehicle alongside active conversion (excluding withdrawn learners) and payroll. Each completed lesson snapshots `instructor_rate_paise` at completion so later rate edits never rewrite historical pay (migration `timetable.0013` backfills older completed lessons from `InstructorProfile.hourly_paise`; seeded profiles with rate `0` remain `0` until configured). The app does not calculate GST or move money.

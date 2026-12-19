@@ -4,6 +4,35 @@ This review covers the Django school app, its attached chat widget and the hando
 
 **Reproduced** means I observed the result in an isolated scenario. **Code review** means the implementation shows the behavior, but I did not exercise the entire user journey. **Decision** identifies a rule the school should specify before changing the behavior. The suggested checks describe what should pass after a fix.
 
+## Resolution status (20 December 2026)
+
+All items below have been addressed and covered by automated tests (**168/168** passing in `manage.py test`), with item #6 intentionally kept connected per owner request.
+
+| # | Status | Resolution |
+| --- | --- | --- |
+| 1 | Fixed | `Payment.status` separates `confirmed`, `demo`, and `reversed`; `learner_pay` logs `demo` only; migration `office.0008` reclassifies legacy `lpy-` / self-recorded learner payments; admin **Reverse payment** and **Void charge** added. |
+| 2 | Fixed | `close_course_records()` releases future lessons on withdrawal, routes in-progress classes to office review, clears waitlists/share links, closes callbacks, and blocks post-withdrawal completion and mutations. |
+| 3 | Fixed | Office moves create proposals (`proposed_*`) leaving `LicenceRecord.test_date` untouched until accepted; cancellations/expiries clear stale pending test dates when no other test booking remains. |
+| 4 | Fixed | Optional office moves (Timetable and **Slots**) keep the original confirmed booking intact until acceptance; declining or expiring (including once the original lesson starts) reverts only the proposal. |
+| 5 | Fixed | `disable()` withdraws pending leave requests and flags started/in-progress classes for the audited office **Lesson outcomes awaiting review** queue (`taught`, `absent`, `interrupted`, `released`). |
+| 6 | Kept by request | Website chatbot remains connected on the landing page per owner instruction (`"i want chatbot in website"`), with per-day fingerprint deduplication, `web_enquiry` session linking, and `Evening` shift support added. |
+| 7 | Fixed | `_validate_slot()` enforces `pickup_minutes` across learners as well as instructors and vehicles, plus pending proposal windows. |
+| 8 | Fixed | `require_login=True` enforced across `instructor_choices()`, `available()`, `slots`, `fill_vacancy()`, recovery, and admin web `book`/`move`/`resolve`. |
+| 9 | Fixed | Added overdue outcome queue (`end <= now - 2h` or flagged), `Lesson.Status.NO_SHOW`, and instructor **Send to office review**. |
+| 10 | Fixed | `fill_vacancy()` runs after committed moves (direct and accepted proposals) as well as cancellations, excluding `needs_reschedule` conflicts and 0-credit learners. |
+| 11 | Fixed | `emergency()` records an `InstructorBlock` checked in all slot searches and recovery, with a **Return to duty** action (`timetable:close_block`). |
+| 12 | Fixed | Completed courses block practice bookings until reopened; adding an extra/refresher credit explicitly reopens a `completed` course. |
+| 13 | Fixed | `_assert_version()` runs inside `transaction.atomic()` under `select_for_update()` across `move`, `cancel`, `release`, `resolve`, `resolve_outcome`, `flag_review`, and `revoke_weather`, rejecting missing or stale tokens. |
+| 14 | Fixed | Added `ContactAttempt` logging distinguishing `Uncontacted`, `No answer (N)`, and `Reached (X of Y)`; live alerts keep flagging urgent offers until actually reached. |
+| 15 | Fixed | `Lesson.instructor_rate_paise` snapshots the instructor rate at completion; migration `timetable.0013` backfills existing completed rows (`db.sqlite3` profiles at `0` lock at `0` until rates are configured). |
+| 16 | Fixed | Added `request_key` deduplication on `Fuel` and `Fine` (plus cross-log odometer validation and `avg_kmpl` recalculation). |
+| 17 | Fixed | `match_fines_for_lesson()` runs on lesson completion; `/academy/operations/` adds **Retry match** and **Reset to unconfirmed**. |
+| 18 | Fixed | Closure revokes `FamilyAccess` and clears `WaitEntry`; withdrawal blocks `licence_guide`, password reset, uploads, share creation, and fee additions. |
+| 19 | Fixed | Persisted `onboarding_error`/`last_error`, `last_attempt_at`, and `delivered_at` tracking; added **Needs setup** filter, inline **Invite / retry**, and **Confirm invite delivered**. |
+| 20 | Fixed | Performance report and CSV export combine fuel, service, and fine totals per vehicle and exclude withdrawn learners from active conversion. |
+
+## Original audit findings
+
 ## Fix first
 
 ### 1. Simulated payments count as collections · Reproduced
