@@ -12,6 +12,16 @@
 
 ## Learner and instructor workflows
 
+### Identify a learner
+
+1. On **Home**, check the portrait and name on the next lesson card. Tomorrow’s list also shows each learner’s photo.
+2. In **My schedule** (**Schedule** on phones), open the lesson date. Match the name, pickup location and vehicle with the booking. Use the portrait as a visual aid. If you are unsure, check with the office before pickup.
+3. In **Tasks**, use the photo beside the name to select the right lesson before saving notes.
+
+A silhouette can mean there is no photo, the course has ended or the lesson is historical. The office or learner can open **Add or replace photo** on the learner record, select a [suitable portrait](registration.md#passport-photos) and choose **Save photo**. This also works for walk-ins. Refresh the schedule after a replacement.
+
+Instructors have access while they have a booking for that learner marked **Booked** or **Needs rescheduling**. Reassignment ends the previous instructor’s access unless another active booking remains. Instructors cannot open the learner’s other enrolment files.
+
 ### Follow a learner’s progress
 
 1. **Home** shows the next lesson, available credits and balance for enrolled students. The completion ring counts completed practice lessons against included and extra credits. A late cancellation uses a credit without adding a completed lesson.
@@ -125,4 +135,13 @@ In **Learners**, open the student’s record and expand **Complete course or rec
 
 The system immediately deletes the passport photo from the active database. It keeps other enrolment documents, lesson history and payments. Review any outstanding reservations separately in the timetable. Withdrawal blocks new bookings, enrolment and extra lesson charges. The original intake stage remains available for historical reporting.
 
-The [registration guide](registration.md#passport-photos) explains automatic deletion at the end of training. The licence checklist’s **Photo seen** field records an office check and does not store an image.
+| Event | Effect on the passport photo |
+| --- | --- |
+| Final Car Learner, Two-Wheeler or Refresher credit used | Deleted when the last credit is consumed, including any extra credits. A late cancellation can consume the final credit. |
+| Final Car + Licence practice lesson | Kept for the test. A failed or missed test also keeps the photo for a retest. |
+| Office records a pass | Deleted when the result is saved. |
+| Office confirms early completion or withdrawal | Deleted immediately, even if reservations remain. |
+
+A reserved credit still counts as unused. Booking the last lesson or cancelling it in time does not delete the photo. A closed course cannot accept a replacement photo.
+
+See [photo requirements](registration.md#passport-photos). The licence checklist’s **Photo seen** field records an office check and does not store an image.

@@ -11,6 +11,7 @@ FirstGear is a local driving school management app for Pune. Office staff, instr
 | Task | Reference |
 | --- | --- |
 | Register a learner, recover access or configure optional Firebase verification | [Registration and phone verification](docs/registration.md) |
+| Identify a learner, update a photo or record withdrawal | [Instructor photo guide](docs/operations.md#identify-a-learner) · [Course closure](docs/operations.md#course-completion-and-withdrawal) |
 | Schedule a trial, handle a breakdown, review progress or manage the fleet | [School operations](docs/operations.md) |
 | Compare billing and payments, reconcile balances and export a CSV | [Revenue panel](docs/revenue.md) |
 | Find the routes, models, access rules and calculation code | [Architecture](ARCHITECTURE.md) |
@@ -40,7 +41,20 @@ Each checkout generates its own secret key, SQLite database and random demo pass
 | `coach_demo_02` through `coach_demo_10` | Instructors I02 through I10 | `.local/<username>.txt` |
 | `learner_demo` | Demo Learner | `.local/learner_demo.txt` |
 
-Registration requires a [passport-size portrait](docs/registration.md#passport-photos). The demo seed assigns fictional portraits to its learners. For an existing roster, `.\.venv\Scripts\python.exe manage.py seed_portraits` fills missing photos for matching demo names and numbers without changing bookings, replacing uploads or restoring closed-course photos.
+### Update an existing checkout for learner photos
+
+Stop the local server first. From the checkout root, install Pillow with the other pinned dependencies, apply the course status migration and fill missing demo portraits.
+
+```powershell
+uv pip sync requirements.txt
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py seed_portraits
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+```
+
+The migration marks existing passed or fully used training-only courses as complete and removes any stored passport photos for those courses. The seed command matches both the fictional name and phone number. It skips closed courses and existing uploads. It does not create learners or change bookings. A fresh `seed_demo` already includes this step.
+
+Use a [fictional sample](core/demo_portraits/) to try [registration](docs/registration.md#passport-photos). The number of photos added depends on which sample learners are present in your checkout.
 
 Run `seed_demo` again after updating a feature app. It calls `office.seed.seed(today)` followed by `timetable.seed.seed(today)` and preserves existing passwords. For a lost password, run `.\.venv\Scripts\python.exe manage.py changepassword learner_demo` with the relevant account name. A manual change leaves the original text file stale.
 

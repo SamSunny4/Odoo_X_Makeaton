@@ -30,6 +30,12 @@ The sun or moon button in the header switches the entire site between dark and l
 
 - **Landing page sections & photography:** Photorealistic hero (`office/static/office/firstgear-pune-real.jpg`), **Real roads, calm training** 2-card showcase (`firstgear-fleet-banner.jpg`, `firstgear-lesson-scene.jpg`), followed by redesigned **Choose your course** cards with tier badges, metadata chips, and checkmark inclusions. Preview all brand assets at **`http://127.0.0.1:8000/static/brand/preview.html`**.
 
+### Learner portraits
+
+[The shared portrait template](../core/templates/core/portrait.html) uses a 7:9 frame. The larger image appears on the instructor’s next lesson, daily lesson and learner record. Smaller images accompany names in the agenda, tasks, office reminders and learner list. Missing and closed-course photos use a [generic silhouette](../static/brand/learner-placeholder.svg).
+
+On a phone, choose a licence status on **Register** to reveal **Student and course details**. Pick a [demo portrait](../core/demo_portraits/) and check that the preview changes when you select another file. Test both themes at 320 and 390 CSS pixels. On **Schedule**, check that the portrait, name, time and lesson status stay readable together.
+
 ### Phone layouts
 
 At widths up to 48 rem, use the bottom tabs to switch screens. The top bar keeps the theme switch and, when supported, the install button as icons. The bottom tabs move out of the way while typing in a text field. Tap outside the field to restore them.

@@ -20,6 +20,12 @@ Before verification, the processed image is held temporarily in the local cache 
 - Instructors see photos alongside assigned bookings and lesson tasks. A missing photo shows a neutral placeholder. Family links do not show photos.
 - The application deletes the photo when the final training credit is consumed, including a charged late cancellation. For **Car + Licence**, the photo remains through the test and retests. Recording a pass deletes it. Staff can also [close a course manually](operations.md#course-completion-and-withdrawal).
 
+#### If a photo is rejected
+
+- If the file picker shows no suitable photo, export a still JPEG or PNG. HEIC, animated images and PDF files are unsupported.
+- If the preview cuts off the face, choose a portrait with more space around the head. If a form error clears the file selection, choose the photo again before continuing.
+- If verification reports that the photo expired, restart registration and select it again. Password recovery does not require a new photo.
+
 ### Tracking a registration
 
 Open [Home](http://127.0.0.1:8000/home/) and refresh after the office updates the record. Use **View my record** to see your own details. For a walkthrough, sign into a second browser profile as `office_demo`, open **Learners**, search for the student and use the stage actions on their record.
@@ -30,7 +36,7 @@ Open [Home](http://127.0.0.1:8000/home/) and refresh after the office updates th
 | Trial requested | Staff recorded an optional trial request |
 | Enrolled | Staff confirmed enrolment. The dashboard shows credits, balance and the next confirmed lesson when booked. |
 
-These stages describe school enrolment. Licence status is displayed separately. Staff can enrol directly without a trial.
+Staff can enrol directly without a trial. After the course ends, the dashboard displays **Course completed** or **Withdrawn**. The office retains the original intake stage for reporting. See [course completion and withdrawal](operations.md#course-completion-and-withdrawal) for the deletion rules.
 
 ### Account limits and recovery
 
@@ -40,7 +46,7 @@ Select [Forgot password?](http://127.0.0.1:8000/forgot-password/) from sign-in, 
 
 Run `.\.venv\Scripts\python.exe manage.py migrate` before starting the updated server. The default `FIRSTGEAR_OTP_MODE=offline` works on loopback with fictional `000` numbers only. It displays the code to anyone using that flow, so it provides no proof of ownership. Keep demo data separate and never expose the offline server through a proxy or tunnel.
 
-Codes allow five attempts within five minutes. Wait 60 seconds between requests, including when testing recovery just after registration. Each number allows five requests per hour and each client IP allows twenty. Failed deliveries count toward these limits. Registration and recovery expire after 30 minutes. Pending details and provider handles stay in Django database sessions. Run `manage.py clearsessions` regularly to remove expired sessions. The next send prunes challenge rows older than one hour.
+Codes allow five attempts within five minutes. Wait 60 seconds between requests, including when testing recovery just after registration. Each number allows five requests per hour and each client IP allows twenty. Failed deliveries count toward these limits. Registration and recovery expire after 30 minutes. Django database sessions contain the pending form details, provider handles and a temporary photo reference. The image bytes stay in the local memory cache until verification or expiry. Run `manage.py clearsessions` regularly to remove expired sessions. The next send prunes challenge rows older than one hour.
 
 #### Enable Firebase SMS for an HTTPS environment
 
@@ -62,4 +68,4 @@ $env:FIREBASE_SERVER_KEY = "same-project-server-api-key"
 
 Before public deployment, review phone consent, data retention, login throttling, SMS abuse controls and production hosting. The rest of this checkout is still a local demo.
 
-Run the registration checks with `.\.venv\Scripts\python.exe manage.py test office.tests.PublicAndIntakeTests`.
+Run the registration, photo access and deletion checks with `.\.venv\Scripts\python.exe manage.py test office.tests.PublicAndIntakeTests academy.test_portraits`.
