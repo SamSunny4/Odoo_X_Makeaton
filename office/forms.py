@@ -35,11 +35,14 @@ class PublicEnquiryForm(forms.Form):
     course_code = forms.ChoiceField(
         choices=[("", "Choose a course"), *COURSE_CHOICES], label="Course"
     )
-    preferred_time = forms.CharField(
-        max_length=80,
+    preferred_time = forms.ChoiceField(
+        choices=[
+            ("", "Choose preferred time"),
+            ("Morning", "Morning"),
+            ("Afternoon", "Afternoon"),
+        ],
         required=False,
         label="Preferred lesson time",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. Morning 7 AM"}),
     )
 
     def clean_name(self):
@@ -87,21 +90,39 @@ class OfflineLeadForm(forms.Form):
 
 
 class RegistrationForm(PublicEnquiryForm):
+    GENDER_CHOICES = [
+        ("", "Choose gender"),
+        ("female", "Female"),
+        ("male", "Male"),
+        ("prefer_not_to_say", "Prefer not to say"),
+    ]
     request_key = forms.UUIDField(widget=forms.HiddenInput)
     state = forms.ChoiceField(choices=[("", "Choose your state"), *SchoolRegistration.STATES],
                               label="State or union territory")
     has_ll = forms.ChoiceField(label="Do you have a learner’s licence?",
         choices=[("yes", "Yes, I have one"), ("no", "No, I need one")], widget=forms.RadioSelect)
+    gender = forms.ChoiceField(choices=GENDER_CHOICES, label="Gender")
     pickup = forms.CharField(label="Pickup area", max_length=200, required=False,
                              validators=[reject_id_like_text])
-    instructor_preference = forms.CharField(max_length=100, required=False,
-                                            validators=[reject_id_like_text])
+    instructor_preference = forms.BooleanField(
+        label="Prefer woman instructor", required=False
+    )
 
     def clean_phone(self):
         value = student_phone(self.cleaned_data["phone"])
         if not value:
             raise ValidationError("Enter a 10-digit phone number, optionally starting with +91.")
         return value
+
+    def clean(self):
+        cleaned = super().clean()
+        gender = cleaned.get("gender")
+        wants_woman = bool(cleaned.get("instructor_preference"))
+        if gender in ("female", "prefer_not_to_say") and wants_woman:
+            cleaned["instructor_preference"] = "Woman instructor"
+        else:
+            cleaned["instructor_preference"] = ""
+        return cleaned
 
 
 class SearchForm(forms.Form):

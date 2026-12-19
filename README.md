@@ -5,7 +5,7 @@ Local driving school demo for Pune. Use fictional data only. Main includes the p
 ## Student registration and sign-in
 
 1. Open [Register](http://127.0.0.1:8000/register/) while signed out. Choose a state and indicate whether you have a learner’s licence. The same Form 2 is available for all listed locations.
-2. If you choose **No**, download the blank PDF or fill in the optional digital section and download an editable draft before submitting. Use English letters for PDF entries. PDF-only details stay in the browser. Keep the downloaded document private. Registration does not submit a government application.
+2. If you choose **No**, download the blank Form 2 PDF to fill by hand before submitting. Keep the downloaded document private. Registration does not submit a government application.
 3. Enter a fictional name, a unique 10-digit phone starting with `000` such as `0000000817`, course and optional preferences. Select **Continue to verification**, then **Show demo code**. Enter the six digits shown and choose **Verify and continue**. Only then does the school receive a pending registration. No charge or booking is created. A callback enquiry alone does not create a login.
 4. Set and confirm your password in the same browser within 30 minutes. If you close the tab, use **Finish password setup** on the sign-in page in that session. Passwords must satisfy Django’s configured validators. Never reuse a real password.
 5. [Sign in](http://127.0.0.1:8000/login/) with the registered phone and password. The phone accepts spaces, parentheses, hyphens and an optional Indian country code. The normalized ten digits, including leading zeros, are the account username. Existing staff and seeded accounts keep their original usernames.

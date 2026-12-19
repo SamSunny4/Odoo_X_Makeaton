@@ -5,8 +5,6 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'office/landing.css' %}">
 <link rel="stylesheet" href="{% static 'office/register.css' %}">
-<script defer src="{% static 'office/pdf-lib.min.js' %}"></script>
-<script defer src="{% static 'office/form-2.js' %}"></script>
 <script defer src="{% static 'office/register.js' %}"></script>
 {% endblock %}
 {% block demo_notice %}{% endblock %}
@@ -28,32 +26,20 @@
     </section>
     <section id="application">
       <h2>Prepare your learner’s licence application</h2>
-      <p>Use the same Form 2 for every state. Download a blank copy to fill by hand or prepare an editable PDF below. You can register with the school while your licence is pending.</p>
+      <p>Use the same Form 2 for every state. Download the blank copy to fill by hand. You can register with the school while your licence is pending.</p>
       <a id="blank" href="{% static 'office/form-2.pdf' %}" download="Form-2.pdf">↓ Download blank Form 2</a>
-      <details>
-        <summary>Fill Form 2 digitally</summary>
-        <p>Enter the applicant’s name below. Other PDF fields are optional. Use English letters for this PDF. These fields stay on this device and are cleared when you submit registration.</p>
-        <div class="fields" id="pdf-fields">
-          <label>Applicant’s full name<input id="applicant" maxlength="45"></label>
-          <label>Licensing office / RTO<input id="rto" maxlength="40"></label>
-          <label>Parent or spouse name<input id="relative" maxlength="45"></label>
-          <label>Date of birth<input id="birth" type="date"></label>
-          <label>Place of birth<input id="place" maxlength="42"></label>
-          <label>Education<input id="education" maxlength="42"></label>
-          <label>Permanent address<textarea id="permanent" rows="3" maxlength="165"></textarea></label>
-          <label>Temporary address<textarea id="temporary" rows="3" maxlength="43"></textarea></label>
-        </div>
-        <button type="button" class="primary" id="prepare">Download editable PDF ↓</button>
-        <p id="pdf-status" role="status"></p>
-        <noscript>Enable JavaScript to prepare the editable PDF or download the blank copy.</noscript>
-      </details>
       <p>Review the vehicle class, remaining declarations, photograph and signature on your copy. Confirm the current form and application steps with your licensing office or <a href="https://sarathi.parivahan.gov.in/" target="_blank" rel="noopener noreferrer">open Sarathi ↗</a>. Downloading a PDF does not apply for a licence.</p>
     </section>
     <section id="student">
       <h2>02 &nbsp; Student and course details</h2>
       <div class="fields">
         {% for field in form.visible_fields %}
-          {% if field.name != "state" and field.name != "has_ll" %}
+          {% if field.name == "instructor_preference" %}
+            <div class="field" id="instructor-preference-field" hidden>
+              <label for="{{ field.id_for_label }}">{{ field }} {{ field.label }} <span>(optional)</span></label>
+              {{ field.errors }}
+            </div>
+          {% elif field.name != "state" and field.name != "has_ll" %}
             <div class="field">
               <label for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required %} <span>(optional)</span>{% endif %}</label>
               {{ field }}{{ field.errors }}
@@ -61,7 +47,6 @@
           {% endif %}
         {% endfor %}
       </div>
-      <p>{% if offline %}Use a fictional 10-digit number starting with 000. Your code will appear on screen.{% else %}Use your Indian mobile number for SMS verification.{% endif %} You’ll use this number to sign in.</p>
       <button class="primary" type="submit">Continue to verification →</button>
       <p>Already registered? <a href="{% url 'login' %}">Sign in</a></p>
     </section>
