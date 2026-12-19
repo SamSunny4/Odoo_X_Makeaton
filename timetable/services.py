@@ -376,11 +376,12 @@ def _record_outage(*, vehicle, reason, reported_by, ends_at, now):
         created = True
 
     disruption = f"{vehicle.code} unavailable: {clean_reason}"[:200]
-    affected_ids = list(
-        Lesson.objects.select_for_update()
-        .filter(vehicle=vehicle, status=Lesson.Status.BOOKED, end__gt=now)
-        .values_list("pk", flat=True)
+    affected = Lesson.objects.select_for_update().filter(
+        vehicle=vehicle, status=Lesson.Status.BOOKED, end__gt=now
     )
+    if outage.ends_at is not None:
+        affected = affected.filter(start__lt=outage.ends_at)
+    affected_ids = list(affected.values_list("pk", flat=True))
     if affected_ids:
         Lesson.objects.filter(pk__in=affected_ids).update(
             status=Lesson.Status.NEEDS_RESCHEDULE, disruption_reason=disruption

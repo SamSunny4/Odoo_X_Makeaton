@@ -401,6 +401,96 @@ class TimetableServiceTests(TestCase):
         with self.assertRaisesMessage(services.ScheduleError, "already closed"):
             services.close_outage(outage_id=outage.pk, now=aware(self.day, time(6, 30)))
 
+    def test_bounded_outage_only_flags_overlapping_bookings_and_respects_adjacency(self):
+        now = aware(self.day, time(6, 30))
+        overlapping = self.book(
+            learner=self.learner, vehicle=self.car["CAR07"], clock=time(6, 30)
+        )
+        adjacent = self.book(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR07"],
+            day=self.day,
+            clock=time(7, 15),
+        )
+        tomorrow_lesson = self.book(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR07"],
+            day=self.day + timedelta(days=1),
+            clock=time(7, 0),
+        )
+        # Outage [06:30, 07:15) overlaps [06:30, 07:15), not adjacent [07:15, 08:00), not tomorrow [07:00, 07:45).
+        outage, created, impacted = services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk,
+            ends_at=aware(self.day, time(7, 15)),
+            reason="Quick tyre check",
+            now=now,
+        )
+        self.assertTrue(created)
+        self.assertEqual([item.pk for item in impacted], [overlapping.pk])
+        overlapping.refresh_from_db()
+        adjacent.refresh_from_db()
+        tomorrow_lesson.refresh_from_db()
+        self.assertEqual(overlapping.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertEqual(adjacent.status, Lesson.Status.BOOKED)
+        self.assertEqual(tomorrow_lesson.status, Lesson.Status.BOOKED)
+
+        # Repeated bounded report is idempotent and leaves adjacent/tomorrow untouched.
+        outage2, created2, impacted2 = services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk,
+            ends_at=aware(self.day, time(7, 15)),
+            reason="Duplicate check",
+            now=now,
+        )
+        self.assertFalse(created2)
+        self.assertEqual(outage2.pk, outage.pk)
+        self.assertEqual(impacted2, [])
+        self.assertEqual(VehicleOutage.objects.count(), 1)
+        adjacent.refresh_from_db()
+        tomorrow_lesson.refresh_from_db()
+        self.assertEqual(adjacent.status, Lesson.Status.BOOKED)
+        self.assertEqual(tomorrow_lesson.status, Lesson.Status.BOOKED)
+
+        # Bounded outage closing in 15 min from a later window does not flag tomorrow 07:00.
+        short_now = aware(self.day, time(10, 0))
+        services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk,
+            ends_at=short_now + timedelta(minutes=15),
+            reason="Short inspection",
+            now=short_now,
+        )
+        tomorrow_lesson.refresh_from_db()
+        self.assertEqual(tomorrow_lesson.status, Lesson.Status.BOOKED)
+
+    def test_open_ended_outage_flags_future_days(self):
+        tomorrow_lesson = self.book(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR07"],
+            day=self.day + timedelta(days=1),
+            clock=time(7, 0),
+        )
+        today_lesson = self.book(
+            learner=self.learner,
+            vehicle=self.car["CAR07"],
+            clock=time(7, 0),
+        )
+        _outage, created, impacted = services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk,
+            ends_at=None,
+            reason="Engine overhaul",
+            now=self.now,
+        )
+        self.assertTrue(created)
+        self.assertEqual(
+            {item.pk for item in impacted}, {today_lesson.pk, tomorrow_lesson.pk}
+        )
+        today_lesson.refresh_from_db()
+        tomorrow_lesson.refresh_from_db()
+        self.assertEqual(today_lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertEqual(tomorrow_lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+
     def test_both_instructor_and_vehicle_disruption_need_both_replacements(self):
         instructor_user = role_user("coach_dual", "instructor")
         instructor = Instructor.objects.get(pk=self.i01.pk)
