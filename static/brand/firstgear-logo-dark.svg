@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 56" role="img" aria-label="FirstGear">
+  <title>FirstGear</title>
+  <g fill="#38bdf8" transform="translate(4 10) scale(1.22)">
+    <path d="M8 2h23l-2 6H6zM5 11h17l-2 6H3zM2 20h7l-2 6H0z"/>
+  </g>
+  <text x="52" y="36" fill="#f8fafc" font-family="Manrope, 'Segoe UI', system-ui, sans-serif" font-size="31" font-weight="800" font-style="italic" letter-spacing="-1.6">FirstGear</text>
+  <rect x="200" y="18" width="52" height="20" rx="10" fill="rgba(56,189,248,0.16)" stroke="rgba(56,189,248,0.45)" stroke-width="1"/>
+  <text x="226" y="32" text-anchor="middle" fill="#7dd3fc" font-family="Manrope, 'Segoe UI', system-ui, sans-serif" font-size="10.5" font-weight="800" letter-spacing="1">PUNE</text>
+</svg>

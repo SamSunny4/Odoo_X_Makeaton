@@ -96,8 +96,8 @@
                 </td>
                 <td class="fleet-num"><strong>{{ row.score|floatformat:1 }}</strong></td>
                 <td>
-                  <div style="background:#e6ecef;border-radius:999px;height:.55rem;overflow:hidden;" aria-hidden="true">
-                    <div style="width:{{ row.bar_pct }}%;height:100%;background:{% if row.rank == 1 %}#09675b{% elif row.service_status == 'overdue' or row.expired_docs %}#9c2323{% else %}#334e5e{% endif %};"></div>
+                  <div class="fleet-bar-track" aria-hidden="true">
+                    <div class="fleet-bar-fill{% if row.rank == 1 %} fleet-bar-fill-top{% elif row.service_status == 'overdue' or row.expired_docs %} fleet-bar-fill-alert{% endif %}" style="width:{{ row.bar_pct }}%;"></div>
                   </div>
                   <div class="fleet-meta">
                     L:{{ row.breakdown.load|floatformat:0 }} · C:{{ row.breakdown.cost|floatformat:1 }} · F:{{ row.breakdown.fuel|floatformat:1 }} · O:{{ row.breakdown.odometer|floatformat:1 }}{% if row.breakdown.service %} · S:+{{ row.breakdown.service|floatformat:0 }}{% endif %}{% if row.breakdown.outages %} · B:+{{ row.breakdown.outages|floatformat:0 }}{% endif %}{% if row.breakdown.compliance %} · D:+{{ row.breakdown.compliance|floatformat:0 }}{% endif %}

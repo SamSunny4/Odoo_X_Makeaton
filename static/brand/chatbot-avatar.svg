@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="FirstGear Chatbot Avatar">
+  <title>FirstGear Assistant Avatar</title>
+  <defs>
+    <radialGradient id="avBg" cx="30%" cy="25%" r="80%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#0f1d38"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="64" fill="url(#avBg)"/>
+  <circle cx="64" cy="64" r="57" fill="none" stroke="rgba(56,189,248,0.32)" stroke-width="2"/>
+  <path d="M31 60c0-17.1 14.8-31 33-31s33 13.9 33 31-14.8 31-33 31c-4.9 0-9.6-1-13.8-2.8L34 97l4.7-14.6C33.8 76.6 31 68.7 31 60z" fill="#ffffff"/>
+  <circle cx="64" cy="60" r="16" fill="none" stroke="#1d4ed8" stroke-width="5.2"/>
+  <path d="M64 44v16M50.5 68l13.5-8 13.5 8" fill="none" stroke="#1d4ed8" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64" cy="60" r="4.8" fill="#38bdf8"/>
+  <path d="M98 22l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#38bdf8"/>
+</svg>

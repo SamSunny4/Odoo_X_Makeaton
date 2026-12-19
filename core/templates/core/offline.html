@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Offline{% endblock %}
+{% block content %}
+<section class="panel sign-in" style="text-align: center;">
+  <h1>You are offline</h1>
+  <p class="notice">FirstGear needs an active connection to load schedules, payments, and forms.</p>
+  <button class="btn" type="button" onclick="window.location.reload()">Try again</button>
+  <p><a href="{% url 'office:landing' %}">Go to home page</a></p>
+</section>
+{% endblock %}

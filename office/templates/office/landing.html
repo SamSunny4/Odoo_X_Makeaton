@@ -36,7 +36,7 @@
       </div>
     </div>
   </div>
-  <img class="hero-art" fetchpriority="high" src="{% static 'office/firstgear-pune.png' %}" width="1536" height="1024" alt="A teal FirstGear learner car on a winding road above Pune">
+  <img class="hero-art" fetchpriority="high" src="{% static 'office/firstgear-pune-real.jpg' %}" width="1376" height="768" alt="A royal-blue FirstGear learner hatchback on a scenic hillside road in Pune">
 </section>
 
 <section class="benefits" aria-label="Learning with FirstGear">
@@ -48,23 +48,65 @@
   </ul>
 </section>
 
+<section class="wrap showcase" aria-labelledby="showcase-heading">
+  <div class="section-head">
+    <h2 id="showcase-heading">Real roads, calm training</h2>
+    <p>Modern cars, scooters, and patient one-on-one instruction across Pune.</p>
+  </div>
+  <div class="showcase-grid">
+    <article class="showcase-card">
+      <img src="{% static 'brand/firstgear-fleet-banner.jpg' %}" loading="lazy" alt="Royal-blue FirstGear learner hatchback and matching scooter on a tree-lined Pune boulevard">
+      <div class="showcase-body">
+        <h3>Cars &amp; two-wheelers</h3>
+        <p>Well-maintained hatchbacks and gearless scooters with active insurance, PUC, and service tracking.</p>
+      </div>
+    </article>
+    <article class="showcase-card">
+      <img src="{% static 'brand/firstgear-lesson-scene.jpg' %}" loading="lazy" alt="Learner and instructor inside a modern right-hand-drive hatchback during a morning lesson">
+      <div class="showcase-body">
+        <h3>Guided one-on-one lessons</h3>
+        <p>Learn safely with instructor-side dual-control pedals and structured progress notes after every drive.</p>
+      </div>
+    </article>
+  </div>
+</section>
+
 <section class="wrap section" id="courses" aria-labelledby="courses-heading">
   <div class="section-head">
     <h2 id="courses-heading">Choose your course</h2>
-    <p>Compare fees, lesson times and what’s included.</p>
+    <p>Transparent pricing, practical lessons, and clear inclusions — pick the plan that fits you.</p>
   </div>
   <div class="course-list">
     {% for code, course in courses.items %}
-      <article class="course">
-        <svg class="icon" aria-hidden="true"><use href="{{ icons }}#{{ code }}"/></svg>
+      <article class="course{% if code == 'plus' %} course-featured{% endif %}">
+        <div class="course-top">
+          <svg class="icon" aria-hidden="true"><use href="{{ icons }}#{{ code }}"/></svg>
+          {% if code == "plus" %}
+            <span class="course-badge course-badge-featured">Most complete</span>
+          {% elif code == "car" %}
+            <span class="course-badge">Beginner</span>
+          {% elif code == "two" %}
+            <span class="course-badge">Scooter</span>
+          {% else %}
+            <span class="course-badge">Pay per lesson</span>
+          {% endif %}
+        </div>
         <h3>{{ course.label }}</h3>
-        <p class="price">{{ course.price_paise|rupees }}{% if code == "refresh" %} <small>per lesson</small>{% endif %}</p>
-        <p class="duration">{{ course.included }} lesson{{ course.included|pluralize }} × {{ course.minutes }} min</p>
-        <p>{{ course.inclusions }}</p>
+        <p class="price">{{ course.price_paise|rupees }}{% if code == "refresh" %} <small>/ lesson</small>{% endif %}</p>
+        <div class="course-meta" aria-label="Course details">
+          <span>{{ course.included }} lesson{{ course.included|pluralize }}</span>
+          <span>{{ course.minutes }} min each</span>
+        </div>
+        <p class="course-desc">
+          <svg class="check-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+          <span>{{ course.inclusions }}</span>
+        </p>
         <div class="course-actions">
-          <a class="text-link" href="{% url 'office:register' %}?course={{ code|urlencode }}">Register for {{ course.label }} →</a>
-          <a class="text-link" data-course="{{ code }}" href="{% url 'office:landing' %}?course={{ code|urlencode }}#enquiry" aria-label="Enquire about {{ course.label }}">
-            Enquire now <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg>
+          <a class="course-btn{% if code == 'plus' %} course-btn-primary{% endif %}" href="{% url 'office:register' %}?course={{ code|urlencode }}">
+            Register now <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg>
+          </a>
+          <a class="text-link course-enquire" data-course="{{ code }}" href="{% url 'office:landing' %}?course={{ code|urlencode }}#enquiry" aria-label="Enquire about {{ course.label }}">
+            Request a callback
           </a>
         </div>
       </article>

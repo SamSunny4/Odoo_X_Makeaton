@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 76" role="img" aria-label="FirstGear Assistant">
+  <title>FirstGear Assistant</title>
+  <defs>
+    <linearGradient id="cbGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#0f1d38"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="6" width="64" height="64" rx="20" fill="url(#cbGrad)"/>
+  <path d="M21 34c0-7.73 6.72-14 15-14s15 6.27 15 14-6.72 14-15 14c-2.06 0-4.02-.38-5.8-1.08L22 50l2.15-6.64C22.17 40.91 21 37.6 21 34z" fill="#ffffff"/>
+  <circle cx="36" cy="34" r="7.2" fill="none" stroke="#1d4ed8" stroke-width="2.4"/>
+  <path d="M36 26.8v7.2M29.8 37.5l6.2-3.5 6.2 3.5" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="36" cy="34" r="2.1" fill="#38bdf8"/>
+  <path d="M55 15l1.6 4.4L61 21l-4.4 1.6L55 27l-1.6-4.4L49 21l4.4-1.6z" fill="#38bdf8"/>
+  <text x="82" y="37" fill="#0f172a" font-family="Manrope, 'Segoe UI', system-ui, sans-serif" font-size="25" font-weight="800" letter-spacing="-0.8">Ask FirstGear</text>
+  <text x="83" y="56" fill="#475569" font-family="Manrope, 'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="600">Courses, timings &amp; callback assistant</text>
+</svg>

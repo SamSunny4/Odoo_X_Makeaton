@@ -1,6 +1,6 @@
 # FirstGear
 
-Local driving school demo for Pune. Use fictional data only. Main includes the public course page, student registration (with blank Form 2 PDF download), office records, payments, manual callbacks, daily scheduling, breakdown recovery with weighted vehicle equalisation, the admin fleet & instructor compliance panel, and the revenue & fleet economics dashboard. Start with [the checkout instructions](#start-a-checkout).
+Local driving school demo for Pune. Use fictional data only. Main includes the public course page (custom stone/orange/peach/charcoal palette with realistic Pune photography), cross-platform PWA install support & mobile bottom tab bar, site-wide dark mode toggle, student registration (with blank Form 2 PDF download), office records, payments, manual callbacks, daily scheduling, breakdown recovery with weighted vehicle equalisation, the admin fleet & instructor compliance panel, and the revenue & fleet economics dashboard. Start with [the checkout instructions](#start-a-checkout).
 
 ## Student registration and sign-in
 
@@ -92,14 +92,45 @@ Run the fleet & instructor tests with `.\.venv\Scripts\python.exe manage.py test
 - **Bar width & colours:** `vehicle_score / highest_eligible_score × 100%`; teal for rank `#1` (**Next**), red for overdue service or expired document, slate for others.
 - **Tie-breaker & fallback:** `(score, minutes_today, vehicle.code)`. When no profile metrics are set, ordering falls back cleanly to `(minutes_today, vehicle.code)`.
 
+## PWA, mobile UI, themes & brand assets
+
+### Progressive Web App (PWA)
+FirstGear is installable on **Android Chrome, iOS Safari (Add to Home Screen), and desktop Chrome/Edge** without external dependencies:
+
+| Route / Asset | Purpose |
+| --- | --- |
+| `/manifest.webmanifest` | Web App Manifest (`display: "standalone"`, shortcuts for Register & Sign in, PNG icons `192`, `512`, `512` maskable) |
+| `/sw.js` | Root-scoped service worker (`Service-Worker-Allowed: /`). Caches **only** public static assets and `/offline/` — never authenticated HTML, POST forms, or learner data |
+| `/offline/` | Clean offline fallback page ([core/templates/core/offline.html](core/templates/core/offline.html)) |
+| [static/core/pwa.js](static/core/pwa.js) | Registers `/sw.js`, drives the navbar **Install app** button via `beforeinstallprompt`, and shows a Share → Add to Home Screen hint on iOS Safari |
+| [static/brand/](static/brand/) | PNG app icons (`icon-192.png`, `icon-512.png`, `icon-512-maskable.png`, `apple-touch-icon.png`) |
+
+On desktop Chrome/Edge, visit `http://127.0.0.1:8000/` and click **Install app** in the top navbar. Real phones require **HTTPS** (or `localhost`) for service worker activation and installation.
+
+### Mobile UI & Dark Mode
+- **Dark / Light toggle:** Top-right **Dark / Light** button on every page ([static/core/theme.js](static/core/theme.js)), persisted in `localStorage` (`fg-theme`) with a pre-paint initializer in [templates/base.html](templates/base.html) to avoid flash on reload. Also syncs `<meta name="theme-color">`.
+- **Two coordinated themes:**
+  - **Public landing & registration (`body.landing`):** `#DDDCDB` stone, `#FD7B41` orange, `#EDBF9B` peach, and `#3C4044` charcoal (with dark-mode variants in [office/static/office/landing.css](office/static/office/landing.css)).
+  - **Internal dashboards:** Royal Cobalt / Midnight Navy / Sky Blue tokens in [static/core/base.css](static/core/base.css) shared by `revenue.css`, `office.css`, `timetable.css`, `fleet.css`, and `week.css`.
+- **Mobile layout (`≤ 48rem`):** Fixed bottom tab bar for signed-in roles (Admin: Home, Timetable, Learners, Fleet, Revenue; Instructor: Home, Schedule; Learner: Home, Schedule, Progress, Record), `viewport-fit=cover` safe-area insets, `16px` inputs (prevents iOS Safari auto-zoom), and `44px` minimum tap targets.
+- **Landing page sections & photography:** Photorealistic hero (`office/static/office/firstgear-pune-real.jpg`), **Real roads, calm training** 2-card showcase (`firstgear-fleet-banner.jpg`, `firstgear-lesson-scene.jpg`), followed by redesigned **Choose your course** cards with tier badges, metadata chips, and checkmark inclusions. Preview all brand assets at **`http://127.0.0.1:8000/static/brand/preview.html`**.
+
+## Standalone experimental folders (not wired into main site)
+
+| Folder | Purpose | Run command |
+| --- | --- | --- |
+| [chatbox/](chatbox/) | Isolated offline FAQ + callback-capture chatbox sandbox on port `8010` (does not touch `db.sqlite3` or site templates yet) | `.\.venv\Scripts\python.exe -m chatbox.server --port 8010` (tests: `python -m unittest chatbox.tests`) |
+| [ai_calling/](ai_calling/) | Self-contained Google Colab voice receptionist notebook (`faster-whisper` → Gemini API or local `Qwen2.5-1.5B-Instruct` → `edge-tts` → Gradio UI + JSON lead export) | Upload `ai_calling/firstgear_ai_calling_colab.ipynb` to Google Colab |
+
 ## Current status & pending items
 
-- **Implemented & tested:** public 4-course landing page and enquiry form (with `Morning`/`Afternoon` dropdown), student registration with blank Form 2 PDF download, `Gender` dropdown, conditional `Prefer woman instructor` checkbox, and phone verification/recovery (`offline` and optional `firebase` modes), office intake/search/trial/single-charge conversion, document checkboxes & learner's licence alerts (30-day & 6-month clamping), exact integer-paise payment ledger & collections by course, manual callbacks (`pending`, `reached`, `retry`, `declined` with immutable decline), daily timetable with conflict checks & 3-hour cancel rule, Car 7 breakdown recovery powered by weighted car usage equalisation, bounded outage overlap fix, lesson progress notes, admin fleet & instructor management, and the admin revenue & fleet economics dashboard.
-- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, double `seed_demo`, and **84/84 tests** passed prior to the latest registration form UI edits (blank-only Form 2, `Gender`, conditional woman-instructor checkbox, and `Morning`/`Afternoon` dropdown).
+- **Implemented & active:** public landing page with realistic Pune photography, showcase strip, redesigned course cards, and custom `#DDDCDB / #FD7B41 / #EDBF9B / #3C4044` theme; Royal Cobalt internal dashboard theme; site-wide Dark / Light mode toggle; cross-platform PWA (`manifest.webmanifest`, privacy-safe `/sw.js`, `/offline/`, PNG icons, `Install app` button); mobile bottom tab bar & touch polish; layout fixes across `core`, `office`, and `timetable` (balanced 3×2 grids, consistent spacing, stylesheets moved to `extra_head`); student registration with blank Form 2 PDF download, `Gender` dropdown, conditional `Prefer woman instructor` checkbox, and phone verification/recovery (`offline` and optional `firebase` modes); office intake/search/trial/single-charge conversion; document checkboxes & learner's licence alerts; exact integer-paise payment ledger & collections by course; manual callbacks; daily timetable with conflict checks & 3-hour cancel rule; Car 7 breakdown recovery powered by weighted car usage equalisation; lesson progress notes; admin fleet & instructor management; and the admin revenue & fleet economics dashboard.
+- **Verification:** `manage.py check` passes with no issues; `manage.py test core` passes (**8/8**); `chatbox.tests` passes (**6/6**); PWA endpoints (`/manifest.webmanifest`, `/sw.js`, `/offline/`, PNG icons) and brand SVGs/static assets verified HTTP 200. Full `manage.py test` has **9 pre-existing failures/errors in `office/tests.py`** from earlier registration/landing UI edits (fields & WhatsApp copy).
 - **Local server tip (Windows):** `config/settings.py` runs with `DEBUG = False`, which caches compiled templates in memory. After editing templates or forms, confirm only one `runserver` process is bound to port `8000` (check `Get-NetTCPConnection -LocalPort 8000 -State Listen`), restart it, and hard-refresh (`Ctrl+Shift+R`) for updated static JS/CSS.
 - **Pending / deferred:**
+  - **Chatbox website integration** — kept isolated in `chatbox/` until explicitly requested to wire into Django. Audit notes exist for regex word-boundary matching, LL negation handling, chip double-click guard, and atomic JSON writes.
   - **WhatsApp bot** (`plan/05_WhatsApp.md`) — kept pending; no Meta credentials, business number, or public HTTPS webhook configured. The landing page shows an honest fallback note instead of claiming a live bot.
-  - **Out of 20-hour scope:** learner self-booking, file uploads, GST invoicing, payroll, statutory Form 14/15 registers, portfolio gallery, and AI call centre / local LLM chatbot.
+  - **Out of 20-hour scope:** learner self-booking, file uploads, GST invoicing, payroll, statutory Form 14/15 registers, portfolio gallery, and live telephony webhooks (e.g. Twilio/Exotel).
 
 ## Historical branch reviews
 

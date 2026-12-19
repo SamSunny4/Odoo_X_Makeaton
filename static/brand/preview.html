@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FirstGear Brand &amp; Landing Asset Pack</title>
+  <link rel="icon" type="image/svg+xml" href="./firstgear-favicon.svg">
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f4f6fb; color: #0f172a; line-height: 1.5; }
+    header { background: #0f1d38; color: #ffffff; padding: 1.5rem 0; }
+    .wrap { width: min(92%, 72rem); margin-inline: auto; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    header p { margin: .25rem 0 0; color: #93c5fd; }
+    main { padding: 1.75rem 0 3.5rem; display: grid; gap: 1.25rem; }
+    .card { background: #ffffff; border: 1px solid #d5ddea; border-radius: .85rem; padding: 1.25rem; }
+    .card h2 { margin: 0 0 .85rem; font-size: 1.15rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+    .swatch { border-radius: .75rem; padding: 1.25rem; display: grid; place-items: center; min-height: 8rem; border: 1px solid #d5ddea; }
+    .light { background: #ffffff; }
+    .cream { background: #eef3fb; }
+    .dark { background: #0f1d38; color: #ffffff; }
+    .swatch img { max-width: 100%; height: auto; display: block; }
+    .label { margin-top: .5rem; font-size: .85rem; color: #475569; font-family: ui-monospace, monospace; }
+    .photo { width: 100%; border-radius: .65rem; border: 1px solid #d5ddea; display: block; }
+    .icon-row { display: flex; flex-wrap: wrap; gap: 1rem; }
+    .icon-item { display: flex; align-items: center; gap: .5rem; background: #e8f0fe; color: #1e40af; padding: .5rem .85rem; border-radius: 999px; font-weight: 650; font-size: .88rem; }
+    .icon-item svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .chat-btn-demo { display: inline-flex; align-items: center; gap: .6rem; background: #1d4ed8; color: #fff; padding: .6rem 1.05rem .6rem .6rem; border-radius: 999px; font-weight: 700; box-shadow: 0 8px 20px rgba(15,29,56,.25); }
+    .chat-btn-demo img { width: 2.2rem; height: 2.2rem; border-radius: 50%; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>FirstGear Brand &amp; Landing Page Assets</h1>
+      <p>Stored cleanly in <code>/static/brand/</code> — ready to drop into the landing page and chatbox whenever you say.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <h2>1. Primary Logos &amp; App Mark</h2>
+      <div class="grid">
+        <div>
+          <div class="swatch light"><img src="./firstgear-logo-light.svg" alt="FirstGear logo on light" width="240"></div>
+          <div class="label">firstgear-logo-light.svg</div>
+        </div>
+        <div>
+          <div class="swatch dark"><img src="./firstgear-logo-dark.svg" alt="FirstGear logo on dark" width="240"></div>
+          <div class="label">firstgear-logo-dark.svg</div>
+        </div>
+        <div>
+          <div class="swatch cream">
+            <img src="./firstgear-mark.svg" alt="FirstGear app mark" width="88">
+          </div>
+          <div class="label">firstgear-mark.svg &amp; firstgear-favicon.svg</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Chatbot Logos &amp; Launcher Button Preview</h2>
+      <div class="grid">
+        <div>
+          <div class="swatch light"><img src="./chatbot-logo.svg" alt="Ask FirstGear chatbot logo" width="250"></div>
+          <div class="label">chatbot-logo.svg</div>
+        </div>
+        <div>
+          <div class="swatch cream"><img src="./chatbot-avatar.svg" alt="Chatbot SVG avatar" width="88"></div>
+          <div class="label">chatbot-avatar.svg</div>
+        </div>
+        <div>
+          <div class="swatch light" style="gap:1rem;">
+            <img src="./firstgear-chatbot-mascot.jpg" alt="Chatbot mascot avatar JPG" width="96" style="border-radius:50%;">
+            <span class="chat-btn-demo"><img src="./firstgear-chatbot-mascot.jpg" alt="">Ask FirstGear</span>
+          </div>
+          <div class="label">firstgear-chatbot-mascot.jpg</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Landing Page Illustrations</h2>
+      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));">
+        <div>
+          <img class="photo" src="./firstgear-fleet-banner.jpg" alt="FirstGear car and scooter fleet banner">
+          <div class="label">firstgear-fleet-banner.jpg (Courses / OG Share / About banner)</div>
+        </div>
+        <div>
+          <img class="photo" src="./firstgear-lesson-scene.jpg" alt="FirstGear dual-control lesson scene">
+          <div class="label">firstgear-lesson-scene.jpg (Dual-control safety feature card)</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Trust Icon Sprite (<code>landing-trust-icons.svg</code>)</h2>
+      <div class="icon-row">
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#dual-control"/></svg>Dual-control</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#woman-instructor"/></svg>Woman instructor</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#privacy-shield"/></svg>Privacy first</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#rto-form"/></svg>Form 2 help</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#pickup-pin"/></svg>Home pickup</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#chat-spark"/></svg>Quick chat</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#fleet-balance"/></svg>Balanced fleet</span>
+        <span class="icon-item"><svg><use href="./landing-trust-icons.svg#verified-check"/></svg>Verified</span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

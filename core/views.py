@@ -1,3 +1,6 @@
+import json
+
+from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -98,3 +101,117 @@ def home(request):
             if schedule["available"] is not None and schedule["reserved"] is not None:
                 context["unused"] = schedule["available"] + schedule["reserved"]
     return render(request, "core/home.html", context)
+
+
+@require_safe
+def manifest(request):
+    data = {
+        "name": "FirstGear · Pune Driving School",
+        "short_name": "FirstGear",
+        "description": "Driving lessons, timetables, learner records, and fleet compliance for FirstGear Pune.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "any",
+        "background_color": "#3c4044",
+        "theme_color": "#3c4044",
+        "icons": [
+            {
+                "src": "/static/brand/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": "/static/brand/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": "/static/brand/icon-512-maskable.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+        ],
+        "shortcuts": [
+            {"name": "Student Register", "url": "/register/", "short_name": "Register"},
+            {"name": "Sign In", "url": "/login/", "short_name": "Sign in"},
+        ],
+    }
+    return HttpResponse(
+        json.dumps(data, indent=2),
+        content_type="application/manifest+json; charset=utf-8",
+    )
+
+
+@require_safe
+def service_worker(request):
+    # Cache only public static assets and the offline fallback; never cache authenticated HTML or POST forms.
+    js = """const CACHE_NAME = "firstgear-static-v1";
+const PRECACHE_URLS = [
+  "/offline/",
+  "/static/core/base.css",
+  "/static/core/theme.js",
+  "/static/core/pwa.js",
+  "/static/office/landing.css",
+  "/static/brand/firstgear-favicon.svg",
+  "/static/brand/icon-192.png",
+  "/static/brand/icon-512.png",
+  "/static/brand/apple-touch-icon.png"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (url.pathname.startsWith("/static/")) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        const fetched = fetch(req).then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        }).catch(() => cached);
+        return cached || fetched;
+      })
+    );
+    return;
+  }
+
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).catch(() => caches.match("/offline/"))
+    );
+  }
+});
+"""
+    response = HttpResponse(js, content_type="application/javascript; charset=utf-8")
+    response["Service-Worker-Allowed"] = "/"
+    response["Cache-Control"] = "no-cache"
+    return response
+
+
+@require_safe
+def offline(request):
+    return render(request, "core/offline.html")

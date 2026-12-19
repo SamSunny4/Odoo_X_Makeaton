@@ -3,9 +3,32 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}FirstGear{% endblock %} · Driving school</title>
+  <link rel="icon" type="image/svg+xml" href="{% static 'brand/firstgear-favicon.svg' %}">
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'brand/apple-touch-icon.png' %}">
+  <meta name="theme-color" content="#0f1d38">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FirstGear">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("fg-theme");
+        var theme = saved === "dark" || saved === "light"
+          ? saved
+          : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="{% static 'core/base.css' %}">
+  <script defer src="{% static 'core/theme.js' %}"></script>
+  <script defer src="{% static 'core/pwa.js' %}"></script>
   {% block extra_head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -40,12 +63,28 @@
             {% endif %}
           </div>
         {% endif %}
-        <form action="{% url 'logout' %}" method="post">
-          {% csrf_token %}
-          <button class="btn" type="submit">Sign out</button>
-        </form>
+        <div class="header-actions">
+          <button type="button" class="install-btn" data-install-app hidden>Install app</button>
+          <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to dark mode">
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            <span class="theme-toggle-label">Dark</span>
+          </button>
+          <form action="{% url 'logout' %}" method="post">
+            {% csrf_token %}
+            <button class="btn" type="submit">Sign out</button>
+          </form>
+        </div>
       {% else %}
         {% block public_nav %}<a href="{% url 'login' %}">Sign in</a>{% endblock %}
+        <div class="header-actions">
+          <button type="button" class="install-btn" data-install-app hidden>Install app</button>
+          <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to dark mode">
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            <span class="theme-toggle-label">Dark</span>
+          </button>
+        </div>
       {% endif %}
     </nav>
   </header>
@@ -56,5 +95,42 @@
     {% endfor %}
     {% block content %}{% endblock %}
   </main>
+  {% if user.is_authenticated and role %}
+    <nav class="mobile-tabbar" aria-label="Quick navigation">
+      <a href="{% url 'home' %}" {% if request.resolver_match.view_name == 'home' %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>Home</span>
+      </a>
+      {% if role != "instructor" or user.instructor %}
+        <a href="{% url 'timetable:day' %}" {% if request.resolver_match.view_name == 'timetable:day' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18"/></svg>
+          <span>{% if role == "admin" %}Timetable{% else %}Schedule{% endif %}</span>
+        </a>
+      {% endif %}
+      {% if role == "admin" %}
+        <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' or request.resolver_match.view_name == 'office:detail' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 0 1 5 5"/></svg>
+          <span>Learners</span>
+        </a>
+        <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' or request.resolver_match.view_name == 'timetable:equalisation' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l2-5a2 2 0 0 1 1.9-1.3h10.2A2 2 0 0 1 19 8l2 5v5h-2a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0H3z"/><path d="M5 13h14"/></svg>
+          <span>Fleet</span>
+        </a>
+        <a href="{% url 'revenue' %}" {% if request.resolver_match.view_name == 'revenue' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V10M12 16V6M17 16v-4"/></svg>
+          <span>Revenue</span>
+        </a>
+      {% elif role == "learner" and user.learner %}
+        <a href="{% url 'timetable:history' user.learner.pk %}" {% if request.resolver_match.view_name == 'timetable:history' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15l3-4 4 3 4-6"/></svg>
+          <span>Progress</span>
+        </a>
+        <a href="{% url 'office:detail' user.learner.pk %}" {% if request.resolver_match.view_name == 'office:detail' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+          <span>Record</span>
+        </a>
+      {% endif %}
+    </nav>
+  {% endif %}
 </body>
 </html>
