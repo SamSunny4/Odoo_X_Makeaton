@@ -1,0 +1,6 @@
+{% extends "academy/base.html" %}
+{% block title %}Shared progress{% endblock %}
+{% block workspace %}<h1>Family progress report</h1>
+<p>Read-only access until {{ expires|date:"d M Y H:i" }}.</p>
+{% include 'academy/progress.html' %}
+{% endblock %}

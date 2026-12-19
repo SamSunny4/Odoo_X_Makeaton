@@ -7,6 +7,17 @@
     <h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
     <time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }} · Pune</time>
   </header>
+  {% if role == "admin" %}
+  <div class="panel"><a href="{% url 'reports' %}">Performance &amp; payroll</a> · <a href="{% url 'operations' %}">Fuel, service &amp; fines</a> · <a href="{% url 'voice' %}">Import voice leads</a></div>
+  {% elif role == "learner" and user.learner %}
+  <div class="panel">
+    {% if user.learner.stage == "enrolled" %}<a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a> {% endif %}
+    <a href="{% url 'learn' user.learner.pk %}">Practice tests, documents &amp; family access</a>
+    {% if licence_result == 'pass' %}<p>Congratulations! Open the learning centre to review your course and explore refresher lessons.</p>{% elif licence_result == 'fail' %}<p>Open the learning centre to prepare for your retest.</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if reminders %}<section class="panel"><h2>Tomorrow's reminders</h2>
+  {% for item in reminders %}<p>{{ item.start|date:"H:i" }} · {{ item.get_purpose_display }} · {{ item.vehicle.code }} · {{ item.instructor.name }}{% if role != "learner" %} · {{ item.learner.name }}{% endif %}</p>{% endfor %}</section>{% endif %}
   {% if missing_profile %}
     <p class="panel warning">No {{ role }} record is linked to this account. Contact the school office.</p>
   {% else %}

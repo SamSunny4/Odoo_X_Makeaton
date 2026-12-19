@@ -57,8 +57,22 @@ class LicenceRecord(models.Model):
         return f"Licence checklist · {self.learner_id}"
 
 
+class TestAttempt(models.Model):
+    learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE, related_name="test_attempts")
+    test_date = models.DateField()
+    result = models.CharField(max_length=12, choices=LicenceRecord.TestResult.choices)
+
+    class Meta:
+        ordering = ["test_date"]
+        constraints = [
+            models.UniqueConstraint(fields=["learner", "test_date"], name="one_attempt_per_test_date"),
+        ]
+
+
 class Charge(models.Model):
     class Kind(models.TextChoices):
+        SCHOOL = "school", "Licence service"
+        GOV = "gov", "Government fee"
         INITIAL = "initial", "Initial course fee"
         EXTRA = "extra", "Extra lesson"
         REFRESHER = "refresher", "Refresher lesson"

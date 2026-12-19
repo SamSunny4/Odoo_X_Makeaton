@@ -28,6 +28,7 @@ class Learner(models.Model):
     )
     has_ll = models.BooleanField(default=False)
     preferred_time = models.CharField(max_length=80, blank=True, default="")
+    pickup_minutes = models.PositiveSmallIntegerField(default=0)
     pickup = models.CharField(max_length=200, blank=True, default="")
     instructor_preference = models.CharField(max_length=100, blank=True, default="")
     added_credits = models.PositiveIntegerField(default=0)

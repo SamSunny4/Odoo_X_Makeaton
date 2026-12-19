@@ -6,6 +6,7 @@ app_name = "timetable"
 urlpatterns = [
     path("", views.day, name="day"),
     path("history/<int:learner_id>/", views.history, name="history"),
+    path("lessons/<int:lesson_id>/acknowledge/", views.acknowledge, name="acknowledge"),
     path("book/", views.book, name="book"),
     path("lessons/<int:lesson_id>/move/", views.move, name="move"),
     path("lessons/<int:lesson_id>/cancel/", views.cancel, name="cancel"),
@@ -25,6 +26,7 @@ urlpatterns = [
         fleet_views.vehicle_service,
         name="vehicle_service",
     ),
+    path("instructors/<int:instructor_id>/login/", fleet_views.instructor_login, name="instructor_login"),
     path("instructors/", fleet_views.instructors, name="instructors"),
     path(
         "instructors/new/",

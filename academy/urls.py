@@ -1,0 +1,18 @@
+from django.urls import path
+from . import alerts, booking, learning, operations, intake
+
+urlpatterns = [
+    path("updates/", alerts.updates, name="schedule_updates"),
+    path("slots/<int:pk>/", booking.slots, name="slots"),
+    path("cancel/<int:pk>/", booking.cancel, name="my_cancel"),
+    path("recover/", booking.recover, name="recover"),
+    path("learn/<int:pk>/", learning.learning, name="learn"),
+    path("family/<uuid:token>/", learning.family, name="family"),
+    path("files/<int:pk>/", learning.documents, name="documents"),
+    path("files/<int:pk>/<slug:kind>/", learning.download, name="download"),
+    path("statement/<int:pk>/", operations.statement, name="statement"),
+    path("operations/", operations.operations, name="operations"),
+    path("reports/", operations.reports, name="reports"),
+    path("calls/", intake.calls, name="voice"),
+    path("account/<int:pk>/", intake.account, name="walkin"),
+]

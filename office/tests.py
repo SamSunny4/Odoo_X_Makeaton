@@ -65,12 +65,50 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         url = reverse("office:register")
         key = str(self.client.get(url).context["form"]["request_key"].value())
         data = dict(name="Demo Student", phone="+91 00000 00178", course_code="car",
-                    state="KL", has_ll="no", request_key=key)
+                    state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key)
         self.assertRedirects(self.client.post(url, data), self.verify)
         code = self.demo_code()
         self.assertFalse(User.objects.filter(username="0000000178").exists())
         self.assertRedirects(self.client.post(self.verify, {"code": code}), reverse("office:set_password"))
         return data
+
+    def test_web_callback_retry_and_verified_registration(self):
+        landing = self.client.get(reverse("office:landing"))
+        payload = dict(name="Demo Student", phone="0000000178", course_code="car",
+                       enquiry_key=str(landing.context["enquiry_key"]))
+        for _ in range(2):
+            self.assertEqual(self.client.post(reverse("office:enquiry"), payload).status_code, 302)
+        lead = Learner.objects.get(phone=payload["phone"])
+        self.assertEqual(lead.callbacks.get().due_date, timezone.localdate())
+        self.start_registration()
+        registered = Learner.objects.get(phone=payload["phone"])
+        self.assertEqual(registered.pk, lead.pk)
+        self.assertIsNotNone(registered.user_id)
+
+    def test_future_payments_and_reports(self):
+        from .services import revenue_summary
+        today = timezone.localdate()
+        future = today + timedelta(days=1)
+        with self.assertRaises(ValidationError):
+            record_payment(self.peer.pk, 10000, Payment.Mode.UPI, future, "future-payment")
+        before = revenue_summary(days=7, today=today)
+        Payment.objects.create(learner=self.peer, amount_paise=10000, mode=Payment.Mode.UPI,
+                               paid_on=future, request_key="future-legacy")
+        after = revenue_summary(days=7, today=today)
+        for key in ("collected_paise", "window_collected_paise", "outstanding_paise"):
+            self.assertEqual(before[key], after[key])
+
+    def test_licence_results_require_dates_and_preserve_attempts(self):
+        self.client.force_login(self.admin)
+        url = reverse("office:licence", args=[self.peer.pk])
+        self.assertEqual(self.client.post(url, {"test_result": "pass"}).status_code, 400)
+        issue = timezone.localdate() - timedelta(days=62)
+        for days, result, status in [(29, "pass", 400), (30, "fail", 302),
+                                      (62, "pass", 302), (63, "pass", 400)]:
+            response = self.client.post(url, dict(ll_issue_date=issue.isoformat(),
+                test_date=(issue + timedelta(days=days)).isoformat(), test_result=result))
+            self.assertEqual(response.status_code, status)
+        self.assertEqual(list(self.peer.test_attempts.values_list("result", flat=True)), ["fail", "pass"])
 
     def test_student_setup_phone_login_and_office_progress(self):
         registration = self.start_registration()
@@ -129,7 +167,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
             form = page.context["form"]
             self.assertEqual(form["course_code"].value(), "car")
             data = dict(name="Demo Registration", phone="0000000142", course_code="car",
-                        state=state, has_ll=answer, request_key=str(form["request_key"].value()))
+                        state=state, gender="female", has_ll=answer, request_key=str(form["request_key"].value()))
             if answer == "no":
                 data["phone"] = "0000000143"
             self.assertRedirects(self.client.post(url, data), self.verify)
@@ -184,7 +222,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         url = reverse("office:register")
         key = str(self.client.get(url).context["form"]["request_key"].value())
         self.client.post(url, dict(name="Demo Student", phone="0000000178", course_code="car",
-            state="KL", has_ll="no", request_key=key))
+            state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key))
         code = self.demo_code()
         self.assertContains(self.client.post(self.verify, {"action": "send"}), "Wait at least")
         wrong = "000001" if code == "000000" else "000000"
@@ -202,7 +240,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         url = reverse("office:register")
         key = str(self.client.get(url, secure=True).context["form"]["request_key"].value())
         data = dict(name="Demo Student", phone="9876543210", course_code="car",
-                    state="KL", has_ll="no", request_key=key)
+                    state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key)
         self.assertEqual(self.client.post(url, data).status_code, 400)
         self.assertEqual(self.client.post(url, data, secure=True).url, self.verify)
         send = {"action": "send", "recaptcha": "test-token"}
@@ -230,7 +268,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         url = reverse("office:register")
         form = self.client.get(url).context["form"]
         data = dict(name="Demo Registration", phone="0000000142", course_code="car",
-                    state="TN", request_key=str(form["request_key"].value()))
+                    state="TN", gender="male", request_key=str(form["request_key"].value()))
         before = Learner.objects.count()
         self.assertEqual(self.client.post(url, data).status_code, 400)
         for extra in ({"birth": "1999-01-01"}, {"stage": "enrolled"}, {"state": "XX"}):
@@ -277,7 +315,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
                 "name": "Demo Learner",
                 "phone": "0000000001",
                 "course_code": "plus",
-                "preferred_time": "Morning 7 AM",
+                "preferred_time": "Morning",
             },
             follow=True,
         )
@@ -924,7 +962,7 @@ class PaymentAndLicenceEdgeCaseTests(OfficeBaseTestCase):
     def test_landing_honest_whatsapp_note_and_navigation_links(self):
         landing = self.client.get(reverse("office:landing"))
         self.assertEqual(landing.status_code, 200)
-        self.assertContains(landing, "Live WhatsApp bot messaging is not configured")
+        self.assertContains(landing, "WhatsApp messaging is not connected yet")
         self.assertContains(landing, "How enrolment works")
 
         self.client.force_login(self.admin)

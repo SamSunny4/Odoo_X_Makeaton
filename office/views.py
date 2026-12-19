@@ -34,7 +34,7 @@ from .forms import (
     SearchForm,
     StageActionForm,
 )
-from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration
+from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration, TestAttempt
 from .services import (
     active_callback_count,
     add_extra_charge,
@@ -51,7 +51,7 @@ from .services import (
 )
 
 PUBLIC_ALLOWED_FIELDS = frozenset(
-    {"csrfmiddlewaretoken", "name", "phone", "course_code", "preferred_time"}
+    {"csrfmiddlewaretoken", "name", "phone", "course_code", "preferred_time", "enquiry_key"}
 )
 FORBIDDEN_EXTRA_FIELDS = frozenset(
     {
@@ -134,6 +134,7 @@ def _detail_context(
     if is_admin:
         context.update(
             {
+                "phone_matches": Learner.objects.filter(phone=learner.phone).exclude(pk=learner.pk),
                 "intake_form": intake_form
                 or IntakeUpdateForm(
                     enrolled=(learner.stage == Learner.Stage.ENROLLED),
@@ -142,6 +143,7 @@ def _detail_context(
                         "has_ll": learner.has_ll,
                         "preferred_time": learner.preferred_time,
                         "pickup": learner.pickup,
+                        "pickup_minutes": learner.pickup_minutes,
                         "instructor_preference": learner.instructor_preference,
                     },
                 ),
@@ -266,20 +268,28 @@ def _student(phone):
     return None
 
 
-def _create_registration(data):
+def _create_registration(data, enquiry_id=None):
     if _taken(data["phone"]) or SchoolRegistration.objects.filter(request_key=data["request_key"]).exists():
         return None
     user = User.objects.create_user(username=data["phone"], password=None)
     user.groups.add(Group.objects.get_or_create(name="learner")[0])
-    learner = Learner.objects.create(
-        user=user,
+    # Reuse only this browser's own unconverted request after phone verification.
+    # Never attach a walk-in, an enrolled account or another family's record by phone.
+    learner = Learner.objects.filter(
+        pk=enquiry_id, phone=data["phone"], name__iexact=data["name"],
         source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
-        has_ll=data["has_ll"] == "yes",
-        **{key: data[key] for key in (
-            "name", "phone", "course_code", "preferred_time",
-            "pickup", "instructor_preference",
-        )},
-    )
+        user__isnull=True, registration__isnull=True, licence_record__isnull=True,
+    ).first()
+    if learner is None:
+        learner = Learner(phone=data["phone"], source=Learner.Source.WEB)
+    learner.user = user
+    learner.has_ll = data["has_ll"] == "yes"
+    learner.name = data["name"]
+    learner.course_code = data["course_code"]
+    for field in ("preferred_time", "pickup", "instructor_preference"):
+        if data[field]:
+            setattr(learner, field, data[field])
+    learner.save()
     registration = SchoolRegistration.objects.create(
         learner=learner, state=data["state"], request_key=data["request_key"]
     )
@@ -290,7 +300,9 @@ def _create_registration(data):
 def _finish_verification(request, flow):
     request.session.pop("phone_flow", None)
     reset = flow["data"] is None
-    registration = _student(flow["phone"]) if reset else _create_registration(flow["data"])
+    registration = _student(flow["phone"]) if reset else _create_registration(
+        flow["data"], request.session.pop("web_enquiry", None)
+    )
     if not registration:
         messages.error(request, "Unable to continue. Sign in or contact the office.")
         return redirect("login")
@@ -387,7 +399,7 @@ def landing(request):
     return render(
         request,
         "office/landing.html",
-        {"courses": COURSES, "enquiry_form": PublicEnquiryForm(initial=initial)},
+        {"courses": COURSES, "enquiry_key": uuid.uuid4(), "enquiry_form": PublicEnquiryForm(initial=initial)},
     )
 
 
@@ -402,19 +414,25 @@ def enquiry(request):
         return render(
             request,
             "office/landing.html",
-            {"courses": COURSES, "enquiry_form": form},
+            {"courses": COURSES, "enquiry_key": uuid.uuid4(), "enquiry_form": form},
             status=400,
         )
 
-    # Always force source=web and stage=enquiry on the server; never echo existing rows.
-    Learner.objects.create(
-        name=form.cleaned_data["name"],
-        phone=form.cleaned_data["phone"],
-        course_code=form.cleaned_data["course_code"],
-        preferred_time=form.cleaned_data["preferred_time"],
-        source=Learner.Source.WEB,
-        stage=Learner.Stage.ENQUIRY,
-    )
+    try:
+        key = "web:" + uuid.UUID(request.POST.get("enquiry_key") or str(uuid.uuid4())).hex
+    except ValueError:
+        return HttpResponseBadRequest("Reload the enquiry form and try again.")
+    with transaction.atomic():
+        if not Callback.objects.filter(request_key=key).exists():
+            data = form.cleaned_data
+            phone = student_phone(data["phone"]) or data["phone"]
+            learner = Learner.objects.create(
+                name=data["name"], phone=phone, course_code=data["course_code"],
+                preferred_time=data["preferred_time"], source=Learner.Source.WEB,
+                stage=Learner.Stage.ENQUIRY,
+            )
+            schedule_callback(learner.pk, Callback.Reason.ENQUIRY, timezone.localdate(), key)
+            request.session["web_enquiry"] = learner.pk
     messages.success(
         request,
         "Enquiry received. Our office will follow up using your fictional contact details.",
@@ -567,6 +585,7 @@ def intake_update(request, learner_id):
             pickup=form.cleaned_data["pickup"],
             instructor_preference=form.cleaned_data["instructor_preference"],
             course_code=form.cleaned_data.get("course_code") or None,
+            pickup_minutes=form.cleaned_data.get("pickup_minutes"),
         )
     except ValidationError as exc:
         form.add_error("course_code", exc.messages[0])
@@ -636,6 +655,7 @@ def stage_action(request, learner_id):
 
 @require_role("admin")
 @require_POST
+@transaction.atomic
 def licence_update(request, learner_id):
     rejected = _reject_uploads_or_forbidden(request)
     if rejected is not None:
@@ -644,6 +664,16 @@ def licence_update(request, learner_id):
     learner = get_object_or_404(Learner, pk=learner_id)
     instance = LicenceRecord.objects.filter(learner=learner).first()
     form = LicenceRecordForm(request.POST, instance=instance)
+    reserved = learner.lessons.filter(purpose="test", status__in=["booked", "needs_reschedule"]).first()
+    if form.is_valid() and reserved:
+        if form.cleaned_data["test_date"] != timezone.localdate(reserved.start):
+            form.add_error("test_date", "Move or release the test reservation in the timetable first.")
+        elif not form.cleaned_data["ll_issue_date"] or any(
+            w["code"] in ("early_test", "test_after_expiry") for w in licence_status(form.instance)["warnings"]
+        ):
+            form.add_error("ll_issue_date", "The licence must cover the reserved test.")
+        elif form.cleaned_data["test_result"] != "pending" and reserved.end > timezone.now():
+            form.add_error("test_result", "Record the result after the reserved test ends.")
     if not form.is_valid():
         return render(
             request,
@@ -657,6 +687,18 @@ def licence_update(request, learner_id):
     record.checked_by = request.user
     record.checked_at = timezone.now()
     record.save()
+    if record.test_date and record.test_result != LicenceRecord.TestResult.PENDING:
+        if reserved:
+            reserved.status = "cancelled" if record.test_result == "absent" else "completed"
+            reserved.completed_at = timezone.now() if reserved.status == "completed" else None
+            reserved.save()
+        if record.test_result in ("fail", "absent"):
+            schedule_callback(learner.pk, Callback.Reason.ENQUIRY, timezone.localdate(),
+                              f"retest:{learner.pk}:{record.test_date}",
+                              note="Offer extra practice and arrange a retest.", actor=request.user)
+        TestAttempt.objects.update_or_create(
+            learner=learner, test_date=record.test_date, defaults={"result": record.test_result},
+        )
     messages.success(request, "Document checklist and licence dates updated.")
     return redirect("office:detail", learner_id=learner.pk)
 

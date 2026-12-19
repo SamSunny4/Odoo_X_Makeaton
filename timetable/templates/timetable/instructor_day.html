@@ -88,7 +88,7 @@
             <div class="tt-lesson-grid">
               <div>
                 <p class="tt-meta-label">Learner &amp; course</p>
-                <p class="tt-meta-val"><strong>{{ lesson.learner.name }}</strong> · {{ lesson.learner.get_course_code_display }}</p>
+                <p class="tt-meta-val"><strong>{{ lesson.learner.name }}</strong> · {{ lesson.learner.get_course_code_display }} · {{ lesson.get_purpose_display }}</p>
               </div>
               <div>
                 <p class="tt-meta-label">Pickup</p>
@@ -118,7 +118,8 @@
               <p class="tt-note-box warning">{{ lesson.disruption_reason }}</p>
             {% endif %}
 
-            {% if lesson.status == "completed" %}
+            {% if lesson.purpose == "test" and lesson.status == "completed" %}<p>Test recorded by the office.</p>
+            {% elif lesson.status == "completed" %}
               <div class="tt-completed-summary">
                 <strong>Completed:</strong> {{ lesson.skill }} · Rating {{ lesson.rating }}/5
                 {% if lesson.note %}<div class="muted">{{ lesson.note }}</div>{% endif %}

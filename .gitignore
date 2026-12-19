@@ -21,5 +21,8 @@ local_settings.py
 *.db-*
 media/
 uploads/
+chatbox/sandbox_leads.json
+captured_leads.json
+captured_leads.csv
 logs/
 *.log

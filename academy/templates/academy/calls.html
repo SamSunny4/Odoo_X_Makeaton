@@ -1,0 +1,6 @@
+{% extends 'academy/base.html' %}
+{% block title %}Voice leads{% endblock %}
+{% block workspace %}<h1>Voice enquiries</h1>
+<form class="panel" method="post">{% csrf_token %}
+<p>Review the JSON from the voice receptionist before importing. Only use fictional numbers starting with 000. Each new call creates a follow-up due today.</p>
+{{ form.as_p }}<button class="btn">Import reviewed calls</button></form>{% endblock %}

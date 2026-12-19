@@ -165,6 +165,15 @@ class DemoFlowTests(TestCase):
                              [(booking.pk, spare.pk)])
         self.assertEqual(self.student.get(self.home).context["unused"], original)
 
+        booking.refresh_from_db()
+        self.assertTrue(booking.change_pending)
+        ack = reverse("timetable:acknowledge", args=[booking.pk])
+        self.assertContains(self.student.get(day), ack)
+        self.assertEqual(self.coach.post(ack).status_code, 403)
+        self.student.post(ack, {"version": booking.updated_at.isoformat()})
+        self.assertNotContains(self.student.get(day), ack)
+        self.assertNotContains(self.office.get(day), "Awaiting learner confirmation")
+
     def test_lesson_twelve_counts_and_history(self):
         pending = Lesson.objects.get(seed_key="demo-pending-12")
         url = reverse("timetable:complete", args=[pending.pk])

@@ -49,11 +49,12 @@
           <td>{{ lesson.learner.pickup|default:"—" }}</td>
           <td>{{ lesson.learner.preferred_time|default:"—" }}{% if lesson.learner.instructor_preference %}<div class="muted">Instructor: {{ lesson.learner.instructor_preference }}</div>{% endif %}</td>
           <td>{{ lesson.instructor.code }}</td>
-          <td>{{ lesson.vehicle.code }}</td>
+          <td>{{ lesson.vehicle.code }} · {{ lesson.get_purpose_display }}</td>
           <td><span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.disruption_reason %}<div class="muted">{{ lesson.disruption_reason }}</div>{% endif %}</td>
           <td>
             <div class="tt-actions">
               {% if lesson.status == "booked" %}
+                {% if lesson.start > now %}
                 <details>
                   <summary>Move / reassign</summary>
                   <form method="post" action="{% url 'timetable:move' lesson.pk %}">
@@ -79,6 +80,7 @@
                   <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
                   <button class="btn" type="submit">Cancel lesson</button>
                 </form>
+                {% else %}Awaiting instructor outcome{% endif %}
               {% else %}
                 <span class="muted">—</span>
               {% endif %}
@@ -106,7 +108,17 @@
 </section>
 
 <section class="panel">
+  {% for item in pending_changes %}
+    {% if forloop.first %}<h2>Awaiting learner confirmation</h2>{% endif %}
+    <p>{{ item.learner.name }} · {{ item.start|date:"d M H:i" }} · {{ item.vehicle.code }} ·
+      <a href="{% url 'office:detail' item.learner_id %}">Follow up{% if not item.learner.user_id %} by phone{% endif %}</a></p>
+  {% endfor %}
   <h2>Unresolved lessons</h2>
+  {% if unresolved_lessons %}<form method="post" action="{% url 'recover' %}">{% csrf_token %}
+    {% for item in unresolved_lessons %}{% if item.start > now %}<input type="hidden" name="lesson" value="{{ item.pk }}">{% endif %}{% endfor %}
+    <button class="btn">Restore times with available cars and instructors</button>
+    <p>Keeps the same time and replaces unavailable cars or coaches. Unresolved lessons stay below.</p>
+  </form>{% endif %}
   {% for lesson in unresolved_lessons %}
     <article class="panel tt-stack">
       <div>
@@ -114,8 +126,11 @@
         {{ lesson.learner.name }} · {{ lesson.instructor.code }} · {{ lesson.vehicle.code }}
         <span class="badge warning">{{ lesson.get_status_display }}</span>
         <div class="muted">{{ lesson.disruption_reason }}</div>
+        <a href="{% url 'slots' lesson.learner_id %}?move={{ lesson.pk }}">Suggest three alternative times</a>
       </div>
-      {% if lesson.suggestions %}
+      {% if lesson.start <= now %}
+        <p>The original start has passed. Choose a new slot or release the credit.</p>
+      {% elif lesson.suggestions %}
         <ul>
           {% for item in lesson.suggestions %}
             <li>{{ item.vehicle.code }} — {{ item.minutes }} min today{% if forloop.first %} <strong>{{ item.reason }}</strong>{% endif %}</li>
@@ -137,8 +152,20 @@
           <p><button class="btn" type="submit">Confirm replacement</button></p>
         </form>
       {% else %}
-        <p class="error">No matching vehicle is free for the whole interval. Release the lesson for manual rescheduling.</p>
+        <p class="error">No eligible vehicle is free for the whole interval.</p>
       {% endif %}
+      <details>
+        <summary>Rebook at a different time</summary>
+        <form method="post" action="{% url 'timetable:resolve' lesson.pk %}" class="tt-fields">
+          {% csrf_token %}
+          <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+          <label>Date <input type="date" name="date" min="{{ today|date:'Y-m-d' }}" required></label>
+          <label>Start <input type="time" name="start_time" required></label>
+          <label>Vehicle <select name="vehicle">{% for item in vehicles %}<option value="{{ item.pk }}">{{ item.code }}</option>{% endfor %}</select></label>
+          <label>Instructor <select name="instructor">{% for item in instructors %}<option value="{{ item.pk }}" {% if item.pk == lesson.instructor_id %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+          <button class="btn" type="submit">Rebook with the same credit</button>
+        </form>
+      </details>
       <form method="post" action="{% url 'timetable:release' lesson.pk %}" class="tt-fields">
         {% csrf_token %}
         <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">

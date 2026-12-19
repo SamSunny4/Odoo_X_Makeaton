@@ -6,7 +6,7 @@ Isolated website chatbox built to match FirstGear's courses and rules without to
 - `assistant.py` — Offline FirstGear assistant powered directly by `core/courses.py`, with privacy guards (blocks Aadhaar/PAN/DL/card numbers) and guided callback capture into `chatbox/sandbox_leads.json`.
 - `static/chatbox.css` & `static/chatbox.js` — Floating bottom-right chatbox widget (`Ask FirstGear`) styled in the Cobalt/Sky dashboard palette.
 - `sandbox.html` & `server.py` — Standalone local server on **port 8010** so it won't clash with the main app on port 8000.
-- `tests.py` — Unit + live HTTP integration tests (`6/6 passing`).
+- `tests.py` — Unit + live HTTP integration tests (`8/8 passing`).
 
 ## Run automated tests
 ```powershell
@@ -19,9 +19,6 @@ Isolated website chatbox built to match FirstGear's courses and rules without to
 ```
 Then open **http://127.0.0.1:8010/** in your browser to test the chatbox live.
 
-## Known improvements before going live
-- Switch raw substring matching (`"ll "`, `"hi"`) to word-boundary regex / scored intents so phrases like *"Tell me about refresher"* or *"this is a test"* never collide.
-- Check negations before `"have"` in the LL callback step (`"No, I don't have one"` currently saves as `Held`).
-- Guard malformed `state["lead"] = None` in `_handle_callback_flow()`.
-- Disable `.fg-chat-chip` buttons while a request is in flight and write `sandbox_leads.json` atomically.
-- Pass `X-CSRFToken` when connecting `chatbox.js` to a Django endpoint.
+## Sandbox behaviour
+
+Try “Tell me about refresher”, “3 refresher lessons” or “Car Learner and 2 extra lessons”. The assistant uses local course data and rule-based matching. The guided callback collects fictional 000 numbers and recognises negative licence answers. It validates the submitted state, guards repeated taps and replaces the JSON file atomically. Run one server on loopback. The sandbox leads endpoint is for local testing only.

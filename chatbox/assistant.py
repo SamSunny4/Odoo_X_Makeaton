@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import tempfile
 import re
 import sys
 from datetime import datetime
@@ -58,7 +60,7 @@ def normalize_demo_phone(raw: str) -> str | None:
     digits = re.sub(r"\D", "", text)
     if digits.startswith("91") and len(digits) == 12:
         digits = digits[2:]
-    if len(digits) != 10:
+    if len(digits) != 10 or not digits.startswith("000"):
         return None
     return digits
 
@@ -81,20 +83,43 @@ def _detect_course_code(text: str) -> str | None:
         return "plus"
     if any(k in low for k in ("refresh", "already have a licence", "already have licence", "licence holder", "license holder")):
         return "refresh"
-    if any(k in low for k in ("car learner", "car", "four wheeler", "4 wheeler")):
+    if re.search(r"\b(car|four wheeler|4 wheeler)\b", low):
         return "car"
     return None
 
 
+_lead_lock = threading.Lock()
+
+
 def _save_sandbox_lead(lead: dict, leads_path: Path = DEFAULT_LEADS_PATH) -> None:
-    leads = []
-    if leads_path.exists():
-        try:
-            leads = json.loads(leads_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            leads = []
-    leads.append(lead)
-    leads_path.write_text(json.dumps(leads, indent=2, ensure_ascii=False), encoding="utf-8")
+    with _lead_lock:
+        leads = json.loads(leads_path.read_text(encoding="utf-8")) if leads_path.exists() else []
+        if not isinstance(leads, list):
+            raise ValueError("Invalid lead store")
+        leads.append(lead)
+        with tempfile.NamedTemporaryFile(dir=leads_path.parent, delete=False, mode="w", encoding="utf-8") as file:
+            json.dump(leads, file, indent=2, ensure_ascii=False)
+        Path(file.name).replace(leads_path)
+
+
+def _valid_state(state):
+    fields = ("name", "phone", "course_code", "preferred_time")
+    steps = ("cb_name", "cb_phone", "cb_course", "cb_time", "cb_ll")
+    if not isinstance(state, dict) or state.get("flow") not in steps:
+        return _new_state()
+    lead = state.get("lead")
+    if not isinstance(lead, dict):
+        return _new_state()
+    required = fields[:steps.index(state["flow"])]
+    if any(not isinstance(lead.get(k), str) for k in required):
+        return _new_state()
+    data = {k: lead[k] for k in required}
+    if ("name" in data and (not 2 <= len(data["name"]) <= 100 or contains_sensitive_id(data["name"]))
+            or "phone" in data and not normalize_demo_phone(data["phone"])
+            or "course_code" in data and data["course_code"] not in COURSES
+            or "preferred_time" in data and data["preferred_time"] not in ("Morning", "Afternoon")):
+        return _new_state()
+    return {"flow": state["flow"], "lead": data}
 
 
 def _new_state() -> dict:
@@ -167,10 +192,10 @@ def _handle_callback_flow(user_text: str, state: dict, leads_path: Path) -> tupl
         )
 
     if step == "cb_ll":
-        if low.startswith("y") or "have" in low or "held" in low:
-            lead["has_ll"] = True
-        elif low.startswith("n") or "need" in low or "pending" in low:
+        if re.search(r"\b(no|not|never|need|pending|don['’]?t|haven['’]?t|expired)\b", low):
             lead["has_ll"] = False
+        elif re.search(r"\b(yes|have|held|hold)\b", low):
+            lead["has_ll"] = True
         else:
             return (
                 "Please reply Yes or No — do you already have a Learner's Licence?",
@@ -180,7 +205,10 @@ def _handle_callback_flow(user_text: str, state: dict, leads_path: Path) -> tupl
 
         lead["source"] = "call"
         lead["captured_at"] = datetime.now().isoformat(timespec="seconds")
-        _save_sandbox_lead(lead, leads_path=leads_path)
+        try:
+            _save_sandbox_lead(lead, leads_path=leads_path)
+        except (OSError, ValueError):
+            return ("Could not save. Check the local lead file and retry.", state, ["Cancel"])
 
         ll_note = "Held" if lead["has_ll"] else "Pending (you can download blank Form 2 on /register/)"
         course = COURSES[lead["course_code"]]
@@ -206,7 +234,7 @@ def reply_to_message(
 ) -> dict:
     """Process one chatbox turn and return {'reply', 'state', 'suggestions', 'blocked'}."""
     text = (message or "").strip()
-    state = dict(state or _new_state())
+    state = _valid_state(state)
 
     if not text:
         return {
@@ -228,7 +256,7 @@ def reply_to_message(
         return {
             "reply": (
                 "Privacy check: please do not enter Aadhaar, PAN, driving licence, or bank/card numbers here. "
-                "FirstGear only tracks document checkboxes and dates in person."
+                "Use fictional examples in this sandbox."
             ),
             "state": state,
             "suggestions": ["Request a callback", "Compare all courses"],
@@ -257,6 +285,17 @@ def reply_to_message(
             "blocked": False,
         }
 
+    code = _detect_course_code(text)
+    if code and "compare" not in low and not re.search(r"\b(book|cancel|reschedule|pickup|pay|card|timings)\b", low):
+        extras = re.search(r"\b([0-9]{1,2})\s+(extra|refresher)", low)
+        estimate = ""
+        if extras:
+            qty = int(extras[1])
+            total = 70000 * qty if code == "refresh" else COURSES[code]["price_paise"] + 45000 * qty
+            estimate = f"\nEstimated total for your request: {_rupees_text(total)}."
+        return {"reply": _course_summary(code) + estimate, "state": state, "blocked": False,
+                "suggestions": ["Compare all courses", "Request a callback", "Timings & cancellation rule"]}
+
     if any(k in low for k in ("compare", "all course", "courses", "price", "fee", "cost", "how much")):
         lines = ["Here are FirstGear Pune's 4 courses:"]
         for code in ("two", "car", "plus", "refresh"):
@@ -282,13 +321,13 @@ def reply_to_message(
             "blocked": False,
         }
 
-    if any(k in low for k in ("form 2", "learner's licence", "learners licence", "ll ", "ll?", "sarathi", "expiry", "valid", "30 day", "6 month")):
+    if re.search(r"\b(form 2|ll|sarathi|expiry|validity|valid|30 days?|6 months?|learner['’]?s licen[cs]e)\b", low):
         return {
             "reply": (
                 "Learner's licence (LL) rules at FirstGear:\n"
                 "• Don't have an LL yet? Choose 'No' on /register/ to download a blank Form 2 PDF to fill by hand, or register while pending.\n"
                 "• Test eligibility starts 30 days after LL issue date.\n"
-                "• LL validity is 6 calendar months (school reminders only — not RTO approval). Staff verify ID, address proof, and photo in person without uploading files."
+                "• LL validity is 6 calendar months (school reminders only — not RTO approval). Staff verify ID, address proof, and photo in person and review fictional samples in the learning centre."
             ),
             "state": state,
             "suggestions": ["Request a callback", "Compare all courses"],
@@ -322,7 +361,7 @@ def reply_to_message(
         return {
             "reply": (
                 "• Payments: Staff record Cash, Card, or UPI once you enrol (partial payments are supported).\n"
-                "• Slot booking & WhatsApp: Self-booking and live WhatsApp bots are not active in this demo — our office confirms slots manually after enrolment."
+                "• Slot booking & WhatsApp: Enrolled learners can book from My schedule. This sandbox cannot book slots or send WhatsApp messages."
             ),
             "state": state,
             "suggestions": ["Request a callback", "Compare all courses"],
@@ -341,7 +380,7 @@ def reply_to_message(
             "blocked": False,
         }
 
-    if any(w in low for w in ("hi", "hello", "hey", "namaste")):
+    if re.search(r"\b(hi|hello|hey|namaste)\b", low):
         return {
             "reply": "Hello! Welcome to FirstGear Driving School (Pune). How can I help you today?",
             "state": state,

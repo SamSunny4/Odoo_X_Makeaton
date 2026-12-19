@@ -186,6 +186,8 @@ def _seed_profiles(today):
             instructor=instructor,
             defaults={
                 "phone": f"00000010{number:02}",
+                "woman_instructor": number in (2, 4, 6, 8),
+                "hourly_paise": 25000,
                 "teaches_car": True,
                 "teaches_scooter": number % 2 == 0,
                 "languages": "English, Marathi, Hindi",

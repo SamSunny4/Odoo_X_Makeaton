@@ -1,0 +1,184 @@
+import uuid
+from collections import defaultdict
+from datetime import timedelta
+
+from django import forms
+from django.contrib import messages
+from django.db import transaction
+from django.http import HttpResponse, Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from core.roles import require_role, role_of
+from office.models import Callback
+from office.services import schedule_callback
+from office.validators import reject_id_like_text
+from timetable.models import Lesson
+
+from .booking import profile
+from .models import Attendance, EnrolmentFile, FamilyAccess, Quiz, Review
+
+# Original practice prompts based on the Delhi Traffic Police road sign chart.
+QUESTIONS = [
+    ("A red octagon marked STOP means…", ["Yield only", "Come to a full stop", "No parking"], 1),
+    ("Which sign warns of people crossing on foot?", ["Pedestrian crossing", "One way", "Cycle prohibited"], 0),
+    ("A circular speed limit sign marked 40 indicates…", ["Minimum speed", "Road distance", "Maximum speed of 40 km/h"], 2),
+    ("Which sign rules out passing another vehicle?", ["Keep left", "Overtaking prohibited", "No entry"], 1),
+    ("A crossed-out horn symbol means…", ["Horn prohibited", "Sound horn", "Hospital entrance"], 0),
+    ("At a Give Way sign, what should you do?", ["Accelerate", "Ignore approaching traffic", "Slow down and yield to traffic on the road ahead"], 2),
+]
+
+
+class ReviewForm(forms.ModelForm):
+    class Meta:
+        model = Review
+        fields = ["rating", "comment", "interested"]
+
+    rating = forms.IntegerField(min_value=1, max_value=5, label="School rating out of 5")
+    comment = forms.CharField(max_length=300, validators=[reject_id_like_text])
+    interested = forms.BooleanField(required=False, label="Call me about a refresher lesson")
+
+
+class AttendanceForm(forms.ModelForm):
+    class Meta:
+        model = Attendance
+        fields = ["subject", "day"]
+        widgets = {"day": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+
+    def clean_day(self):
+        day = self.cleaned_data["day"]
+        if day > timezone.localdate():
+            raise forms.ValidationError("Record attendance after the class.")
+        return day
+
+
+def progress(person):
+    skills = defaultdict(list)
+    lessons = Lesson.objects.filter(learner=person, status="completed", purpose="practice")
+    for skill, rating in lessons.values_list("skill", "rating"):
+        if rating:
+            skills[skill.strip().capitalize()].append(rating)
+    scores = sorted([(name, round(sum(values) * 20 / len(values))) for name, values in skills.items()],
+                    key=lambda pair: pair[1])
+    practical = round(sum(score for _, score in scores) / len(scores)) if scores else None
+    quizzes = Quiz.objects.filter(learner=person).order_by("-taken")
+    latest = quizzes.first()
+    combined = round((practical + latest.percent) / 2) if latest and scores else None
+    return dict(scores=scores, practical=practical, latest=latest, combined=combined,
+                weak=[name for name, score in scores if score < 80][:2],
+                completed=lessons.count(), quizzes=quizzes[:5],
+                attendance=Attendance.objects.filter(learner=person).order_by("-day"))
+
+
+@never_cache
+@require_role("learner", "admin")
+@require_http_methods(["GET", "POST"])
+def learning(request, pk):
+    person = profile(request, pk)
+    admin = role_of(request.user) == "admin"
+    record = getattr(person, "licence_record", None)
+    passed = record and record.test_result == "pass"
+    review = ReviewForm(instance=getattr(person, "review", None))
+    attendance = AttendanceForm(initial={"day": timezone.localdate()})
+    feedback = []
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if admin and action == "attendance":
+            attendance = AttendanceForm(request.POST)
+            if attendance.is_valid():
+                _, added = Attendance.objects.get_or_create(learner=person, **attendance.cleaned_data)
+                messages.info(request, "Attendance saved." if added else "Already counted for that day.")
+                return redirect("learn", pk)
+        elif not admin and action == "quiz":
+            for i, (question, choices, key) in enumerate(QUESTIONS):
+                answer = request.POST.get(f"q{i}")
+                if answer not in ("0", "1", "2"):
+                    messages.error(request, "Answer all questions to receive a score.")
+                    return redirect("learn", pk)
+                feedback.append((question, choices[key], int(answer) == key))
+            score = round(100 * sum(correct for _, _, correct in feedback) / len(feedback))
+            Quiz.objects.create(learner=person, percent=score)
+        elif not admin and action in ("share", "revoke"):
+            if action == "share":
+                FamilyAccess.objects.update_or_create(learner=person, defaults={
+                    "token": uuid.uuid4(), "expires": timezone.now() + timedelta(days=7)})
+            else:
+                FamilyAccess.objects.filter(learner=person).delete()
+            return redirect("learn", pk)
+        elif not admin and action == "review" and passed:
+            review = ReviewForm(request.POST, instance=getattr(person, "review", None))
+            if review.is_valid():
+                with transaction.atomic():
+                    review.instance.learner = person
+                    review.save()
+                    if review.instance.interested:
+                        schedule_callback(person.pk, Callback.Reason.ENQUIRY, timezone.localdate(),
+                                          f"refresher:{pk}", note="Requested refresher after passing")
+                messages.success(request, "Thank you for reviewing FirstGear.")
+                return redirect("learn", pk)
+        else:
+            raise Http404
+    access = FamilyAccess.objects.filter(learner=person, expires__gt=timezone.now()).first()
+    return render(request, "academy/learning.html", dict(
+        person=person, questions=QUESTIONS, review=review, feedback=feedback,
+        record=record, passed=passed, attendance_form=attendance, access=access,
+        files=EnrolmentFile.objects.filter(learner=person).defer("content"),
+        **progress(person)))
+
+
+@never_cache
+@require_safe
+def family(request, token):
+    access = get_object_or_404(FamilyAccess, token=token, expires__gt=timezone.now())
+    response = render(request, "academy/family.html", dict(
+        expires=access.expires, **progress(access.learner)))
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@require_role("learner", "admin")
+@require_POST
+def documents(request, pk):
+    person = profile(request, pk)
+    kind = request.POST.get("kind")
+    if kind not in EnrolmentFile.Kind.values:
+        raise Http404
+    records = EnrolmentFile.objects.filter(learner=person, kind=kind)
+    if request.POST.get("remove"):
+        records.delete()
+        messages.success(request, "File removed.")
+    elif kind == "signature":
+        if (role_of(request.user) != "learner" or not request.POST.get("consent")
+                or request.POST.get("name", "").strip().casefold() != person.name.casefold()):
+            messages.error(request, "Confirm your enrolment and type your registered name.")
+        else:
+            text = f"I confirm enrolment in {person.get_course_code_display()}. Signed by {person.name} on {timezone.localtime().isoformat()}"
+            EnrolmentFile.objects.update_or_create(learner=person, kind=kind, defaults={
+                "content": text.encode(), "mime": "text/plain"})
+            messages.success(request, "Enrolment signed.")
+    else:
+        file = request.FILES.get("proof")
+        data = file.read() if file else b""
+        allowed = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png", b"%PDF-": "application/pdf"}
+        mime = next((v for k, v in allowed.items() if data.startswith(k)), None)
+        if not mime or len(data) > 2_000_000 or (kind == "photo" and mime == "application/pdf"):
+            messages.error(request, "Choose a JPEG, PNG or document PDF under 2 MB.")
+        else:
+            EnrolmentFile.objects.update_or_create(learner=person, kind=kind, defaults={
+                "content": data, "mime": mime})
+            messages.success(request, "Private demo document saved.")
+    return redirect("learn", pk)
+
+
+@never_cache
+@require_role("learner", "admin")
+@require_safe
+def download(request, pk, kind):
+    item = get_object_or_404(EnrolmentFile, learner=profile(request, pk), kind=kind)
+    ext = {"application/pdf": "pdf", "image/jpeg": "jpg", "text/plain": "txt", "image/png": "png"}[item.mime]
+    response = HttpResponse(bytes(item.content), content_type="application/octet-stream")
+    response["Content-Disposition"] = f'attachment; filename="{item.kind}.{ext}"'
+    return response

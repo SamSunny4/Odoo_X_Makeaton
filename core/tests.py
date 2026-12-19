@@ -51,6 +51,7 @@ class BaselineTests(TestCase):
             self.assertEqual((record.stage, record.course_code), ("enrolled", "car"))
         self.assertEqual(self.coach.instructor.code, "I01")
         self.assertEqual(Instructor.objects.count(), 10)
+        self.assertEqual(Instructor.objects.filter(user__groups__name="instructor").count(), 10)
         for code in ("I01", "I02"):
             shift = Instructor.objects.get(code=code)
             self.assertEqual((shift.shift_start, shift.shift_end), (time(6), time(13)))

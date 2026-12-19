@@ -121,13 +121,14 @@
       <ol class="steps">
         <li><h3>Choose a course</h3><p>Tell us what you’d like to learn and when you’re free.</p></li>
         <li><h3>Talk to the office</h3><p>Ask about a trial, pickup options or the documents you’ll need.</p></li>
-        <li><h3>Start your lessons</h3><p>Once you enrol, the office books your lessons. Sign in to see your schedule and instructor feedback.</p></li>
+        <li><h3>Start your lessons</h3><p>Once you enrol, choose an available time or ask the office to book. Sign in to see your schedule and instructor feedback.</p></li>
       </ol>
     </div>
     <form id="enquiry" method="post" action="{% url 'office:enquiry' %}" aria-labelledby="enquiry-heading" autocomplete="off" novalidate>
       <h2 id="enquiry-heading">Request a callback</h2>
       <p id="demo-note">Our office team will follow up directly. No automated calls or messages are sent.</p>
       {% csrf_token %}
+      <input type="hidden" name="enquiry_key" value="{{ enquiry_key }}">
       {% if enquiry_form.errors %}
         <div class="form-error" tabindex="-1" autofocus role="alert">Check the highlighted fields and try again. {{ enquiry_form.non_field_errors }}</div>
       {% endif %}
@@ -157,7 +158,7 @@
     </details>
     <details>
       <summary>How do I reschedule a lesson?</summary>
-      <p>Contact the office before your lesson starts. If you cancel less than three hours before the start time, the lesson counts as used. School disruptions don’t cost you a lesson.</p>
+      <p>Use My schedule to move a lesson at least three hours ahead. Contact the office for later changes. If you cancel less than three hours before the start time, the lesson counts as used. School disruptions don’t cost you a lesson.</p>
     </details>
     <details>
       <summary>Can I send an enquiry on WhatsApp?</summary>

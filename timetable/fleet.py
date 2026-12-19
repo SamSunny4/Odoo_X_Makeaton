@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.models import Instructor, Vehicle
 
 from .models import InstructorLeave, InstructorProfile, Lesson, ServiceLog, VehicleOutage, VehicleProfile
-from .services import SCHOOL_CLOSE, SCHOOL_OPEN, ScheduleError, _local_bounds
+from .services import SCHOOL_CLOSE, SCHOOL_OPEN, ScheduleError, _local_bounds, vehicle_issue
 from .validators import FreeTextError, clean_free_text
 
 DOC_WARNING_DAYS = 30
@@ -700,6 +700,8 @@ def update_instructor_and_profile(*, instructor_id, data, now=None, actor=None):
 
         profile, _ = InstructorProfile.objects.get_or_create(instructor=instructor)
         profile.phone = validate_synthetic_phone(data.get("phone"))
+        profile.woman_instructor = bool(data.get("woman_instructor"))
+        profile.hourly_paise = int((data.get("hourly_rate") or 0) * 100)
         profile.teaches_car = bool(data.get("teaches_car"))
         profile.teaches_scooter = bool(data.get("teaches_scooter"))
         profile.languages = _safe_text(
@@ -911,6 +913,10 @@ def equalisation_overview(*, kind_filter="car", today=None, now=None):
         if vehicle.pk in active_outage_ids:
             excluded.append({"vehicle": vehicle, "reason": "Active outage"})
             continue
+        issue = vehicle_issue(vehicle, today)
+        if issue:
+            excluded.append({"vehicle": vehicle, "reason": issue})
+            continue
         eligible.append(
             {
                 "vehicle": vehicle,
@@ -952,7 +958,7 @@ def fleet_economics(*, days=30, today=None):
     cutoff = today - timedelta(days=days - 1) if days is not None else None
 
     vehicles = list(Vehicle.objects.select_related("profile").order_by("kind", "code"))
-    all_logs = list(ServiceLog.objects.all())
+    all_logs = list(ServiceLog.objects.filter(service_date__lte=today))
     maint_total_by_v = {}
     maint_window_by_v = {}
     maintenance_total_paise = 0

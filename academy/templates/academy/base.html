@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load static %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'academy/work.css' %}">{% endblock %}
+{% block content %}
+<div class="work">
+{% if role == 'admin' %}<nav class="actions screen" aria-label="School tools">
+<a href="{% url 'reports' %}">School performance</a><a href="{% url 'operations' %}">Fuel &amp; fines</a>
+<a href="{% url 'voice' %}">Voice leads</a>
+{% if person %}<a href="{% url 'office:detail' person.pk %}">{{ person.name }}</a>{% endif %}
+</nav>{% endif %}
+{% block workspace %}{% endblock %}
+</div>
+{% endblock %}

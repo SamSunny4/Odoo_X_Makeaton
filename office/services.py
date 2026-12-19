@@ -125,13 +125,13 @@ def count_expiry_alerts(today=None):
 def ledger_totals(learner):
     # Aggregate charges and payments separately so joins cannot multiply totals.
     charged = (
-        Charge.objects.filter(learner=learner).aggregate(total=Sum("amount_paise"))[
+        Charge.objects.filter(learner=learner, charged_on__lte=timezone.localdate()).aggregate(total=Sum("amount_paise"))[
             "total"
         ]
         or 0
     )
     collected = (
-        Payment.objects.filter(learner=learner).aggregate(total=Sum("amount_paise"))[
+        Payment.objects.filter(learner=learner, paid_on__lte=timezone.localdate()).aggregate(total=Sum("amount_paise"))[
             "total"
         ]
         or 0
@@ -164,11 +164,21 @@ def update_intake(
     pickup,
     instructor_preference,
     course_code=None,
+    pickup_minutes=None,
 ):
     with transaction.atomic():
         learner = Learner.objects.get(pk=learner_id)
         update_fields = ["has_ll", "preferred_time", "pickup", "instructor_preference"]
+        if pickup_minutes is not None and pickup_minutes != learner.pickup_minutes:
+            if pickup_minutes > learner.pickup_minutes and learner.lessons.filter(
+                status__in=["booked", "needs_reschedule"], end__gt=timezone.now()
+            ).exists():
+                raise ValidationError("Release upcoming bookings before increasing pickup time.")
+            learner.pickup_minutes = pickup_minutes
+            update_fields.append("pickup_minutes")
         if course_code and course_code != learner.course_code:
+            if learner.lessons.filter(status__in=["booked", "needs_reschedule"]).exists():
+                raise ValidationError("Resolve active trial bookings before changing course.")
             if learner.stage == Learner.Stage.ENROLLED:
                 raise ValidationError("Course and stage cannot change after enrolment.")
             if course_code not in COURSES:
@@ -250,6 +260,8 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
 
 
 def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=None):
+    if paid_on > timezone.localdate():
+        raise ValidationError("Payment date cannot be in the future.")
     if mode not in {choice for choice, _ in Payment.Mode.choices}:
         raise ValidationError("Select a valid payment mode.")
     if (
@@ -301,6 +313,8 @@ def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=N
 
 
 def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
+    if charged_on > timezone.localdate():
+        raise ValidationError("Charge date cannot be in the future.")
     specs = {
         Charge.Kind.EXTRA: ("Extra practical lesson", EXTRA_LESSON_PAISE, None),
         Charge.Kind.REFRESHER: (
@@ -361,15 +375,16 @@ def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
         return charge, True
 
 
-def collections_overview():
+def collections_overview(today=None):
+    today = today or timezone.localdate()
     # Compute sums independently per learner so multiple charges/payments never multiply.
     charge_by_learner = dict(
-        Charge.objects.values("learner_id")
+        Charge.objects.filter(charged_on__lte=today).values("learner_id")
         .annotate(total=Sum("amount_paise"))
         .values_list("learner_id", "total")
     )
     payment_by_learner = dict(
-        Payment.objects.values("learner_id")
+        Payment.objects.filter(paid_on__lte=today).values("learner_id")
         .annotate(total=Sum("amount_paise"))
         .values_list("learner_id", "total")
     )
@@ -537,7 +552,7 @@ def revenue_summary(*, days=30, today=None):
 
     today = today or timezone.localdate()
     cutoff = today - timedelta(days=days - 1) if days is not None else None
-    overview = collections_overview()
+    overview = collections_overview(today)
     charged_total = overview["totals"]["charged_paise"]
     collected_total = overview["totals"]["collected_paise"]
     outstanding_total = overview["totals"]["outstanding_paise"]
@@ -549,8 +564,8 @@ def revenue_summary(*, days=30, today=None):
             else 0
         )
 
-    charges_qs = Charge.objects.all()
-    payments_qs = Payment.objects.all()
+    charges_qs = Charge.objects.filter(charged_on__lte=today)
+    payments_qs = Payment.objects.filter(paid_on__lte=today)
     if cutoff is not None:
         charges_qs = charges_qs.filter(charged_on__gte=cutoff)
         payments_qs = payments_qs.filter(paid_on__gte=cutoff)

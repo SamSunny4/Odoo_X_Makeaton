@@ -22,6 +22,21 @@
     </div>
   </div>
 
+  <section class="panel">
+    {% if instructor.user_id %}
+      Instructor login <strong>{{ instructor.user.username }}</strong>
+    {% else %}
+      <details>
+        <summary>Create instructor login for coach_{{ instructor.code|lower }}</summary>
+        <form method="post" action="{% url 'timetable:instructor_login' instructor.pk %}" class="fleet-chooser">
+          {% csrf_token %}
+          <label>Password <input type="password" name="new_password1" required autocomplete="new-password"></label>
+          <label>Confirm password <input type="password" name="new_password2" required autocomplete="new-password"></label>
+          <button class="btn" type="submit">Create login</button>
+        </form>
+      </details>
+    {% endif %}
+  </section>
   <section class="panel" aria-label="Switch instructor">
     <form class="fleet-chooser" method="get" action="{% url 'timetable:instructors' %}">
       <div class="fleet-field">
@@ -70,6 +85,8 @@
           {% endfor %}
         </div>
         <label class="fleet-checkbox" for="{{ form.teaches_car.id_for_label }}">{{ form.teaches_car }} {{ form.teaches_car.label }}</label>
+        <label>{{ form.hourly_rate.label }} {{ form.hourly_rate }} {{ form.hourly_rate.errors }}</label>
+        <label>{{ form.woman_instructor }} {{ form.woman_instructor.label }}</label>
         <label class="fleet-checkbox" for="{{ form.teaches_scooter.id_for_label }}">{{ form.teaches_scooter }} {{ form.teaches_scooter.label }}</label>
         <label class="fleet-checkbox" for="{{ form.active.id_for_label }}">{{ form.active }} {{ form.active.label }}</label>
 

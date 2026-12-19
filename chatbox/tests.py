@@ -26,6 +26,23 @@ class AssistantLogicTests(unittest.TestCase):
         for expected in ("Two-Wheeler", "₹3,500", "Car Learner", "₹7,500", "Car + Licence", "₹10,500", "Refresher", "₹700", "₹450"):
             self.assertIn(expected, res["reply"])
 
+    def test_negation_and_fictional_phone(self):
+        state = {}
+        for step in ["Request a callback", "Demo Student", "0000000817", "Car", "Morning",
+                     "No, I don't have one"]:
+            state = reply_to_message(step, state, leads_path=self.leads_path)["state"]
+        self.assertFalse(json.loads(self.leads_path.read_text())[0]["has_ll"])
+        broken = {"flow": "cb_ll", "lead": None}
+        self.assertIsNone(reply_to_message("no", broken)["state"]["flow"])
+        real = reply_to_message("9876543210", {"flow":"cb_phone", "lead":{"name":"Demo"}})
+        self.assertEqual(real["state"]["flow"], "cb_phone")
+
+    def test_precise_course_answers_and_cost_estimates(self):
+        self.assertIn("8,400", reply_to_message("Car Learner and 2 extra lessons")["reply"])
+        self.assertIn("2,100", reply_to_message("3 refresher lessons")["reply"])
+        self.assertIn("700", reply_to_message("Tell me about refresher")["reply"])
+        self.assertNotIn("Hello!", reply_to_message("this is a test")["reply"])
+
     def test_timings_and_cancel_rule(self):
         res = reply_to_message("What are the timings and cancellation rule?", leads_path=self.leads_path)
         self.assertIn("06:00 to 20:00", res["reply"])

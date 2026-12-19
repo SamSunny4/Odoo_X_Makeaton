@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "core",
     "office",
     "timetable",
+    "academy",
 ]
 
 MIDDLEWARE = [

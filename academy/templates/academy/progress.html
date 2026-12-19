@@ -1,0 +1,11 @@
+<section class="panel">
+<h2>Driving readiness</h2>
+<div class="split">
+<div><strong class="metric">{{ completed }}</strong>Practical lessons completed</div>
+<div><strong class="metric">{{ practical|default_if_none:"—" }}{% if practical != None %}%{% endif %}</strong>Skill average</div>
+<div><strong class="metric">{% if latest %}{{ latest.percent }}%{% else %}—{% endif %}</strong>Latest practice test</div>
+</div>
+{% if combined != None %}<p class="row"><strong>{{ combined }}% overall</strong> · Equal weight for the practical average and latest quiz. This is a study guide only.</p>{% endif %}
+{% for name, score in scores %}<div class="row"><div class="line"><strong>{{ name }}</strong>{{ score }}%</div><progress aria-label="{{ name }}" max="100" value="{{ score }}"></progress></div>{% endfor %}
+{% if weak %}<p>Next lesson focus · {{ weak|join:", " }}</p>{% endif %}
+</section>

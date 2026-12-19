@@ -24,6 +24,24 @@
     {% endif %}
   </div>
 
+  <div class="panel office-actions">
+    <a href="{% url 'learn' learner.pk %}">Learning centre &amp; files</a>
+    <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
+    {% if learner.stage == 'enrolled' %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
+    {% if is_admin and learner.stage == 'trial' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
+    {% if is_admin and learner.stage == 'enrolled' and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
+    {% if is_admin and not learner.user_id %}
+      <details><summary>Create student login</summary><form method="post" action="{% url 'walkin' learner.pk %}">{% csrf_token %}
+      <label>Password <input name="new_password1" type="password" autocomplete="new-password" required></label>
+      <label>Confirm <input name="new_password2" type="password" autocomplete="new-password" required></label>
+      <button class="btn">Create student_{{ learner.pk }}</button></form></details>
+    {% elif is_admin %}Login · {{ learner.user.username }}{% endif %}
+  </div>
+  {% if is_admin and phone_matches %}
+    <p class="panel">Check records sharing this phone before enrolment.
+      {% for match in phone_matches %}<a href="{% url 'office:detail' match.pk %}">{{ match.name }} ({{ match.get_stage_display }})</a> {% endfor %}
+    </p>
+  {% endif %}
   <div class="grid">
     <div class="panel">
       <p class="office-meta">Total charged</p>
@@ -123,6 +141,9 @@
 
     <section class="panel" aria-labelledby="licence-heading">
       <h2 id="licence-heading">Documents &amp; learner's licence</h2>
+      {% for attempt in learner.test_attempts.all %}
+        <p>Attempt {{ forloop.counter }} · {{ attempt.test_date|date:"d M Y" }} · {{ attempt.get_result_display }}</p>
+      {% endfor %}
       <p class="office-meta">Checkboxes confirm staff workflow only. No document numbers, scans, or uploads are stored. Dates are brief-based reminders, not RTO approval.</p>
       <dl class="office-dl">
         <dt>Earliest test (+30 days)</dt>

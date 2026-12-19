@@ -2,6 +2,18 @@
 
 Local driving school demo for Pune. Use fictional data only. Main includes the public course page (custom stone/orange/peach/charcoal palette with realistic Pune photography), cross-platform PWA install support & mobile bottom tab bar, site-wide dark mode toggle, student registration (with blank Form 2 PDF download), office records, payments, manual callbacks, daily scheduling, breakdown recovery with weighted vehicle equalisation, the admin fleet & instructor compliance panel, and the revenue & fleet economics dashboard. Start with [the checkout instructions](#start-a-checkout).
 
+## Academy walkthrough
+
+Run migrations before opening an existing demo. Use the role home pages to reach the new tools.
+
+- **Students** can find three available starts from Home, then move or cancel from My schedule. Moves within three hours go through the office. Late cancellation requires acknowledgement and spends one credit. The office can configure up to 60 minutes of pickup time on each learner record. A preferred coach is a preference, not a guarantee.
+- **Office staff** can book a free trial after marking it requested. For enrolled Car + Licence learners, enter the licence issue date and choose **Reserve familiar test car**. Options prioritise the most-used eligible vehicle. Reservations block school resources for the course duration. They do not contact an external RTO. Record the result on the licence form after the test. A fail or absence creates a follow-up. A pass opens a review and refresher offer.
+- **Recovery** restores eligible same-time bookings in chronological order, including a replacement coach when needed. Open issues can be moved individually. The banner checks for changes every 20 seconds while the tab is visible. Tomorrow's reminders are in-app only. The office can follow up by phone for unacknowledged changes.
+- **Learning centre** offers practice questions, scores, recommendations, class attendance, a typed enrolment confirmation and document storage. Scores use the mean of each skill's ratings, then average the practical and latest quiz percentages. They do not certify readiness. Learners can create a revocable seven-day family link. Anyone holding it can read the summary. In loopback mode use a different browser on this computer.
+- **Demo privacy** — Use fictional files only. Private attachments are restricted to the learner and office. JPEG, PNG and PDF headers are checked with a 2 MB limit. Files and signatures are stored in the local SQLite database without additional encryption or malware scanning. The typed acknowledgement is a demo, not a certified signing service.
+- **Performance & payroll** includes period collections, learner conversion, first attempts, fuel, outages, CSV export and teaching pay at the current instructor rate. Demo coaches start at INR 250/hour. Set actual rates through Instructors. Use **Fuel, service & fines** to record purchases, estimate service dates from two or more dated readings and confirm the actual driver after matching a completed lesson. The itemised bill supports separate licence service and government fees. Use the print dialog to save as PDF.
+- **Voice leads** accepts reviewed fictional JSON from the voice notebook. Paste one object or up to 50 records with a name, demo phone and course code. Exact retries are skipped. The text chatbot runs separately and never sends enquiries to Django.
+
 ## Student registration and sign-in
 
 1. Open [Register](http://127.0.0.1:8000/register/) while signed out. Choose a state and indicate whether you have a learner’s licence. The same Form 2 is available for all listed locations.
@@ -72,7 +84,10 @@ Sign in as `office_demo` and open **Fleet** or **Instructors** from the top navi
 - **Checkbox & date-only tracking:** no RC numbers, insurance policy numbers, DL/badge numbers, Aadhaar numbers, or document uploads are stored. Forbidden sensitive keys, file uploads, and ID-like free text are rejected server-side with HTTP 400.
 - **Vehicle reminders:** flags active outages, expired or ≤30-day **Insurance / PUC / Fitness / Road tax**, missing CMVR Rule 24 checks (dual-control pedals for cars, red `L` plates, school branding, RC checkbox), periodic service overdue or due within 500 km / 14 days, and repeated breakdowns (≥2 outages in 30 days).
 - **Maintenance logs:** logging a `periodic` or `fitness_prep` entry in `ServiceLog` automatically advances `odometer_km` and `last_service_km`. Costs are parsed strictly as integer paise.
-- **Scheduling links:** marking a vehicle inactive excludes it from breakdown replacement suggestions (`suggest_vehicles_for_lesson`). Shrinking an instructor's shift over an upcoming booked/unresolved lesson is blocked.
+- **Booking eligibility** — Use active profiles, a verified instructor licence valid for the lesson date, a matching teaching skill and current vehicle insurance. Cars require dual controls. Entered PUC, fitness and road-tax dates must cover the lesson. Mark a breakdown or leave to flag existing bookings for reassignment.
+- **Instructor access** — For a new instructor, open the instructor detail page and choose **Create instructor login**. Seeded instructors already have accounts after running the updated seed command.
+- **Recovery** — Confirm a spare before the lesson starts or choose **Rebook at a different time**. The learner can acknowledge the new assignment in My schedule. The office timetable lists unacknowledged changes. No external message is sent.
+- **Enquiries** — Public callback requests create due-today tasks. Verification reuses the same browser's latest matching web enquiry when it is still unconverted and has no licence record. Review shared phone numbers on the office record before enrolment.
 - **Seeded alerts:** `seed_demo` idempotently populates fictional `VehicleProfile` (`CAR01`–`CAR12`, `SCOOT01`–`SCOOT06`) and `InstructorProfile` (`I01`–`I10`) rows, including `CAR07` (service due soon & PUC expiring soon), `CAR02` (insurance expiring soon), `I03` (licence expiring soon), and `I09` (4 years experience warning).
 
 Run the fleet & instructor tests with `.\.venv\Scripts\python.exe manage.py test timetable.tests.FleetAndInstructorPanelTests`.
@@ -88,7 +103,7 @@ Run the fleet & instructor tests with `.\.venv\Scripts\python.exe manage.py test
   - **`O` (Odometer wear):** `0–15`, normalized across eligible vehicles (`lowest km = 0`, `highest km = 15`).
   - **`S` (Service headroom):** `+25` if overdue, `+10` if due soon (≤500 km or ≤14 days).
   - **`B` (Breakdowns, 30d):** `+15` per `VehicleOutage` in the last 30 days.
-  - **`D` (Expired doc):** `+20` if Insurance, PUC, Fitness, or Road tax is expired.
+  - **`D` (Expired doc)** is zero for eligible vehicles. Vehicles with expired documents are excluded before ranking.
 - **Bar width & colours:** `vehicle_score / highest_eligible_score × 100%`; teal for rank `#1` (**Next**), red for overdue service or expired document, slate for others.
 - **Tie-breaker & fallback:** `(score, minutes_today, vehicle.code)`. When no profile metrics are set, ordering falls back cleanly to `(minutes_today, vehicle.code)`.
 
@@ -115,7 +130,7 @@ On desktop Chrome/Edge, visit `http://127.0.0.1:8000/` and click **Install app**
 - **Mobile layout (`≤ 48rem`):** Fixed bottom tab bar for signed-in roles (Admin: Home, Timetable, Learners, Fleet, Revenue; Instructor: Home, Schedule; Learner: Home, Schedule, Progress, Record), `viewport-fit=cover` safe-area insets, `16px` inputs (prevents iOS Safari auto-zoom), and `44px` minimum tap targets.
 - **Landing page sections & photography:** Photorealistic hero (`office/static/office/firstgear-pune-real.jpg`), **Real roads, calm training** 2-card showcase (`firstgear-fleet-banner.jpg`, `firstgear-lesson-scene.jpg`), followed by redesigned **Choose your course** cards with tier badges, metadata chips, and checkmark inclusions. Preview all brand assets at **`http://127.0.0.1:8000/static/brand/preview.html`**.
 
-## Standalone experimental folders (not wired into main site)
+## Standalone experiments and reviewed voice import
 
 | Folder | Purpose | Run command |
 | --- | --- | --- |
@@ -125,12 +140,12 @@ On desktop Chrome/Edge, visit `http://127.0.0.1:8000/` and click **Install app**
 ## Current status & pending items
 
 - **Implemented & active:** public landing page with realistic Pune photography, showcase strip, redesigned course cards, and custom `#DDDCDB / #FD7B41 / #EDBF9B / #3C4044` theme; Royal Cobalt internal dashboard theme; site-wide Dark / Light mode toggle; cross-platform PWA (`manifest.webmanifest`, privacy-safe `/sw.js`, `/offline/`, PNG icons, `Install app` button); mobile bottom tab bar & touch polish; layout fixes across `core`, `office`, and `timetable` (balanced 3×2 grids, consistent spacing, stylesheets moved to `extra_head`); student registration with blank Form 2 PDF download, `Gender` dropdown, conditional `Prefer woman instructor` checkbox, and phone verification/recovery (`offline` and optional `firebase` modes); office intake/search/trial/single-charge conversion; document checkboxes & learner's licence alerts; exact integer-paise payment ledger & collections by course; manual callbacks; daily timetable with conflict checks & 3-hour cancel rule; Car 7 breakdown recovery powered by weighted car usage equalisation; lesson progress notes; admin fleet & instructor management; and the admin revenue & fleet economics dashboard.
-- **Verification:** `manage.py check` passes with no issues; `manage.py test core` passes (**8/8**); `chatbox.tests` passes (**6/6**); PWA endpoints (`/manifest.webmanifest`, `/sw.js`, `/offline/`, PNG icons) and brand SVGs/static assets verified HTTP 200. Full `manage.py test` has **9 pre-existing failures/errors in `office/tests.py`** from earlier registration/landing UI edits (fields & WhatsApp copy).
+- **Verification** — Run `manage.py test` for the full suite, including callback retries, verified registration, licence attempts, payment dates, booking eligibility, recovery and learner acknowledgement.
 - **Local server tip (Windows):** `config/settings.py` runs with `DEBUG = False`, which caches compiled templates in memory. After editing templates or forms, confirm only one `runserver` process is bound to port `8000` (check `Get-NetTCPConnection -LocalPort 8000 -State Listen`), restart it, and hard-refresh (`Ctrl+Shift+R`) for updated static JS/CSS.
 - **Pending / deferred:**
-  - **Chatbox website integration** — kept isolated in `chatbox/` until explicitly requested to wire into Django. Audit notes exist for regex word-boundary matching, LL negation handling, chip double-click guard, and atomic JSON writes.
+  - The chatbot is intentionally isolated. See [sandbox usage](chatbox/README.md).
   - **WhatsApp bot** (`plan/05_WhatsApp.md`) — kept pending; no Meta credentials, business number, or public HTTPS webhook configured. The landing page shows an honest fallback note instead of claiming a live bot.
-  - **Out of 20-hour scope:** learner self-booking, file uploads, GST invoicing, payroll, statutory Form 14/15 registers, portfolio gallery, and live telephony webhooks (e.g. Twilio/Exotel).
+  - **Out of 20-hour scope:** GST invoicing, statutory Form 14/15 registers, portfolio gallery, and live telephony webhooks (e.g. Twilio/Exotel).
 
 ## Historical branch reviews
 
@@ -161,7 +176,7 @@ Run `update TASK working|blocked|done "note"` with one state from the owning bra
 
 ## Two-minute demo
 
-Use a freshly seeded combined review and three browser profiles. As office staff, find Demo Trial, enrol in Car Learner, record ₹3,750 and book tomorrow at 07:45 with I01 and CAR02. Confirm the ₹3,750 balance. This learner has no login.
+Use a fresh demo database and three browser profiles. Verify that the CAR07 booking is still in the future. Reseeding preserves original dates. As office staff, find Demo Trial, enrol in Car Learner, record ₹3,750 and book tomorrow at 07:45 with I01 and CAR02. Confirm the ₹3,750 balance. This learner has no login.
 
 Switch to the instructor and open tomorrow's schedule. Report the 07:00 CAR07 breakdown. In the office timetable, confirm the suggested vehicle. Refresh the instructor and Demo Learner schedules and check that they agree. As instructor, complete yesterday's pending lesson with a short practice note. The learner now sees the note, 8 unused lessons (7 available and 1 reserved), and the seeded ₹3,750 balance.
 
@@ -195,6 +210,7 @@ Each checkout generates its own secret key, SQLite database and random demo pass
 | --- | --- | --- |
 | `office_demo` | School office | `.local/office_demo.txt` |
 | `coach_demo` | Instructor I01 | `.local/coach_demo.txt` |
+| `coach_demo_02` through `coach_demo_10` | Instructors I02 through I10 | `.local/<username>.txt` |
 | `learner_demo` | Demo Learner | `.local/learner_demo.txt` |
 
 Run `seed_demo` again after updating a feature app. It calls `office.seed.seed(today)` followed by `timetable.seed.seed(today)` and preserves existing passwords. For a lost password, run `.\.venv\Scripts\python.exe manage.py changepassword learner_demo` with the relevant account name. A manual change leaves the original text file stale.
@@ -211,4 +227,4 @@ Follow the [shared contract](plan/00_Shared_Contract.md). Generate migrations on
 
 ## Remove a disposable demo
 
-Stop the server with Ctrl+C. Verify the checkout and confirm its data can be discarded. Delete only the disposable `db.sqlite3` and its sidecars, the three demo password files and `.local/secret-key`. Check for any demo logs and screenshots separately. Repeat for each checkout and review copy after judging as described in the [privacy plan](plan/04_Privacy_and_Security.md). Keep the main `.local/` directory intact because it also holds linked worktrees and the relay. Recreate the demo with `migrate` and `seed_demo`. There is no automatic database cleanup or public database reset route.
+Stop the server with Ctrl+C. Verify the checkout and confirm its data can be discarded. Delete only the disposable `db.sqlite3` and its sidecars, the demo password files and `.local/secret-key`. Check for any demo logs and screenshots separately. Repeat for each checkout and review copy after judging as described in the [privacy plan](plan/04_Privacy_and_Security.md). Keep the main `.local/` directory intact because it also holds linked worktrees and the relay. Recreate the demo with `migrate` and `seed_demo`. There is no automatic database cleanup or public database reset route.

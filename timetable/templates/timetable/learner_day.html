@@ -8,8 +8,21 @@
 {% if not has_learner %}
   <p class="panel">No learner record is linked to this account yet.</p>
 {% elif learner.stage != "enrolled" %}
-  <p class="panel">Your schedule and lesson credits will be available after enrolment. <a href="{% url 'home' %}">Check registration status</a></p>
+  {% for item in upcoming %}<p class="panel">{{ item.get_purpose_display }} · {{ item.start|date:"d M H:i" }} · {{ item.instructor.name }} · {{ item.vehicle.code }} · {{ item.get_status_display }}</p>{% endfor %}
+  <p class="panel">Paid lesson credits will be available after enrolment. <a href="{% url 'home' %}">Check registration status</a></p>
 {% else %}
+{% for item in pending_changes %}
+<section class="panel" role="status">
+  <h2>Your lesson has changed</h2>
+  <p>{{ item.start|date:"D d M, H:i" }} · {{ item.vehicle.code }} · {{ item.instructor.name }}. Your credits are unchanged.</p>
+  <form method="post" action="{% url 'timetable:acknowledge' item.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
+    <button class="btn" type="submit">I've seen this change</button>
+  </form>
+</section>
+{% endfor %}
+<p><a class="btn" href="{% url 'slots' learner.pk %}">Find a lesson</a> · <a href="{% url 'learn' learner.pk %}">Learning centre</a></p>
 {% include "timetable/week.html" %}
 <p class="muted">Unresolved lessons: {{ summary.unresolved }}</p>
 <section class="panel">
@@ -24,7 +37,14 @@
   <h2>Upcoming</h2>
   <ul>
     {% for lesson in upcoming %}
-      <li>{{ lesson.start|date:"D d M Y H:i" }}–{{ lesson.end|date:"H:i" }} · {{ lesson.instructor.name }} · {{ lesson.vehicle.code }} · <span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.disruption_reason %} — {{ lesson.disruption_reason }}{% endif %}</li>
+      <li>{{ lesson.start|date:"D d M Y H:i" }}–{{ lesson.end|date:"H:i" }} · {{ lesson.instructor.name }} · {{ lesson.vehicle.code }} · <span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.status == "needs_reschedule" %} — The office is arranging a replacement.{% endif %} · {{ lesson.get_purpose_display }}
+      {% if lesson.status == "booked" and lesson.start > now and lesson.purpose == "practice" %}
+      <form method="post" action="{% url 'my_cancel' lesson.pk %}" class="tt-fields">{% csrf_token %}
+        <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
+        {% if lesson.start < cutoff %}<label><input type="checkbox" required name="late"> I understand cancellation uses one credit</label>
+        {% else %}<a href="{% url 'slots' learner.pk %}?move={{ lesson.pk }}">Move lesson</a>{% endif %}
+        <button class="btn">Cancel {% if lesson.start < cutoff %}late{% else %}and return credit{% endif %}</button>
+      </form>{% endif %}</li>
     {% empty %}
       <li>No upcoming lessons.</li>
     {% endfor %}

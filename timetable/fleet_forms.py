@@ -207,6 +207,8 @@ class InstructorCreateForm(forms.Form):
 
 
 class InstructorDetailForm(forms.Form):
+    woman_instructor = forms.BooleanField(required=False, label="Available for woman instructor requests")
+    hourly_rate = forms.DecimalField(required=False, min_value=0, max_value=100000, decimal_places=2, label="Hourly rate (INR)")
     name = forms.CharField(max_length=100, label="Full name")
     shift_start = forms.TimeField(
         label="Shift start (06:00–20:00)",

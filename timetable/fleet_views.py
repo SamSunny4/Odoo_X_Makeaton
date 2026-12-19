@@ -1,4 +1,8 @@
 from django.contrib import messages
+from django.contrib.auth.forms import SetPasswordForm
+from django.contrib.auth.models import Group, User
+from django.db import transaction
+from django.views.decorators.debug import sensitive_post_parameters
 from django.db.models import Q
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -171,6 +175,8 @@ def _instructor_initial(instructor, profile):
         "shift_end": instructor.shift_end,
         "phone": profile.phone if profile else "",
         "teaches_car": profile.teaches_car if profile else True,
+        "woman_instructor": profile.woman_instructor if profile else False,
+        "hourly_rate": profile.hourly_paise / 100 if profile else 0,
         "teaches_scooter": profile.teaches_scooter if profile else False,
         "languages": profile.languages if profile else "English, Marathi, Hindi",
         "active": profile.active if profile else True,
@@ -435,3 +441,27 @@ def instructor_detail(request, instructor_id):
         "timetable/instructor_detail.html",
         _instructor_detail_context(instructor),
     )
+
+
+@require_role("admin")
+@require_POST
+@sensitive_post_parameters("new_password1", "new_password2")
+@transaction.atomic
+def instructor_login(request, instructor_id):
+    instructor = get_object_or_404(Instructor.objects.select_for_update(), pk=instructor_id)
+    username = f"coach_{instructor.code.lower()}"
+    if instructor.user_id or User.objects.filter(username=username).exists():
+        messages.error(request, "This instructor or username already has an account.")
+    else:
+        form = SetPasswordForm(User(username=username), request.POST)
+        if form.is_valid():
+            user = form.save()
+            user.groups.add(Group.objects.get_or_create(name="instructor")[0])
+            instructor.user = user
+            instructor.save(update_fields=["user"])
+            messages.success(request, f"Login created for {username}.")
+        else:
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+    return redirect("timetable:instructor_detail", instructor_id=instructor.pk)

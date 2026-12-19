@@ -10,6 +10,7 @@
       <p class="rev-meta">Separates billed charges, collected payments, unpaid balances, and recorded fleet costs.</p>
     </div>
     <div class="rev-actions">
+      <a class="btn" href="{% url 'reports' %}">Performance, payroll &amp; CSV</a>
       <a class="btn rev-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
       <a class="btn rev-btn-secondary" href="{% url 'timetable:equalisation' %}">Equalisation</a>
       <a class="btn rev-btn-secondary" href="{% url 'timetable:fleet' %}">Fleet</a>
@@ -17,7 +18,7 @@
   </div>
 
   <div class="rev-note" role="note">
-    <strong>Operational estimate:</strong> GST invoices, statutory government fees, fuel receipts, and instructor payroll are excluded. Enrolment charges alone never count as money received.
+    <strong>Operational estimate:</strong> Receipts include government fee collections. Actual fuel and payroll are shown separately in performance reports. Enrolment charges alone never count as money received.
   </div>
 
   <div class="rev-header">

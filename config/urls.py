@@ -6,6 +6,7 @@ from core.forms import SchoolLoginForm
 from core.views import home, manifest, offline, revenue, service_worker
 
 urlpatterns = [
+    path("academy/", include("academy.urls")),
     path("login/", LoginView.as_view(authentication_form=SchoolLoginForm), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("home/", home, name="home"),

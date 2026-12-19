@@ -47,6 +47,8 @@ class OutageForm(forms.Form):
 
 
 class ResolveForm(forms.Form):
+    date = forms.DateField(required=False)
+    start_time = forms.TimeField(required=False)
     vehicle = forms.ModelChoiceField(queryset=Vehicle.objects.order_by("code"))
     instructor = forms.ModelChoiceField(queryset=Instructor.objects.order_by("code"))
 

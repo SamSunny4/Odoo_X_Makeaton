@@ -5,6 +5,13 @@ from django.db.models import F, Q
 
 
 class Lesson(models.Model):
+    class Purpose(models.TextChoices):
+        PRACTICE = "practice", "Practical"
+        TRIAL = "trial", "Trial"
+        TEST = "test", "RTO test"
+
+    purpose = models.CharField(max_length=12, choices=Purpose.choices, default=Purpose.PRACTICE)
+
     class Status(models.TextChoices):
         BOOKED = "booked", "Booked"
         NEEDS_RESCHEDULE = "needs_reschedule", "Needs rescheduling"
@@ -26,6 +33,7 @@ class Lesson(models.Model):
     status = models.CharField(
         max_length=20, choices=Status, default=Status.BOOKED, db_index=True
     )
+    change_pending = models.BooleanField(default=False)
     disruption_reason = models.CharField(max_length=200, blank=True, default="")
     skill = models.CharField(max_length=100, blank=True, default="")
     rating = models.PositiveSmallIntegerField(
@@ -232,6 +240,8 @@ class InstructorProfile(models.Model):
         "core.Instructor", on_delete=models.CASCADE, related_name="profile"
     )
     phone = models.CharField(max_length=20, blank=True, default="")
+    woman_instructor = models.BooleanField(default=False)
+    hourly_paise = models.PositiveIntegerField(default=0)
     teaches_car = models.BooleanField(default=True)
     teaches_scooter = models.BooleanField(default=False)
     languages = models.CharField(max_length=80, blank=True, default="English, Marathi, Hindi")

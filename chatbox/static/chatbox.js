@@ -37,11 +37,12 @@
 
   async function sendMessage(text) {
     const clean = (text || "").trim();
-    if (!clean) return;
+    if (!clean || sendBtn.disabled) return;
 
     appendMessage(clean, "fg-msg-user");
     input.value = "";
     sendBtn.disabled = true;
+    chipsEl.querySelectorAll("button").forEach(btn => btn.disabled = true);
 
     try {
       const res = await fetch(endpoint, {
@@ -61,6 +62,7 @@
       appendMessage("Connection error — make sure the chatbox test server is running.", "fg-msg-bot fg-msg-warn");
     } finally {
       sendBtn.disabled = false;
+      chipsEl.querySelectorAll("button").forEach(btn => btn.disabled = false);
       input.focus();
     }
   }

@@ -24,7 +24,7 @@ def account(username, role, passwords):
     return user
 
 
-def seed_roster(coach, learner):
+def seed_roster(coach, learner, passwords):
     for number in range(1, 11):
         start, end = (6, 13) if number <= 5 else (13, 20)
         instructor, _ = Instructor.objects.get_or_create(
@@ -36,6 +36,12 @@ def seed_roster(coach, learner):
                 "user": coach if number == 1 else None,
             },
         )
+        if number > 1 and not instructor.user_id:
+            username = f"coach_demo_{number:02}"
+            if User.objects.filter(username=username).exists():
+                raise CommandError(f"Username {username} is already taken. Seed cancelled.")
+            instructor.user = account(username, "instructor", passwords)
+            instructor.save(update_fields=["user"])
         if number == 1 and instructor.user_id != coach.pk:
             raise CommandError("Unexpected demo instructor link. Seed cancelled.")
 
@@ -72,7 +78,7 @@ class Command(BaseCommand):
         account("office_demo", "admin", passwords)
         coach = account("coach_demo", "instructor", passwords)
         learner = account("learner_demo", "learner", passwords)
-        seed_roster(coach, learner)
+        seed_roster(coach, learner, passwords)
 
         today = timezone.localdate()
         office_seed.seed(today)

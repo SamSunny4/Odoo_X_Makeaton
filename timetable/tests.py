@@ -36,6 +36,17 @@ def role_user(username, role):
     return user
 
 
+def ready_profiles():
+    for vehicle in Vehicle.objects.all():
+        VehicleProfile.objects.create(vehicle=vehicle, dual_control_fitted=True,
+                                      insurance_valid_until=date(2099, 1, 1))
+    for instructor in Instructor.objects.all():
+        InstructorProfile.objects.create(
+            instructor=instructor, teaches_scooter=True, instructor_licence_seen=True,
+            instructor_licence_valid_until=date(2099, 1, 1),
+        )
+
+
 class TimetableServiceTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -56,6 +67,7 @@ class TimetableServiceTests(TestCase):
         ]
         cls.car = {vehicle.code: vehicle for vehicle in cls.cars}
         cls.scooter = Vehicle.objects.create(code="SCOOT01", kind="scooter")
+        ready_profiles()
         cls.learner = Learner.objects.create(
             name="Demo Learner",
             phone="0000000001",
@@ -104,6 +116,53 @@ class TimetableServiceTests(TestCase):
             start_time=clock,
             now=self.now,
         )
+
+    def test_resource_eligibility_and_stale_replacement(self):
+        coach = InstructorProfile.objects.filter(instructor=self.i01)
+        coach.update(active=False)
+        with self.assertRaisesMessage(services.ScheduleError, "inactive"):
+            self.book()
+        coach.update(active=True, teaches_scooter=False)
+        with self.assertRaisesMessage(services.ScheduleError, "does not teach"):
+            self.book(learner=self.scooter_learner, vehicle=self.scooter)
+        car = VehicleProfile.objects.filter(vehicle=self.car["CAR07"])
+        car.update(active=False)
+        with self.assertRaisesMessage(services.ScheduleError, "inactive"):
+            self.book()
+        car.update(active=True, dual_control_fitted=False)
+        with self.assertRaisesMessage(services.ScheduleError, "dual controls"):
+            self.book()
+        car.update(dual_control_fitted=True)
+        lesson = self.book()
+        services.mark_vehicle_unavailable(vehicle_id=lesson.vehicle_id, now=self.now)
+        spare = services.suggest_vehicles_for_lesson(lesson)[0]["vehicle"]
+        VehicleProfile.objects.filter(vehicle=spare).update(
+            insurance_valid_until=self.day - timedelta(days=1))
+        self.assertNotIn(spare, [r["vehicle"] for r in services.suggest_vehicles_for_lesson(lesson)])
+        with self.assertRaisesMessage(services.ScheduleError, "Insurance expired"):
+            services.resolve_disruption(lesson_id=lesson.pk, vehicle_id=spare.pk, now=self.now)
+
+    def test_started_booking_requires_school_recovery(self):
+        lesson = self.book()
+        args = dict(lesson_id=lesson.pk, instructor_id=self.i01.pk, vehicle_id=self.car["CAR01"].pk,
+                    date=self.day, start_time=time(10), now=lesson.start)
+        with self.assertRaisesMessage(services.ScheduleError, "started"):
+            services.move_lesson(**args)
+        services.mark_vehicle_unavailable(vehicle_id=lesson.vehicle_id, now=lesson.start)
+        updated = services.resolve_disruption(**args)
+        self.assertEqual(updated.start, aware(self.day, time(10)))
+        self.assertEqual(services._credit_totals(self.learner)["reserved"], 1)
+        self.assertFalse(updated.disruption_reason)
+        self.assertTrue(updated.change_pending)
+
+    def test_batch_suggestions_constant_query_count(self):
+        for n in range(15):
+            self.book(day=self.day + timedelta(days=n))
+        services.mark_vehicle_unavailable(vehicle_id=self.car["CAR07"].pk, now=self.now)
+        lessons = list(Lesson.objects.select_related("learner"))
+        with self.assertNumQueries(3):
+            services.populate_suggestions(lessons)
+        self.assertTrue(all(len(row.suggestions) == 11 for row in lessons))
 
     def test_booking_derives_end_and_blocks_three_resources(self):
         lesson = self.book()
@@ -667,6 +726,7 @@ class TimetableViewTests(TestCase):
             for number in range(1, 13)
         ]
         cls.car = {vehicle.code: vehicle for vehicle in cls.cars}
+        ready_profiles()
         cls.learner = Learner.objects.create(
             name="Demo Learner",
             phone="0000000001",
@@ -1085,6 +1145,7 @@ class ConcurrentBookingTests(TransactionTestCase):
         second = Learner.objects.create(
             name="Demo Peer", phone="0000000002", stage="enrolled", course_code="car"
         )
+        ready_profiles()
         barrier = threading.Barrier(2)
         successes = []
         conflicts = []
@@ -1136,6 +1197,7 @@ class FleetAndInstructorPanelTests(TestCase):
         cls.car01 = Vehicle.objects.create(code="CAR01", kind="car")
         cls.car07 = Vehicle.objects.create(code="CAR07", kind="car")
         cls.scoot01 = Vehicle.objects.create(code="SCOOT01", kind="scooter")
+        ready_profiles()
         cls.learner = Learner.objects.create(
             name="Demo Fleet Learner",
             phone="0000000001",
@@ -1274,7 +1336,7 @@ class FleetAndInstructorPanelTests(TestCase):
         self.assertEqual(ServiceLog.objects.get(vehicle=car13).cost_paise, 420025)
 
     def test_inactive_vehicle_excluded_from_suggestions(self):
-        VehicleProfile.objects.create(vehicle=self.car01, active=False)
+        VehicleProfile.objects.filter(vehicle=self.car01).update(active=False)
         tomorrow = self.day + timedelta(days=1)
         lesson = services.create_lesson(
             learner_id=self.learner.pk,
@@ -1329,6 +1391,12 @@ class FleetAndInstructorPanelTests(TestCase):
         self.assertRedirects(
             ok_resp, reverse("timetable:instructor_detail", args=[inst.pk])
         )
+        login_url = reverse("timetable:instructor_login", args=[inst.pk])
+        password = "Coach-login-test-720!"
+        self.client.post(login_url, {"new_password1": password, "new_password2": password})
+        inst.refresh_from_db()
+        self.assertTrue(inst.user.check_password(password))
+        self.assertTrue(inst.user.groups.filter(name="instructor").exists())
         detail = self.client.get(reverse("timetable:instructor_detail", args=[inst.pk]))
         self.assertContains(detail, "5+ years driving experience")
 
@@ -1415,7 +1483,7 @@ class FleetAndInstructorPanelTests(TestCase):
         car_efficient = Vehicle.objects.create(code="CAR15", kind="car")
         car_heavy = Vehicle.objects.create(code="CAR16", kind="car")
         VehicleProfile.objects.create(
-            vehicle=car_efficient,
+            vehicle=car_efficient, dual_control_fitted=True,
             make_model="CNG Hatchback",
             fuel_type="cng",
             active=True,
@@ -1427,7 +1495,7 @@ class FleetAndInstructorPanelTests(TestCase):
             insurance_valid_until=self.day + timedelta(days=180),
         )
         VehicleProfile.objects.create(
-            vehicle=car_heavy,
+            vehicle=car_heavy, dual_control_fitted=True,
             make_model="Heavy Sedan",
             fuel_type="petrol",
             active=True,
@@ -1439,7 +1507,7 @@ class FleetAndInstructorPanelTests(TestCase):
             insurance_valid_until=self.day - timedelta(days=5),
         )
         # Mark CAR01 inactive and CAR07 active outage -> both excluded
-        VehicleProfile.objects.create(vehicle=self.car01, active=False)
+        VehicleProfile.objects.filter(vehicle=self.car01).update(active=False)
         VehicleOutage.objects.create(
             vehicle=self.car07,
             starts_at=timezone.now() - timedelta(minutes=10),
@@ -1459,17 +1527,20 @@ class FleetAndInstructorPanelTests(TestCase):
         overview = fleet.equalisation_overview(kind_filter="car", today=self.day, now=now)
         ranked_codes = [r["vehicle"].code for r in overview["ranked"]]
         self.assertEqual(ranked_codes[0], "CAR15")
-        self.assertEqual(ranked_codes[-1], "CAR16")
+        self.assertEqual(ranked_codes, ["CAR15"])
         self.assertEqual(overview["ranked"][0]["score"], 0.0)
-        heavy_row = overview["ranked"][-1]
-        self.assertEqual(heavy_row["breakdown"]["cost"], 20.0)
-        self.assertEqual(heavy_row["breakdown"]["fuel"], 15.0)
-        self.assertEqual(heavy_row["breakdown"]["odometer"], 15.0)
-        self.assertEqual(heavy_row["breakdown"]["service"], 25.0)
-        self.assertEqual(heavy_row["breakdown"]["compliance"], 20.0)
-        self.assertEqual(heavy_row["breakdown"]["outages"], 30.0)
         excluded_codes = {e["vehicle"].code for e in overview["excluded"]}
-        self.assertEqual(excluded_codes, {"CAR01", "CAR07"})
+        self.assertEqual(excluded_codes, {"CAR01", "CAR07", "CAR16"})
+
+        # Keep scoring independent from the eligibility filter.
+        heavy_row = fleet.rank_vehicles_for_equalisation([
+            dict(vehicle=v, profile=VehicleProfile.objects.get(vehicle=v), recent_outages=count)
+            for v, count in [(car_efficient, 0), (car_heavy, 2)]
+        ], today=self.day)[-1]
+        self.assertEqual(heavy_row["breakdown"], {
+            "cost": 20, "fuel": 15, "odometer": 15, "service": 25,
+            "compliance": 20, "outages": 30, "load": 0,
+        })
 
         # Admin can view equalisation board; learner/coach denied
         url = reverse("timetable:equalisation")
@@ -1481,14 +1552,17 @@ class FleetAndInstructorPanelTests(TestCase):
         page = self.client.get(url)
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, "CAR15")
-        self.assertContains(page, "Expired doc")
+        self.assertContains(page, "Insurance expired")
 
         # Breakdown replacement suggestion uses the same weighted order
         tomorrow = self.day + timedelta(days=1)
+        with self.assertRaisesMessage(services.ScheduleError, "Insurance expired"):
+            services.create_lesson(learner_id=self.learner.pk, instructor_id=self.i01.pk,
+                                   vehicle_id=car_heavy.pk, date=tomorrow, start_time=time(7))
         lesson = services.create_lesson(
             learner_id=self.learner.pk,
             instructor_id=self.i01.pk,
-            vehicle_id=car_heavy.pk,
+            vehicle_id=car_efficient.pk,
             date=tomorrow,
             start_time=time(7, 0),
             now=aware(self.day, time(5, 0)),

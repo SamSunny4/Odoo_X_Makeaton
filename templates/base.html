@@ -89,6 +89,12 @@
     </nav>
   </header>
   <main class="shell" id="main">
+    {% if role and request.resolver_match.url_name != 'family' %}
+    <aside data-schedule-updates="{% url 'schedule_updates' %}" hidden role="status" style="margin-bottom:1rem">
+      <span></span> · <a href="{% url 'timetable:day' %}">Open schedule</a>
+    </aside>
+    <script defer src="{% static 'academy/alerts.js' %}"></script>
+    {% endif %}
     {% block demo_notice %}{% endblock %}
     {% for message in messages %}
       <p class="panel {{ message.tags }}" role="status">{{ message }}</p>

@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_POST, require_safe
 
 from core.models import Instructor, Learner, Vehicle
@@ -95,8 +96,9 @@ def day(request):
         unresolved = list(
             base.filter(status=Lesson.Status.NEEDS_RESCHEDULE).order_by("start", "pk")
         )
-        for lesson in unresolved:
-            lesson.suggestions = services.suggest_vehicles_for_lesson(lesson)
+        services.populate_suggestions(unresolved)
+        context["now"] = now
+        context["pending_changes"] = base.filter(change_pending=True, status="booked", end__gt=now)
         context.update(
             {
                 "lessons": lessons.order_by("start", "pk"),
@@ -157,7 +159,7 @@ def day(request):
                 instructor=instructor,
                 status=Lesson.Status.BOOKED,
                 end__lte=now,
-            )
+            ).exclude(purpose="test")
             .select_related("vehicle__profile")
             .order_by("start", "pk")
         )
@@ -244,7 +246,11 @@ def day(request):
             status__in=services.ACTIVE_STATUSES,
             end__gt=now,
         )
-        .order_by("start", "pk")[:5]
+        .order_by("start", "pk")
+    )
+    context.update(now=now, cutoff=now + timedelta(hours=3))
+    context["pending_changes"] = base.filter(
+        learner=learner, change_pending=True, status="booked", end__gt=now
     )
     summary = context["summary"]
     unused = None
@@ -260,6 +266,21 @@ def day(request):
         }
     )
     return render(request, "timetable/learner_day.html", context)
+
+
+@require_role("learner")
+@require_POST
+def acknowledge(request, lesson_id):
+    try:
+        version = parse_datetime(request.POST.get("version", ""))
+    except ValueError:
+        version = None
+    if version and timezone.is_aware(version):
+        Lesson.objects.filter(
+            pk=lesson_id, learner__user=request.user, status="booked",
+            change_pending=True, updated_at=version,
+        ).update(change_pending=False)
+    return redirect("timetable:day")
 
 
 def _week(lessons, selected, *, future_only=False, today=None):
@@ -318,7 +339,7 @@ def history(request, learner_id):
         if not assigned:
             raise PermissionDenied
     lessons = (
-        Lesson.objects.filter(learner=learner, status=Lesson.Status.COMPLETED)
+        Lesson.objects.filter(learner=learner, status=Lesson.Status.COMPLETED).exclude(purpose="test")
         .select_related("instructor", "vehicle")
         .order_by("-start", "-pk")
     )
@@ -418,6 +439,7 @@ def resolve(request, lesson_id):
     data = form.cleaned_data
     try:
         services.resolve_disruption(
+            date=data["date"], start_time=data["start_time"],
             lesson_id=lesson_id,
             vehicle_id=data["vehicle"].pk,
             instructor_id=data["instructor"].pk,

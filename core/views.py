@@ -66,6 +66,17 @@ def home(request):
     if role != "admin" and profile is None:
         return render(request, "core/home.html", {"missing_profile": True, **context})
 
+    from datetime import timedelta
+    from timetable.models import Lesson
+    tomorrow = context["today"] + timedelta(days=1)
+    reminders = Lesson.objects.filter(start__date=tomorrow, status="booked").select_related(
+        "vehicle", "instructor", "learner")
+    if role == "learner":
+        reminders = reminders.filter(learner=profile)
+        context["licence_result"] = getattr(getattr(profile, "licence_record", None), "test_result", None)
+    elif role == "instructor":
+        reminders = reminders.filter(instructor=profile)
+    context["reminders"] = reminders
     schedule = timetable.summary(request.user)
     context["schedule"] = schedule
     if role == "admin":

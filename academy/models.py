@@ -1,0 +1,67 @@
+from django.db import models
+
+
+class Quiz(models.Model):
+    learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE)
+    percent = models.PositiveSmallIntegerField()
+    taken = models.DateTimeField(auto_now_add=True)
+
+
+class FamilyAccess(models.Model):
+    learner = models.OneToOneField("core.Learner", on_delete=models.CASCADE)
+    token = models.UUIDField(unique=True)
+    expires = models.DateTimeField()
+
+
+class EnrolmentFile(models.Model):
+    class Kind(models.TextChoices):
+        ID = "id", "Identity proof"
+        ADDRESS = "address", "Address proof"
+        PHOTO = "photo", "Photograph"
+        SIGNATURE = "signature", "Enrolment signature"
+
+    learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=15, choices=Kind.choices)
+    content = models.BinaryField()
+    mime = models.CharField(max_length=32)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["learner", "kind"], name="one_file_per_kind")]
+
+
+class Attendance(models.Model):
+    learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE)
+    subject = models.CharField(max_length=12, choices=[
+        ("theory", "Theory"), ("signs", "Road signs"), ("simulator", "Simulator")
+    ])
+    day = models.DateField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["learner", "subject", "day"], name="daily_attendance")]
+
+
+class Review(models.Model):
+    learner = models.OneToOneField("core.Learner", on_delete=models.CASCADE)
+    rating = models.PositiveSmallIntegerField()
+    comment = models.CharField(max_length=300)
+    interested = models.BooleanField(default=False)
+
+
+class Fuel(models.Model):
+    vehicle = models.ForeignKey("core.Vehicle", on_delete=models.PROTECT)
+    day = models.DateField()
+    litres = models.DecimalField(max_digits=7, decimal_places=2)
+    odometer = models.PositiveIntegerField()
+    paise = models.PositiveIntegerField()
+
+
+class Fine(models.Model):
+    vehicle = models.ForeignKey("core.Vehicle", on_delete=models.PROTECT)
+    occurred = models.DateTimeField()
+    paise = models.PositiveIntegerField()
+    lesson = models.ForeignKey("timetable.Lesson", null=True, on_delete=models.PROTECT)
+    driver = models.CharField(max_length=12, choices=[
+        ("unknown", "Unconfirmed"), ("learner", "Learner"), ("instructor", "Instructor")
+    ], default="unknown")
+    confirmed_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)

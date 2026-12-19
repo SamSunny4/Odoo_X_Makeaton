@@ -1,4 +1,8 @@
+from datetime import timedelta
+
 from django import forms
+
+from .services import add_six_calendar_months
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
@@ -138,6 +142,8 @@ class SearchForm(forms.Form):
 
 
 class IntakeUpdateForm(forms.Form):
+    pickup_minutes = forms.IntegerField(required=False, min_value=0, max_value=60,
+                                        label="Pickup time before each lesson (minutes)")
     course_code = forms.ChoiceField(
         choices=COURSE_CHOICES, required=False, label="Course"
     )
@@ -211,7 +217,17 @@ class LicenceRecordForm(forms.ModelForm):
         cleaned = super().clean()
         issue = cleaned.get("ll_issue_date")
         test = cleaned.get("test_date")
-        if issue is not None and test is not None and test < issue:
+        result = cleaned.get("test_result")
+        if result and result != LicenceRecord.TestResult.PENDING:
+            if not issue:
+                self.add_error("ll_issue_date", "Enter the issue date before recording a result.")
+            if not test:
+                self.add_error("test_date", "Enter the test date before recording a result.")
+            elif test > timezone.localdate():
+                self.add_error("test_date", "A future test must remain pending.")
+            elif issue and not (issue + timedelta(days=30) <= test <= add_six_calendar_months(issue)):
+                self.add_error("test_date", "Result must fall within the eligible test window.")
+        elif issue is not None and test is not None and test < issue:
             self.add_error(
                 "test_date",
                 "Test date cannot be earlier than the learner's licence issue date.",
