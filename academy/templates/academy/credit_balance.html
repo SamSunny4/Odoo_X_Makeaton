@@ -1,0 +1,7 @@
+  <div class="credit-track" aria-hidden="true">
+    <span style="flex:{{ credits.available }}"></span><span style="flex:{{ credits.reserved }}"></span><span style="flex:{{ credits.used }}"></span>
+  </div>
+  <div class="credit-legend" aria-label="{{ credits.available }} available · {{ credits.reserved }} reserved · {{ credits.used }} used">
+    <small>{{ credits.available }} available</small><small>{{ credits.reserved }} reserved</small><small>{{ credits.used }} used</small>
+  </div>
+  {% if credits.late %}<p class="credit-note">Used credits include {{ credits.late }} late cancellation{{ credits.late|pluralize }}.</p>{% endif %}

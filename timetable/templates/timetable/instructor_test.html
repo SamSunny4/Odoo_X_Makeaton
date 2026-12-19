@@ -1,0 +1,31 @@
+{% if lesson.purpose == "test" or demo_check %}
+  {% if lesson.status == "booked" or lesson.status == "completed" %}
+    <div class="test-actions">
+      <div class="test-info">
+        {% if lesson.checklist and lesson.checklist.post_test_submitted_at %}
+          <span class="flag">Check-in saved</span>
+          <span>{{ lesson.checklist.checked_count }}/{{ lesson.checklist.total_checks }} checked</span>
+          <span>Odo {{ lesson.checklist.odometer_before_km }} → {{ lesson.checklist.odometer_after_km }} km</span>
+          {% if lesson.checklist.has_issue %}<span class="flag danger">Issue reported</span>{% endif %}
+        {% elif lesson.check_stage.stage == 'during' %}
+          <span class="flag">Test in progress · notes open</span>
+        {% elif lesson.check_stage.stage == 'after' %}
+          <span class="flag warning">Post-test odometer &amp; issues due</span>
+        {% elif demo_check %}
+          <span class="flag">Demo checklist available</span>
+        {% else %}
+          <span class="muted">Test checklist opens at {{ lesson.start|date:"H:i" }}.</span>
+        {% endif %}
+      </div>
+      <div class="test-link">
+        {% if lesson.check_stage.can_notes %}
+          <a class="btn" href="{% url 'timetable:test_check' lesson.pk %}?date={{ selected_date|date:'Y-m-d' }}{% if demo_check %}&demo=1{% endif %}">
+            {% if lesson.checklist and lesson.checklist.post_test_submitted_at %}Edit checklist{% elif demo_check %}Open test checklist (Demo){% elif lesson.check_stage.stage == 'during' %}Open test notes{% else %}Update odometer &amp; issues{% endif %}
+          </a>
+        {% else %}
+          <a class="quiet" href="{% url 'timetable:test_check' lesson.pk %}?demo=1&date={{ selected_date|date:'Y-m-d' }}">Preview checklist (Demo)</a>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% endif %}

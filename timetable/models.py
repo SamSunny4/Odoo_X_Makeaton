@@ -71,8 +71,23 @@ class Lesson(models.Model):
             models.Index(fields=["status", "start"], name="timetable_l_status_start"),
         ]
 
+    @property
+    def assigned_draft(self):
+        draft = getattr(self, "training_draft", None)
+        if draft and draft.instructor_id == self.instructor_id:
+            return draft
+        return None
+
     def __str__(self):
         return f"{self.learner} · {self.start:%Y-%m-%d %H:%M}"
+
+
+class TrainingDraft(models.Model):
+    lesson = models.OneToOneField(Lesson, on_delete=models.CASCADE, related_name="training_draft")
+    instructor = models.ForeignKey("core.Instructor", on_delete=models.CASCADE)
+    skill = models.CharField(max_length=100, blank=True)
+    note = models.CharField(max_length=400)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class InstructorLeave(models.Model):
@@ -94,6 +109,28 @@ class InstructorLeave(models.Model):
 
     def __str__(self):
         return f"{self.instructor.code} leave · {self.date}"
+
+
+class VehicleIssue(models.Model):
+    """A report for office review, independent of the vehicle's availability."""
+
+    lesson = models.ForeignKey(Lesson, on_delete=models.SET_NULL, null=True, related_name="vehicle_issues")
+    # A later reassignment must not move this report to the replacement vehicle.
+    vehicle = models.ForeignKey("core.Vehicle", on_delete=models.PROTECT, related_name="issues")
+    instructor = models.ForeignKey("core.Instructor", on_delete=models.PROTECT, related_name="vehicle_issues")
+    note = models.CharField(max_length=160)
+    reported_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-reported_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["lesson", "vehicle", "instructor", "note"],
+                condition=Q(reviewed_at__isnull=True),
+                name="unique_open_vehicle_issue",
+            )
+        ]
 
 
 class VehicleOutage(models.Model):

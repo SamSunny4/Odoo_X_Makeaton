@@ -6,22 +6,10 @@
       {% with last_day=week.days|last %}
         <h2>{{ week.days.0|date:"j M" }}{% if last_day != week.days.0 %} – {{ last_day|date:"j M Y" }}{% else %} {{ week.days.0|date:"Y" }}{% endif %}</h2>
       {% endwith %}
-      <small>{% if week.future_only %}Upcoming timetable{% else %}Weekly timetable{% endif %} · IST · Select a lesson for details</small>
+      <small>Weekly timetable · IST · Select a lesson for details</small>
     </div>
     <nav aria-label="Week navigation">
-      {% if role == "instructor" %}
-        {% if show_previous %}
-          <a href="{% querystring date=week.previous.isoformat %}">← Previous</a>
-          <a href="{% querystring show_previous=None date=today.isoformat %}">Hide previous</a>
-        {% else %}
-          {% if not week.has_past_days %}
-            <a href="{% querystring date=week.previous.isoformat %}">← Previous</a>
-          {% endif %}
-          <a href="{% querystring show_previous='1' %}">Show previous</a>
-        {% endif %}
-      {% else %}
-        <a href="{% querystring date=week.previous.isoformat %}">← Previous</a>
-      {% endif %}
+      <a href="{% querystring date=week.previous.isoformat %}">← Previous</a>
       <a href="{% querystring date=today.isoformat %}">Today</a>
       <a href="{% querystring date=week.next.isoformat %}">Next →</a>
     </nav>
@@ -57,7 +45,7 @@
             {% endfor %}
           </tr>
         {% empty %}
-          <tr><td colspan="{{ week.days|length|add:1 }}">No {% if week.future_only %}upcoming {% endif %}lessons in this period.{% if week.future_only %} Choose <strong>Show previous</strong> or <strong>Next →</strong>.{% else %} Select a day above or try another week.{% endif %}</td></tr>
+          <tr><td colspan="{{ week.days|length|add:1 }}">No lessons in this period. Select a day above or try another week.</td></tr>
         {% endfor %}
       </tbody>
     </table>

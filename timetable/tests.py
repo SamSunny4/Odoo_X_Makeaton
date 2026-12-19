@@ -20,6 +20,8 @@ from .models import (
     Lesson,
     ServiceLog,
     TestChecklist,
+    TrainingDraft,
+    VehicleIssue,
     VehicleOutage,
     VehicleProfile,
 )
@@ -1010,6 +1012,134 @@ class TimetableViewTests(TestCase):
         self.assertContains(release, "without charging")
         lesson.refresh_from_db()
         self.assertEqual(lesson.status, Lesson.Status.CANCELLED)
+
+    def test_training_notes_are_private_and_carry_into_completion(self):
+        lesson = self.make_lesson()
+        url = reverse("timetable:training_note", args=[lesson.pk])
+        day = reverse("timetable:day") + f"?date={self.future_day().isoformat()}"
+        data = {"skill": "Left turns", "note": "Check the left mirror earlier."}
+        self.client.force_login(self.coach_user)
+        self.client.post(url, data)
+        self.assertFalse(TrainingDraft.objects.exists())
+        with patch("django.utils.timezone.now", return_value=lesson.start + timedelta(minutes=10)):
+            self.assertContains(self.client.get(day), "Training notes")
+            self.client.post(url, {"note": "ABCDE1234F"})
+            self.assertFalse(TrainingDraft.objects.exists())
+            self.client.post(url, {"note": "First observation"})
+            self.client.post(url, data)
+            self.assertEqual(TrainingDraft.objects.get().note, data["note"])
+            self.assertContains(self.client.get(day), data["note"])
+            lesson.refresh_from_db()
+            self.assertEqual(lesson.note, "")
+            self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+            for user in (self.other_coach_user, self.admin, self.learner_user):
+                self.client.force_login(user)
+                self.assertEqual(self.client.post(url, data).status_code, 403)
+                self.assertNotContains(self.client.get(day), data["note"])
+            self.client.force_login(self.coach_user)
+        with patch("django.utils.timezone.now", return_value=lesson.end):
+            tasks = self.client.get(reverse("timetable:tasks"))
+            self.assertContains(tasks, data["note"])
+            self.assertContains(tasks, 'value="Left turns"')
+            self.client.post(reverse("timetable:complete", args=[lesson.pk]), {
+                **data, "rating": 4, "note": "Final note after review.",
+            })
+            self.client.post(url, data)
+            self.assertFalse(TrainingDraft.objects.exists())
+            lesson.refresh_from_db()
+            self.assertEqual(lesson.note, "Final note after review.")
+
+    def test_vehicle_issue_is_reviewable_without_changing_bookings_or_availability(self):
+        lesson = self.make_lesson()
+        other = self.make_lesson(day=self.future_day(2))
+        url = reverse("timetable:vehicle_issue", args=[lesson.pk])
+        payload = {"vehicle_id": lesson.vehicle_id, "reason": "Passenger seat cover torn"}
+        self.client.force_login(self.coach_user)
+        page = self.client.get(reverse("timetable:day"), {"date": self.future_day()})
+        self.assertContains(page, f'action="{url}"')
+        self.assertContains(page, "Full breakdown")
+        for _ in range(2):
+            self.assertContains(self.client.post(url, payload, follow=True), "Bookings are unchanged")
+        issue = VehicleIssue.objects.get()
+        self.assertEqual(issue.note, payload["reason"])
+        self.assertEqual(issue.vehicle, lesson.vehicle)
+        self.assertEqual(issue.instructor, self.i01)
+        self.assertFalse(VehicleOutage.objects.exists())
+        for item in (lesson, other):
+            item.refresh_from_db()
+            self.assertEqual(item.status, Lesson.Status.BOOKED)
+        review = reverse("timetable:review_issue", args=[issue.pk])
+        self.assertEqual(self.client.post(review).status_code, 403)
+        self.client.force_login(self.admin)
+        fleet_url = reverse("timetable:fleet")
+        self.assertContains(self.client.get(fleet_url), "Vehicle issues awaiting review")
+        vehicle = self.client.get(reverse("timetable:vehicle_detail", args=[issue.vehicle_id]))
+        self.assertContains(vehicle, payload["reason"])
+        self.assertContains(self.client.post(review, follow=True), "Issue marked as reviewed")
+        self.assertNotContains(self.client.get(fleet_url), "Vehicle issues awaiting review")
+        self.assertFalse(VehicleOutage.objects.exists())
+
+    def test_vehicle_issue_rejects_unassigned_stale_or_invalid_reports(self):
+        lesson = self.make_lesson()
+        url = reverse("timetable:vehicle_issue", args=[lesson.pk])
+        payload = {"vehicle_id": lesson.vehicle_id, "reason": "Torn seat cover"}
+        for user in (self.admin, self.other_coach_user, self.learner_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(url, payload).status_code, 403)
+        self.client.force_login(self.coach_user)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        for reason in ("", " ", "ABCDE1234F", "x" * 161):
+            self.client.post(url, {**payload, "reason": reason})
+        lesson.vehicle = self.car["CAR01"]
+        lesson.save(update_fields=["vehicle"])
+        self.assertContains(self.client.post(url, payload, follow=True), "assignment changed")
+        self.client.post(reverse("timetable:breakdown", args=[lesson.pk]), payload)
+        self.assertFalse(VehicleIssue.objects.exists())
+        self.assertFalse(VehicleOutage.objects.exists())
+
+    def test_instructor_tasks_are_private_and_completion_returns_to_queue(self):
+        yesterday = self.today - timedelta(days=1)
+        own = self.make_lesson(day=yesterday)
+        self.make_lesson(self.peer, self.i02, self.car["CAR01"], day=yesterday)
+        self.make_lesson(day=self.future_day())
+        url = reverse("timetable:tasks")
+        for user in (self.admin, self.learner_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.coach_user)
+        home = self.client.get(reverse("home"))
+        self.assertContains(home, "1 lesson note due")
+        self.assertContains(home, "Learner Secret Gate")
+        self.assertNotContains(home, "Demo Peer")
+        day = self.client.get(reverse("timetable:day"), {"date": yesterday.isoformat()})
+        self.assertContains(day, f'?lesson={own.pk}#entry-{own.pk}')
+        self.assertNotContains(day, "Save completion")
+        tasks = self.client.get(url)
+        self.assertEqual(tasks.context["pending_completion"], [own])
+        self.assertNotContains(tasks, "Demo Peer")
+        saved = self.client.post(
+            reverse("timetable:complete", args=[own.pk]),
+            {"return_to": "tasks", "skill": "Parking", "rating": "4", "note": "Good control."},
+            follow=True,
+        )
+        self.assertRedirects(saved, url)
+        self.assertContains(saved, "All lesson notes are up to date")
+        self.assertNotContains(saved, "Save completion")
+
+    def test_instructor_tasks_separate_tests_from_practice_and_focus_requested_lesson(self):
+        yesterday = self.today - timedelta(days=1)
+        first = self.make_lesson(day=yesterday)
+        second = self.make_lesson(day=yesterday, clock=time(8))
+        test = self.make_lesson(day=yesterday, clock=time(9))
+        test.purpose = Lesson.Purpose.TEST
+        test.save(update_fields=["purpose"])
+        self.client.force_login(self.coach_user)
+        page = self.client.get(reverse("timetable:tasks"), {"lesson": second.pk})
+        self.assertEqual(page.context["pending_completion"], [first, second])
+        self.assertContains(page, f'id="entry-{second.pk}" open')
+        self.assertContains(page, reverse("timetable:test_check", args=[test.pk]))
+        self.assertContains(page, "Update odometer &amp; issues")
+        self.assertNotContains(page, reverse("timetable:complete", args=[test.pk]))
 
     def test_instructor_completion_and_other_instructor_denied(self):
         day = self.future_day()

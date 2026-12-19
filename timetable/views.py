@@ -29,11 +29,25 @@ from .models import (
     MANEUVER_CHECK_FIELDS,
     VEHICLE_CHECK_FIELDS,
     InstructorLeave,
-    InstructorProfile,
     Lesson,
     TestChecklist,
     VehicleOutage,
     VehicleProfile,
+)
+
+
+SKILL_SUGGESTIONS = (
+    "Cockpit drill",
+    "Clutch control",
+    "Gear changes",
+    "Steering control",
+    "Left turns",
+    "Right turns",
+    "Traffic signals",
+    "Reverse parking",
+    "Hill start",
+    "Narrow lane driving",
+    "Mock test route",
 )
 
 
@@ -140,57 +154,26 @@ def day(request):
         instructor = Instructor.objects.filter(user=request.user).first()
         if instructor is None:
             raise PermissionDenied
-        show_previous = request.GET.get("show_previous") == "1"
+        today = context["today"]
+        show_previous = request.GET.get("show_previous") == "1" or selected_date < today
         demo_check = request.GET.get("demo_check") == "1"
-        week_qs = base.filter(instructor=instructor)
-        if not show_previous:
-            week_qs = week_qs.filter(end__gt=now)
-        context["week"] = _week(
-            week_qs,
+        assigned = base.filter(instructor=instructor)
+        week = _week(
+            assigned.select_related("vehicle__profile", "test_checklist", "training_draft"),
             selected_date,
-            future_only=not show_previous,
-            today=context["today"],
         )
-        lessons_qs = base.filter(
-            instructor=instructor,
-            start__gte=day_start,
-            start__lt=day_end,
+        context["skill_suggestions"] = SKILL_SUGGESTIONS
+        context["week"] = week
+        day_lessons = week["by_day"][selected_date]
+        previous_lessons_count = sum(item.end <= now for item in day_lessons)
+        lessons = [item for item in day_lessons if show_previous or item.end > now]
+        pending, tests = services.instructor_tasks(instructor, now)
+        history_ids = set(
+            assigned.filter(
+                status__in=services.ACTIVE_STATUSES,
+                learner_id__in=[item.learner_id for item in lessons],
+            ).values_list("learner_id", flat=True)
         )
-        if not show_previous:
-            lessons_qs = lessons_qs.filter(end__gt=now)
-        lessons = list(
-            lessons_qs.select_related("vehicle__profile", "test_checklist").order_by("start", "pk")
-        )
-        previous_lessons_count = base.filter(
-            instructor=instructor,
-            start__gte=day_start,
-            start__lt=day_end,
-            end__lte=now,
-        ).count()
-        pending_completion = list(
-            base.filter(
-                instructor=instructor,
-                status=Lesson.Status.BOOKED,
-                end__lte=now,
-            ).exclude(purpose="test")
-            .select_related("vehicle__profile")
-            .order_by("start", "pk")
-        )
-        active_tests = list(
-            base.filter(
-                instructor=instructor,
-                purpose=Lesson.Purpose.TEST,
-                status__in=(Lesson.Status.BOOKED, Lesson.Status.COMPLETED),
-            )
-            .filter(Q(start__lte=now) & (Q(test_checklist__isnull=True) | Q(test_checklist__post_test_submitted_at__isnull=True)))
-            .select_related("vehicle__profile", "test_checklist")
-            .order_by("start", "pk")
-        )
-        for test_item in active_tests:
-            test_item.check_stage = services.test_check_stage(
-                test_item, now=now, demo=demo_check
-            )
-            test_item.checklist = getattr(test_item, "test_checklist", None)
         day_minutes = sum(
             int((item.end - item.start).total_seconds() // 60)
             for item in lessons
@@ -202,21 +185,19 @@ def day(request):
             .values_list("vehicle_id", flat=True)
         )
         for item in lessons:
+            item.can_view_history = item.learner_id in history_ids
             item.vehicle_has_outage = item.vehicle_id in active_outage_vehicle_ids
             item.check_stage = services.test_check_stage(
                 item, now=now, demo=demo_check
             )
             item.checklist = getattr(item, "test_checklist", None)
 
-        today = timezone.localdate()
         upcoming_lessons = list(
-            base.filter(
-                instructor=instructor,
+            assigned.filter(
                 status__in=services.ACTIVE_STATUSES,
                 end__gt=now,
             )
             .exclude(start__gte=day_start, start__lt=day_end)
-            .select_related("vehicle__profile")
             .order_by("start", "pk")[:10]
         )
         upcoming_leaves = list(
@@ -227,45 +208,27 @@ def day(request):
         on_leave_selected_day = InstructorLeave.objects.filter(
             instructor=instructor, date=selected_date
         ).exists()
-        profile = InstructorProfile.objects.filter(instructor=instructor).first()
         demo_target = None
         if demo_check:
             demo_target = (
-                next((item for item in active_tests), None)
+                tests.first()
                 or next((item for item in lessons if item.status in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED)), None)
                 or next((item for item in upcoming_lessons if item.status in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED)), None)
             )
         context.update(
             {
                 "instructor": instructor,
-                "instructor_profile": profile,
                 "lessons": lessons,
                 "show_previous": show_previous,
                 "demo_check": demo_check,
                 "demo_target": demo_target,
-                "active_tests": active_tests,
+                "test_count": tests.count(),
                 "previous_lessons_count": previous_lessons_count,
-                "pending_completion": pending_completion,
+                "pending_count": pending.count(),
                 "upcoming_lessons": upcoming_lessons,
                 "upcoming_leaves": upcoming_leaves,
                 "on_leave_selected_day": on_leave_selected_day,
                 "day_minutes": day_minutes,
-                "prev_date": selected_date - timedelta(days=1),
-                "next_date": selected_date + timedelta(days=1),
-                "tomorrow": today + timedelta(days=1),
-                "skill_suggestions": (
-                    "Cockpit drill",
-                    "Clutch control",
-                    "Gear changes",
-                    "Steering control",
-                    "Left turns",
-                    "Right turns",
-                    "Traffic signals",
-                    "Reverse parking",
-                    "Hill start",
-                    "Narrow lane driving",
-                    "Mock test route",
-                ),
                 "now": now,
             }
         )
@@ -330,22 +293,17 @@ def acknowledge(request, lesson_id):
     return redirect("timetable:day")
 
 
-def _week(lessons, selected, *, future_only=False, today=None):
+def _week(lessons, selected):
     monday = selected - timedelta(days=selected.weekday())
-    all_days = [monday + timedelta(days=i) for i in range(7)]
-    days = (
-        [day for day in all_days if today is None or day >= today]
-        if future_only
-        else all_days
-    )
-    if not days:
-        days = all_days
+    days = [monday + timedelta(days=i) for i in range(7)]
+    by_day = {day: [] for day in days}
     day_index = {day: idx for idx, day in enumerate(days)}
     start, _ = services._local_bounds(days[0])
     _, end = services._local_bounds(days[-1])
     rows = {}
     for lesson in lessons.filter(start__gte=start, start__lt=end).order_by("start", "pk"):
         local = timezone.localtime(lesson.start)
+        by_day[local.date()].append(lesson)
         idx = day_index.get(local.date())
         if idx is None:
             continue
@@ -360,8 +318,7 @@ def _week(lessons, selected, *, future_only=False, today=None):
         "previous": selected - timedelta(days=7),
         "next": selected + timedelta(days=7),
         "rows": paired_rows,
-        "has_past_days": future_only and (today is not None and all_days[0] < today),
-        "future_only": future_only,
+        "by_day": by_day,
     }
 
 
@@ -567,10 +524,32 @@ def close_outage(request, outage_id):
 
 @require_role("instructor")
 @require_POST
+def vehicle_issue(request, lesson_id):
+    try:
+        issue, created = services.report_vehicle_issue(
+            user=request.user,
+            lesson_id=lesson_id,
+            vehicle_id=request.POST.get("vehicle_id", ""),
+            note=request.POST.get("reason", ""),
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        status = "sent to the office" if created else "already reported"
+        messages.success(request, f"{issue.vehicle.code} issue {status}. Bookings are unchanged.")
+    url = _day_url(_return_date(request))
+    if request.POST.get("show_previous") == "1":
+        url += "&show_previous=1"
+    return redirect(url)
+
+
+@require_role("instructor")
+@require_POST
 def breakdown(request, lesson_id):
     try:
         outage_record, created, impacted = services.report_breakdown(
             user=request.user,
+            vehicle_id=request.POST.get("vehicle_id"),
             lesson_id=lesson_id,
             reason=request.POST.get("reason", ""),
         )
@@ -588,11 +567,57 @@ def breakdown(request, lesson_id):
 
 @require_role("instructor")
 @require_POST
+def training_note(request, lesson_id):
+    try:
+        lesson = services.save_training_draft(
+            lesson_id=lesson_id,
+            user=request.user,
+            skill=request.POST.get("skill", ""),
+            note=request.POST.get("note", ""),
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+        return _back_to_day(request)
+    messages.success(request, "Draft saved. Review it in Tasks after the lesson.")
+    if lesson.end <= timezone.now():
+        return redirect(f"{reverse('timetable:tasks')}?lesson={lesson.pk}#entry-{lesson.pk}")
+    return redirect(f"{_day_url(timezone.localdate(lesson.start))}#lesson-{lesson.pk}")
+
+
+@require_role("instructor")
+@require_safe
+def instructor_tasks(request):
+    instructor = getattr(request.user, "instructor", None)
+    if instructor is None:
+        raise PermissionDenied
+    now = timezone.now()
+    pending, tests = services.instructor_tasks(instructor, now)
+    focus = _int_or_none(request.GET.get("lesson"))
+    pending = list(pending)
+    if pending and not any(item.pk == focus for item in pending):
+        focus = pending[0].pk
+    return render(
+        request,
+        "timetable/instructor_tasks.html",
+        {
+            "pending_completion": pending,
+            "active_tests": tests,
+            "focus": focus,
+            "now": now,
+            "skill_suggestions": SKILL_SUGGESTIONS,
+        },
+    )
+
+
+@require_role("instructor")
+@require_POST
 def complete(request, lesson_id):
+    from_tasks = request.POST.get("return_to") == "tasks"
+    retry_url = f"{reverse('timetable:tasks')}?lesson={lesson_id}"
     form = CompleteForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
-        return _back_to_day(request)
+        return redirect(retry_url) if from_tasks else _back_to_day(request)
     data = form.cleaned_data
     try:
         services.complete_lesson(
@@ -606,7 +631,9 @@ def complete(request, lesson_id):
         messages.error(request, str(exc))
     else:
         messages.success(request, "Lesson completed and progress saved.")
-    return _back_to_day(request)
+        if from_tasks:
+            return redirect("timetable:tasks")
+    return redirect(retry_url) if from_tasks else _back_to_day(request)
 
 
 def _checklist_initial(checklist, profile):

@@ -5,18 +5,25 @@
 {% block content %}
 <div class="tt-stack">
   <div class="tt-header">
-    <h1>Progress · {{ learner.name }}</h1>
-    <a class="btn" href="{% url 'timetable:day' %}">← Back to timetable</a>
+    {% if role == "learner" %}
+      <div><h1>My progress</h1><p class="report-note">{{ learner.name }} · {{ learner.get_course_code_display }}</p></div>
+      <div class="progress-actions">
+        <a href="{% url 'timetable:day' %}">My schedule</a>
+        {% if credits.available > 0 %}<a class="btn" href="{% url 'slots' learner.pk %}">Book a lesson</a>{% endif %}
+      </div>
+    {% else %}
+      <h1>Progress · {{ learner.name }}</h1>
+      <a class="btn" href="{% url 'timetable:day' %}">← Back to timetable</a>
+    {% endif %}
   </div>
   {% if role == "learner" %}
-    {% if credits %}<section class="panel"><h2>Lesson credits</h2>{% include "academy/credits.html" %}</section>{% endif %}
-    {% include "academy/progress.html" %}
-    <nav class="study-nav" aria-label="Practise"><a href="{% url 'learn' learner.pk %}#test">Practise road signs</a>
-    <a href="{% url 'learn' learner.pk %}#attendance">Class attendance</a>
-    {% if credits %}<a href="{% url 'slots' learner.pk %}">Book a lesson</a>{% endif %}</nav>
+    {% include "academy/progress.html" with person=learner %}
   {% endif %}
   <section class="panel">
-    <h2>Completed lessons</h2>
+    <div class="lesson-history-heading">
+      <h2>Completed lessons</h2>
+      {% if role == "learner" %}<a href="{% url 'learn' learner.pk %}#attendance">Class attendance →</a>{% endif %}
+    </div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Date</th><th>Instructor</th><th>Vehicle</th><th>Skill</th><th>Rating</th><th>Note</th></tr></thead>

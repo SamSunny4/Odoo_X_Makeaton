@@ -38,6 +38,7 @@ from .models import (
     Lesson,
     ServiceLog,
     TestChecklist,
+    VehicleIssue,
     VehicleOutage,
     VehicleProfile,
 )
@@ -175,6 +176,7 @@ def _vehicle_detail_context(vehicle, *, profile_form=None, service_form=None):
             }
         ),
         "service_logs": service_logs,
+        "vehicle_issues": vehicle.issues.select_related("instructor"),
         "outages": outages,
         "test_checklists": test_checklists,
         "upcoming": upcoming,
@@ -255,7 +257,19 @@ def fleet(request):
         kind_filter = "all"
     context = fleet_overview(kind_filter=kind_filter)
     context["create_form"] = VehicleCreateForm()
+    context["issue_vehicles"] = Vehicle.objects.filter(
+        issues__isnull=False, issues__reviewed_at__isnull=True
+    ).distinct().order_by("code")
     return render(request, "timetable/fleet.html", context)
+
+
+@require_role("admin")
+@require_POST
+def review_issue(request, issue_id):
+    issue = get_object_or_404(VehicleIssue, pk=issue_id)
+    VehicleIssue.objects.filter(pk=issue.pk, reviewed_at=None).update(reviewed_at=timezone.now())
+    messages.success(request, "Issue marked as reviewed. Vehicle availability is unchanged.")
+    return redirect("timetable:vehicle_detail", vehicle_id=issue.vehicle_id)
 
 
 @require_role("admin")

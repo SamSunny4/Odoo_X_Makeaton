@@ -1,0 +1,75 @@
+{% extends "timetable/instructor_base.html" %}
+{% block title %}Instructor home{% endblock %}
+{% block instructor %}
+{% with instructor=user.instructor %}
+<header class="page-head">
+  <div>
+    <h1>{{ instructor.name }}</h1>
+    <p>Instructor {{ instructor.code }} · Shift {{ instructor.shift_start|time:"H:i" }}–{{ instructor.shift_end|time:"H:i" }}</p>
+  </div>
+  <time class="with-icon" datetime="{{ today|date:'Y-m-d' }}"><svg aria-hidden="true"><use href="#calendar"/></svg>{{ today|date:"l, j F Y" }}</time>
+</header>
+{% if instructor_on_leave_today %}<p class="notice-line warning">You’re on leave today. Check any remaining bookings with the office.</p>{% endif %}
+{% if schedule.unresolved %}<p class="notice-line warning">{{ schedule.unresolved }} lesson{{ schedule.unresolved|pluralize }} awaiting rescheduling. Check with the office before pickup.</p>{% endif %}
+<div class="coach-grid">
+  <div class="main-stack">
+    <section class="focus-lesson">
+      <div>
+        {% if next_lesson %}
+          <h2>{% if next_lesson.start <= now %}In progress{% else %}Next lesson{% endif %}</h2>
+          <strong>{{ next_lesson.learner.name }}</strong>
+          <p>{% if next_lesson_day == today %}Today{% elif next_lesson_day == tomorrow %}Tomorrow{% else %}{{ next_lesson.start|date:"D, j M" }}{% endif %} · {{ next_lesson.start|time:"H:i" }}–{{ next_lesson.end|time:"H:i" }}</p>
+          <p class="with-icon"><svg aria-hidden="true"><use href="#car"/></svg>{{ next_lesson.vehicle.code }} · {{ next_lesson.get_purpose_display }}</p>
+          <p class="with-icon"><svg aria-hidden="true"><use href="#pin"/></svg>{{ next_lesson.learner.pickup|default:"Pickup not set" }}</p>
+          <a class="btn" href="{% url 'timetable:day' %}?date={{ next_lesson.start|date:'Y-m-d' }}#lesson-{{ next_lesson.pk }}">{% if next_lesson.start <= now and next_lesson.purpose != "test" %}Training notes{% else %}View lesson{% endif %} <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        {% else %}
+          <h2>Next lesson</h2><strong>No upcoming lesson booked</strong>
+          <p>New assignments will appear here.</p>
+          <a class="btn" href="{% url 'timetable:day' %}">My schedule <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        {% endif %}
+      </div>
+    </section>
+    <section class="sheet agenda">
+      <header class="section-head">
+        <h2>Tomorrow <small>{{ tomorrow|date:"D, j M" }}</small></h2>
+        <a href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}">Full day <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </header>
+      {% for lesson in reminders %}
+        <a class="row" href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}#lesson-{{ lesson.pk }}">
+          <time>{{ lesson.start|time:"H:i" }}<small>{{ lesson.end|time:"H:i" }}</small></time>
+          <span><strong>{{ lesson.learner.name }}</strong><small>{{ lesson.get_purpose_display }} · {{ lesson.vehicle.code }}</small></span>
+          <span class="with-icon"><svg aria-hidden="true"><use href="#pin"/></svg>{{ lesson.learner.pickup|default:"Pickup not set" }}</span>
+          <svg aria-hidden="true"><use href="#chev"/></svg>
+        </a>
+      {% empty %}<p class="empty">No lessons booked for tomorrow.</p>{% endfor %}
+    </section>
+  </div>
+  <aside class="side-stack">
+    {% include "timetable/task_link.html" %}
+
+    <section class="sheet profile">
+      <h2>Licence &amp; leave</h2>
+      <dl>
+        <dt>Licence expiry</dt>
+        <dd>{{ instructor_profile.instructor_licence_valid_until|date:"j M Y"|default:"Pending" }}
+        {% if instructor_compliance.licence_status == "expired" %}<span class="flag warning">Expired</span>
+        {% elif instructor_compliance.licence_status == "expiring_soon" %}<span class="flag warning">{{ instructor_compliance.days_left }}d left</span>{% endif %}</dd>
+        <dt>Today</dt><dd>{% if instructor_on_leave_today %}On leave{% else %}Available{% endif %}</dd>
+        <dt>Upcoming leave</dt><dd>{% for leave in instructor_upcoming_leaves %}{{ leave.date|date:"j M" }}{% if not forloop.last %}, {% endif %}{% empty %}None scheduled{% endfor %}</dd>
+      </dl>
+    </section>
+    {% if instructor_profile %}
+    <details class="sheet profile">
+      <summary>My details</summary>
+      <dl>
+        {% if instructor_profile.phone %}<dt>Phone</dt><dd>{{ instructor_profile.phone }}</dd>{% endif %}
+        <dt>Teaches</dt><dd>{% if instructor_profile.teaches_car %}Car{% endif %}{% if instructor_profile.teaches_car and instructor_profile.teaches_scooter %} &amp; {% endif %}{% if instructor_profile.teaches_scooter %}Scooter{% elif not instructor_profile.teaches_car %}—{% endif %}</dd>
+        {% if instructor_profile.languages %}<dt>Languages</dt><dd>{{ instructor_profile.languages }}</dd>{% endif %}
+        <dt>Experience</dt><dd>{{ instructor_profile.experience_years }} year{{ instructor_profile.experience_years|pluralize }}</dd>
+      </dl>
+    </details>
+    {% endif %}
+  </aside>
+</div>
+{% endwith %}
+{% endblock %}

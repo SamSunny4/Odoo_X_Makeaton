@@ -61,7 +61,7 @@ URL (urls.py) → View (views.py: auth/role/CSRF) → Form/Validator (forms.py, 
 | **Auth & roles** | Single-group RBAC (`admin`, `instructor`, `learner`) via `@require_role(...)` | `core/roles.py` |
 | **Domain data** | Shared courses, money formatting, `Learner`, `Instructor`, `Vehicle` | `core/courses.py`, `core/models.py`, `core/templatetags/core_money.py` |
 | **Office & ledger** | Registration, OTP (`offline` / `firebase`), intake, atomic enrolment, exact integer-paise payments, demo student checkout, licence date clamping, callbacks | `office/models.py`, `office/services.py`, `office/forms.py`, `office/validators.py`, `office/otp.py`, `office/views.py` |
-| **Timetable & fleet** | Daily/week schedule, conflict checks, 3-hour cancel rule, breakdown recovery, vehicle and instructor checks, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
+| **Timetable & fleet** | Daily/week schedule, conflict checks, 3-hour cancel rule, breakdown recovery, RTO test checklists & post-test odometer/issue reporting (with demo mode preview), vehicle and instructor checks, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
 | **Academy** | Learner bookings and account recovery, quizzes, family links, private files, tests, schedule updates, call import and reporting | `academy/booking.py`, `academy/learning.py`, `academy/mock.py`, `academy/alerts.py`, `academy/intake.py`, `academy/operations.py` |
 | **Revenue** | Office-only totals, period comparison, chart intervals and CSV export | `core/views.py`, `office/services.py`, `office/revenue.py`, `core/templates/core/revenue.html`, `core/static/core/revenue.js` |
 | **UI & theming** | Shared layout, dark/light toggle, responsive mobile tab bar, custom landing theme | `templates/base.html`, `static/core/base.css`, `static/core/theme.js`, `office/static/office/landing.css` |
@@ -97,6 +97,8 @@ erDiagram
     Vehicle ||--o{ VehicleOutage : "outages"
     Vehicle ||--o{ ServiceLog : "maintenance"
     Vehicle ||--o{ Lesson : "assigned"
+    Lesson ||--o| TestChecklist : "post-test check"
+    VehicleOutage |o--o{ TestChecklist : "triggered"
 ```
 
 ### Booking and ledger rules

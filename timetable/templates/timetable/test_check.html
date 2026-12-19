@@ -25,49 +25,29 @@
     </div>
   </header>
 
-  <div class="grid">
-    <div class="panel tt-kpi-card">
-      <p class="muted">Current vehicle odometer</p>
-      <p class="tt-kpi">{{ current_odometer }} km</p>
-      <p class="muted">
-        {% if checklist and checklist.odometer_before_km is not None %}
-          Start reading: {{ checklist.odometer_before_km }} km
-        {% else %}
-          Captured on first save
-        {% endif %}
-      </p>
+  <section class="panel tt-test-summary" aria-label="Test status">
+    <div>
+      <span class="muted">Odometer</span>
+      <strong>{{ current_odometer }} km</strong>
+      <small>{% if checklist and checklist.odometer_before_km is not None %}Started at {{ checklist.odometer_before_km }} km{% else %}Recorded on first save{% endif %}</small>
     </div>
-    <div class="panel tt-kpi-card">
-      <p class="muted">Checklist progress</p>
-      <p class="tt-kpi" id="tt-check-count">{% if checklist %}{{ checklist.checked_count }}/{{ checklist.total_checks }}{% else %}0/10{% endif %}</p>
-      <p class="muted">Vehicle safety &amp; driving maneuvers</p>
+    <div>
+      <span class="muted">Checklist</span>
+      <strong id="tt-check-count">{% if checklist %}{{ checklist.checked_count }}/{{ checklist.total_checks }}{% else %}0/10{% endif %}</strong>
+      <small>Safety and maneuvers</small>
     </div>
-    <div class="panel tt-kpi-card">
-      <p class="muted">Timing status</p>
-      <p class="tt-kpi">
-        {% if demo %}Demo open
-        {% elif stage.stage == 'during' %}In progress
-        {% elif stage.stage == 'after' %}Post-test
-        {% elif stage.stage == 'before' %}Starts {{ lesson.start|date:"H:i" }}
-        {% else %}Practice slot{% endif %}
-      </p>
-      <p class="muted">
-        {% if checklist and checklist.post_test_submitted_at %}
-          Post-test saved {{ checklist.post_test_submitted_at|date:"d M, H:i" }}
-        {% elif checklist and checklist.notes_saved_at %}
-          Notes saved {{ checklist.notes_saved_at|date:"d M, H:i" }}
-        {% else %}
-          Not saved yet
-        {% endif %}
-      </p>
+    <div>
+      <span class="muted">Status</span>
+      <strong>{% if demo %}Demo open{% elif stage.stage == 'during' %}In progress{% elif stage.stage == 'after' %}Post-test{% elif stage.stage == 'before' %}Starts {{ lesson.start|date:"H:i" }}{% else %}Practice slot{% endif %}</strong>
+      <small>{% if checklist and checklist.post_test_submitted_at %}Check-in saved {{ checklist.post_test_submitted_at|date:"d M, H:i" }}{% elif checklist and checklist.notes_saved_at %}Notes saved {{ checklist.notes_saved_at|date:"d M, H:i" }}{% else %}Not saved yet{% endif %}</small>
     </div>
-  </div>
+  </section>
 
   {% if demo %}
     <aside class="panel tt-demo-banner" role="status">
       <div>
         <strong>Demo mode is on.</strong>
-        <p class="muted" style="margin: .15rem 0 0;">Both the during-test checklist/notes and the post-test odometer &amp; issue update are unlocked even though this slot is outside its live time window.</p>
+        <p class="muted" style="margin: .15rem 0 0;">All checks are unlocked. Saving updates the lesson and vehicle records.</p>
       </div>
     </aside>
   {% endif %}
@@ -96,7 +76,7 @@
         <div class="tt-lesson-top" style="margin-bottom: .5rem;">
           <div>
             <h2 id="during-heading" style="margin: 0;">1. During test · Checklist &amp; notes</h2>
-            <p class="muted" style="margin: .2rem 0 0;">Tick each check as you inspect the car and run the test route.</p>
+            <p class="muted" style="margin: .2rem 0 0;">Tick each item as you check the car and drive the route.</p>
           </div>
           {% if checklist and checklist.notes_saved_at %}
             <span class="badge">Notes saved {{ checklist.notes_saved_at|date:"H:i" }}</span>

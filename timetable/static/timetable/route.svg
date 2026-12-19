@@ -1,0 +1,25 @@
+<svg preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 280" fill="none">
+  <defs>
+    <pattern id="blocks" width="120" height="94" patternUnits="userSpaceOnUse" patternTransform="rotate(-32)">
+      <path d="M3 3h65v32H3zM74 3h43v60H74zM3 41h26v50H3zM35 41h33v50H35zM74 69h43v22H74z" fill="#537bb0" fill-opacity=".19"/>
+    </pattern>
+    <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".5" stop-color="white"/></linearGradient>
+    <mask id="edge"><rect width="300" height="280" fill="url(#fade)"/></mask>
+    <path id="route" d="M72 300 153 245Q182 225 150 203L102 170Q78 153 103 135L188 78"/>
+  </defs>
+  <g mask="url(#edge)">
+    <path fill="url(#blocks)" d="M0 0h300v280H0z"/>
+    <path d="M10 12Q200 140 260 235L300 280M-10 193 300 2M30 299 310 125" stroke="#5a81a9" stroke-opacity=".25" stroke-width="6"/>
+    <use href="#route" stroke="#0d2448" stroke-width="27"/>
+    <use href="#route" stroke="#4785c8" stroke-width="20"/>
+    <use href="#route" stroke="#d9f3ff" stroke-width="2" stroke-dasharray="8 7"/>
+    <circle cx="188" cy="78" r="35" fill="#38bdf8" opacity=".18"/>
+    <circle cx="188" cy="78" r="19" fill="#0f1d38" stroke="#38bdf8" stroke-width="2"/>
+    <path d="M188 78s-18-18-18-31a18 18 0 0 1 36 0c0 13-18 31-18 31Z" fill="#5ed6ff"/>
+    <circle cx="188" cy="47" r="7" fill="#0f1d38"/>
+    <g transform="translate(135 193) rotate(125)">
+      <rect x="-10" y="-19" width="20" height="38" rx="6" fill="#fff"/>
+      <path d="M-8-10Q0-14 8-10L6-4H-6ZM-6 7H6L8 12Q0 15-8 12Z" fill="#14305d"/>
+    </g>
+  </g>
+</svg>

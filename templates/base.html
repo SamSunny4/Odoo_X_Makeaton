@@ -47,7 +47,9 @@
             {% if role != "instructor" or user.instructor %}
               <a href="{% url 'timetable:day' %}" {% if request.resolver_match.view_name == 'timetable:day' %}aria-current="page"{% endif %}>{% if role == "admin" %}Timetable{% else %}My schedule{% endif %}</a>
             {% endif %}
-            {% if role == "admin" %}
+            {% if role == "instructor" and user.instructor %}
+              <a href="{% url 'timetable:tasks' %}" {% if request.resolver_match.view_name == 'timetable:tasks' %}aria-current="page"{% endif %}>Tasks</a>
+            {% elif role == "admin" %}
               <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' %}aria-current="page"{% endif %}>Learners</a>
               <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' or request.resolver_match.view_name == 'timetable:equalisation' %}aria-current="page"{% endif %}>Fleet</a>
               <a href="{% url 'timetable:instructors' %}" {% if request.resolver_match.view_name == 'timetable:instructors' or request.resolver_match.view_name == 'timetable:instructor_detail' %}aria-current="page"{% endif %}>Instructors</a>
@@ -114,7 +116,12 @@
           <span>{% if role == "admin" %}Timetable{% else %}Schedule{% endif %}</span>
         </a>
       {% endif %}
-      {% if role == "admin" %}
+      {% if role == "instructor" and user.instructor %}
+        <a href="{% url 'timetable:tasks' %}" {% if request.resolver_match.view_name == 'timetable:tasks' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 2h6v4H9zM8 13l3 3 5-6"/></svg>
+          <span>Tasks</span>
+        </a>
+      {% elif role == "admin" %}
         <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' or request.resolver_match.view_name == 'office:detail' %}aria-current="page"{% endif %}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 0 1 5 5"/></svg>
           <span>Learners</span>

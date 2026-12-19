@@ -1,0 +1,7 @@
+<a class="sheet task-link" href="{% url 'timetable:tasks' %}">
+  <span class="task-icon"><svg aria-hidden="true"><use href="#notes"/></svg></span>
+  <span><strong>Tasks{% if pending_count or test_count %} <span class="count">{{ pending_count|add:test_count }}</span>{% endif %}</strong>
+    <small>{% if pending_count %}{{ pending_count }} lesson note{{ pending_count|pluralize }} due{% endif %}{% if test_count %}{% if pending_count %} · {% endif %}{{ test_count }} RTO check{{ test_count|pluralize }}{% elif not pending_count %}All caught up{% endif %}</small>
+  </span>
+  <svg aria-hidden="true"><use href="#chev"/></svg>
+</a>

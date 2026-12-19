@@ -1,0 +1,63 @@
+{% extends "timetable/instructor_base.html" %}
+{% block title %}Tasks{% endblock %}
+{% block instructor %}
+<div class="task-page">
+  <header class="page-head">
+    <div><h1>Tasks</h1><p>Lesson notes and RTO check-ins across all dates</p></div>
+    <a class="quiet" href="{% url 'timetable:day' %}">My schedule <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+  </header>
+  {% if active_tests %}
+    <section class="sheet">
+      <h2 class="section-head">RTO tests <span class="count">{{ active_tests|length }}</span></h2>
+      {% for item in active_tests %}
+        <div class="test-row">
+          <div><strong>{{ item.learner.name }} · {{ item.vehicle.code }}</strong>
+            <small>{{ item.start|date:"D, j M · H:i" }}–{{ item.end|time:"H:i" }}{% if item.test_checklist %} · {{ item.test_checklist.checked_count }}/{{ item.test_checklist.total_checks }} checked{% endif %}</small>
+          </div>
+          <a class="btn" href="{% url 'timetable:test_check' item.pk %}?date={{ item.start|date:'Y-m-d' }}">{% if item.end > now %}Open test notes{% else %}Update odometer &amp; issues{% endif %}</a>
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
+  <section class="sheet">
+    <header class="section-head"><h2>Lesson notes <span class="count">{{ pending_completion|length }}</span></h2></header>
+    <datalist id="skill-list">{% for skill in skill_suggestions %}<option value="{{ skill }}">{% endfor %}</datalist>
+    {% for lesson in pending_completion %}
+      <details class="completion" id="entry-{{ lesson.pk }}"{% if lesson.pk == focus %} open{% endif %}>
+        <summary><span>{{ lesson.learner.name }}<small>{{ lesson.start|date:"D, j M Y · H:i" }}–{{ lesson.end|time:"H:i" }} · {{ lesson.vehicle.code }} · {{ lesson.get_purpose_display }}</small></span></summary>
+        {% with draft=lesson.assigned_draft %}
+        <form method="post" action="{% url 'timetable:complete' lesson.pk %}" class="note-form">
+          {% if draft %}<strong>Review your training notes before sharing</strong>{% endif %}
+          {% csrf_token %}
+          <input type="hidden" name="return_to" value="tasks">
+          <div class="fields">
+            <label>Skill
+              <input type="text" name="skill" value="{{ draft.skill }}" list="skill-list" maxlength="100" placeholder="e.g. Reverse parking" required>
+            </label>
+            <label>Rating
+              <select name="rating" required>
+                <option value="1">1 · Needs heavy practice</option>
+                <option value="2">2 · Building basics</option>
+                <option value="3" selected>3 · Improving</option>
+                <option value="4">4 · Consistent</option>
+                <option value="5">5 · Test-ready</option>
+              </select>
+            </label>
+          </div>
+          <label>Practice note
+            <textarea name="note" rows="3" maxlength="400" placeholder="What should the learner practise next?" required>{{ draft.note }}</textarea>
+          </label>
+          <small>Shared with the learner and their next instructor. Leave out IDs and phone numbers.</small>
+          <div class="actions">
+            <a href="{% url 'timetable:history' lesson.learner.pk %}">Past notes</a>
+            <button class="btn" type="submit">Save completion</button>
+          </div>
+        </form>
+        {% endwith %}
+      </details>
+    {% empty %}
+      <p class="empty">All lesson notes are up to date. Finished lessons will appear here.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

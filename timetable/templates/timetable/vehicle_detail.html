@@ -35,6 +35,28 @@
     </form>
   </section>
 
+  {% if vehicle_issues %}
+    <section class="panel fleet-stack" id="vehicle-issues" aria-labelledby="vehicle-issues-title">
+      <h2 id="vehicle-issues-title">Vehicle issues from lessons</h2>
+      {% for issue in vehicle_issues %}
+        <div class="fleet-header">
+          <div>
+            <strong>{{ issue.note }}</strong>
+            <p class="fleet-meta">{{ issue.instructor.code }} · {{ issue.reported_at|date:"j M Y, H:i" }}</p>
+          </div>
+          {% if issue.reviewed_at %}
+            <span class="fleet-meta">Reviewed {{ issue.reviewed_at|date:"j M Y, H:i" }}</span>
+          {% else %}
+            <form method="post" action="{% url 'timetable:review_issue' issue.pk %}">
+              {% csrf_token %}
+              <button class="btn fleet-btn-sm" type="submit">Mark as reviewed</button>
+            </form>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
+
   {% if compliance.warnings %}
     <div class="fleet-alert-box warning" role="alert">
       <strong>Compliance &amp; maintenance reminders</strong>

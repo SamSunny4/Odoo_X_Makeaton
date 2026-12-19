@@ -1,0 +1,204 @@
+.coach main {
+  --pad: clamp(1rem, 2vw, 1.5rem);
+  --gap: 1.25rem;
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.coach main *, .coach .site-header * { box-sizing: border-box; min-width: 0; }
+.coach main svg {
+  width: 1.2rem; height: 1.2rem; flex: none; fill: none;
+  stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.coach main .symbols { display: none; }
+.coach main :is(h1, h2, p) { margin: 0; }
+.coach main h1 { font-size: clamp(1.65rem, 3vw, 2.1rem); letter-spacing: -.04em; }
+.coach main h2, .task-link strong { font-size: 1.125rem; letter-spacing: -.02em; }
+.coach main small { display: block; font-weight: 450; font-size: .875rem; color: var(--muted); }
+.coach main a, .coach summary {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem;
+  font-size: .9rem; text-decoration: none; font-weight: 650; cursor: pointer;
+}
+.coach main a:hover, .coach summary:hover { text-decoration: underline; }
+.coach .quiet, .coach main .btn {
+  padding: .6rem 1rem; min-height: 2.75rem; border-radius: .58rem;
+  font-size: .9rem; font-weight: 650; justify-content: center;
+}
+.coach .quiet {
+  background: var(--surface); border: 1px solid var(--border-strong);
+  color: var(--text); cursor: pointer; font-family: inherit;
+}
+.coach main :is(.btn,.quiet):hover { text-decoration: none; }
+.coach .quiet:hover { background: var(--surface-alt); }
+.coach main :is(.btn,.quiet):active { transform: translateY(1px); }
+.coach .with-icon { display: flex; gap: .55rem; align-items: center; }
+.coach :is(.page-head, .section-head, .actions, .test-row, .lesson header, .notice-line) {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem;
+}
+.coach .page-head { margin-block: .4rem 1.5rem; }
+.coach .page-head p { color: var(--muted); margin-top: .28rem; }
+.coach .page-head time { color: var(--muted); font-weight: 550; }
+.coach main .notice-line { margin-block: 0 1rem; padding: .8rem 1rem; border-radius: .65rem; }
+.coach .notice-line a { color: inherit; text-decoration: underline; }
+.coach-grid, .main-stack, .side-stack, .task-page {
+  display: grid; align-items: start; gap: var(--gap); grid-template-columns: minmax(0, 1fr);
+}
+.coach-grid { grid-template-columns: minmax(0, 1.95fr) minmax(19rem, 1fr); }
+.coach .sheet, .focus-lesson {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 1rem;
+  box-shadow: 0 3px 9px rgb(15 29 56 / 3%);
+}
+.coach .section-head { padding: 1rem var(--pad); }
+.coach h2 small { display: inline-block; margin-left: .35rem; letter-spacing: normal; }
+.coach main .empty { border-top: 1px solid var(--border); padding: 1.65rem var(--pad); color: var(--muted); }
+.coach .empty a { display: flex; width: fit-content; }
+.coach .count {
+  background: var(--accent-soft); color: var(--accent-ink); font-size: .85rem;
+  display: inline-block; border-radius: 2rem; padding: .05rem .48rem; margin-left: .25rem;
+  vertical-align: .1rem;
+}
+.coach main .row, .coach main .task-link {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 1rem; color: var(--text);
+  padding: 1rem var(--pad); font-size: .95rem; font-weight: 450;
+}
+.coach main .row { border-top: 1px solid var(--border); }
+.coach .row:last-child { border-radius: 0 0 1rem 1rem; }
+.coach main :is(.row,.task-link):hover { text-decoration: none; background: var(--surface-elevated); color: var(--accent-ink); }
+.coach .row > svg, .coach .task-link > svg, .coach .lesson .with-icon svg { color: var(--muted); }
+.coach .row time, .coach .lesson time { font-weight: 700; min-width: 3.4rem; }
+.coach main .agenda .row { grid-template-columns: auto 1fr 1fr auto; }
+.coach .agenda .with-icon { color: var(--muted); font-size: .88rem; }
+.coach main .task-link { padding: var(--pad); }
+.coach .task-icon {
+  display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: .8rem;
+  background: var(--accent-soft); color: var(--accent-ink);
+}
+.coach .task-icon svg { width: 1.45rem; height: 1.45rem; }
+.coach .profile { padding: var(--pad); }
+.coach details.profile { padding-block: .55rem; }
+.coach .profile summary { font-size: 1rem; }
+.coach .profile dl { margin: .9rem 0 .25rem; display: grid; grid-template-columns: auto 1fr; gap: .75rem 1rem; font-size: .9rem; }
+.coach .profile dt { color: var(--muted); }
+.coach .profile dd { margin: 0; font-weight: 600; text-align: right; }
+.coach .profile p { padding-block: .5rem; }
+
+/* The route illustration has its own space to the right of the pickup details. */
+.coach .focus-lesson {
+  padding: clamp(1.25rem, 2.5vw, 2rem); color: #fff; border: none;
+  background: url("route.svg") right center / 42% 100% no-repeat, linear-gradient(115deg,#0f1d38,#1c4075);
+}
+.coach .focus-lesson > div { width: 60%; }
+.coach .focus-lesson h2 { font-size: .82rem; letter-spacing: .09em; text-transform: uppercase; color: #7dd3fc; }
+.coach .focus-lesson strong { display: block; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; margin: .6rem 0 .3rem; letter-spacing: -.035em; }
+.coach .focus-lesson p { font-weight: 550; font-size: 1.05rem; margin: .35rem 0 .85rem; }
+.coach .focus-lesson .with-icon { font-size: .925rem; color: #dbeafe; margin: .3rem 0; font-weight: 450; }
+.coach .focus-lesson .btn { margin-top: 1rem; background: #7dd3fc; color: #0f1d38; }
+.coach .focus-lesson .btn:hover { background: #bae6fd; }
+
+/* Schedule */
+.coach .date-controls, .coach .calendar header nav { display: flex; gap: .5rem; }
+.coach .date-controls input { width: auto; }
+.coach .calendar header { padding-block: .65rem; }
+.coach .calendar header a { width: 2.75rem; color: var(--text); border-radius: .5rem; justify-content: center; }
+.coach .calendar .prev { transform: rotate(180deg); }
+.coach .dates { display: grid; grid-template-columns: repeat(7, 1fr); gap: .4rem; padding: 0 var(--pad) .85rem; }
+.coach .dates a {
+  flex-direction: column; padding: .6rem 0; gap: .2rem; border-radius: .75rem;
+  color: var(--muted); font-weight: 550; font-size: .85rem;
+}
+.coach .dates strong { font-size: 1.2rem; color: var(--text); }
+.coach .dates i { width: .35rem; height: .35rem; border-radius: 50%; }
+.coach .dates .has-lessons { background: var(--accent); }
+.coach .calendar nav a:hover { background: var(--surface-alt); text-decoration: none; }
+.coach .dates a[aria-current], .coach .dates a[aria-current]:hover { color: white; background: #1d4ed8; }
+.coach .dates a[aria-current] strong { color: inherit; }
+.coach .dates a[aria-current] .has-lessons { background: #fff; }
+.coach summary { width: 100%; justify-content: space-between; list-style: none; }
+.coach summary::-webkit-details-marker { display: none; }
+.coach summary::after {
+  content: ""; width: .45rem; height: .45rem; border: solid currentColor;
+  border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); margin: -.2rem .3rem 0; flex: none;
+}
+.coach details[open] > summary::after { transform: rotate(225deg); margin-top: .2rem; }
+.coach .week-list summary { padding-inline: var(--pad); border-top: 1px solid var(--border); color: var(--accent-ink); }
+.coach .week-list .row { padding-block: .65rem; }
+.coach .lesson {
+  display: grid; grid-template-columns: 4.5rem 1fr; padding: var(--pad);
+  border-top: 1px solid var(--border); gap: .75rem; scroll-margin-block: 1rem 6rem;
+}
+.coach .lesson:target { box-shadow: inset 4px 0 var(--accent); background: var(--surface-elevated); }
+.coach .lesson time { color: var(--accent-ink); font-size: 1.06rem; }
+.coach .lesson header strong { font-size: 1.1rem; }
+.coach .lesson p { margin-block: .45rem; }
+.coach .flag {
+  padding: .18rem .55rem; font-weight: 600; border-radius: .4rem;
+  display: inline-block; font-size: .8rem;
+}
+.coach .flag:not(.warning,.danger,.ok) { background: var(--accent-soft); color: var(--accent-ink); }
+.coach .ok { background: var(--ok-bg); color: var(--ok-text); }
+.coach .danger { background: var(--danger-bg); color: var(--danger-text); }
+.coach .lesson-actions, .coach .test-actions, .coach .test-info { display: flex; gap: .25rem 1rem; flex-wrap: wrap; align-items: center; }
+.coach .test-actions { margin-block: 1rem; font-size: .88rem; }
+.coach .lesson-actions { justify-content: space-between; }
+.coach .lesson-actions summary, .coach main .demo-link { color: var(--muted); font-size: .86rem; }
+.coach .lesson-actions details[open] { width: 100%; }
+.coach .vehicle-report .btn { justify-self: start; }
+.coach .breakdown { border-top: 1px solid var(--border); }
+.coach .breakdown summary { color: var(--danger-text); }
+.coach .breakdown .btn { background: #b91c1c; margin-top: .6rem; }
+.coach .lesson-actions form { display: grid; gap: .65rem; }
+.coach main .demo-link { justify-self: center; }
+
+/* Lesson notes */
+.coach .training-note {
+  display: grid; gap: .65rem; padding: 1rem; margin-block: 1rem .4rem;
+  border-radius: .8rem; background: var(--surface-alt);
+}
+.coach main :is(input, textarea, button, summary) { scroll-margin-block: 1rem 6rem; }
+.coach .task-page { max-width: 50rem; margin: 0 auto; }
+.coach .task-page .page-head { margin-bottom: .2rem; }
+.coach .completion, .coach .test-row { border-top: 1px solid var(--border); }
+.coach .test-row, .coach .completion summary { padding: 1rem var(--pad); }
+.coach .completion summary { font-size: 1.025rem; }
+.coach .completion[open] summary { color: var(--accent-ink); }
+.coach .note-form { padding: 0 var(--pad) var(--pad); display: grid; gap: .85rem; }
+.coach .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+.coach label { display: grid; font-size: .9rem; font-weight: 600; gap: .3rem; }
+.coach main :is(input, select, textarea) {
+  min-height: 2.75rem; font: inherit; font-weight: 450; padding: .55rem .65rem;
+  border: 1px solid var(--border-strong); border-radius: .55rem;
+  background: var(--surface); color: var(--text); max-width: 100%;
+}
+.coach textarea { resize: vertical; }
+.coach .note-form small { margin-top: -.5rem; }
+
+@media (max-width: 55rem) {
+  .coach-grid { grid-template-columns: minmax(0, 1fr); }
+  .coach .main-stack, .coach .side-stack { display: contents; }
+  .coach .focus-lesson, .coach .calendar { order: -2; }
+  .coach .task-link { order: -1; }
+  .coach main { --gap: .9rem; }
+}
+@media (max-width: 40rem) {
+  .coach .page-head { margin: 0 0 1rem; }
+  .coach .date-controls { width: 100%; }
+  .coach .date-controls input { flex: 1; }
+  .coach .date-controls .quiet { padding-inline: .8rem; }
+  .coach .dates { gap: .1rem; padding-inline: .35rem; }
+  .coach .dates a { border-radius: .5rem; font-size: .78rem; }
+  .coach .lesson { grid-template-columns: 1fr; gap: .25rem; }
+  .coach .lesson time small { display: inline; color: inherit; font: inherit; }
+  .coach .lesson time small::before { content: " – "; }
+  .coach .lesson header { gap: .3rem; }
+  .coach .lesson-actions { gap: 0 .5rem; }
+  .coach .fields { grid-template-columns: 1fr; }
+  .coach main .agenda .row { grid-template-columns: auto 1fr auto; gap: .2rem .75rem; }
+  .coach .agenda .with-icon { grid-column: 2; }
+  .coach .agenda .row > svg { grid-column: 3; grid-row: 1; }
+  .coach .focus-lesson { background-size: 52% 100%, cover; }
+  .coach .focus-lesson > div { width: 100%; }
+  .coach .focus-lesson strong { max-width: 65%; }
+  .coach .focus-lesson p { font-size: .95rem; }
+  .coach .focus-lesson p { max-width: 65%; }
+  .coach .theme-toggle-label { display: none; }
+}

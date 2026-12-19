@@ -1,0 +1,74 @@
+<article class="lesson" id="lesson-{{ lesson.pk }}">
+  <time>{{ lesson.start|time:"H:i" }}<small>{{ lesson.end|time:"H:i" }}</small></time>
+  <div>
+    <header>
+      <strong>{{ lesson.learner.name }}</strong>
+      {% if lesson.status == "booked" and lesson.end <= now %}
+        {% if lesson.purpose != "test" %}<a href="{% url 'timetable:tasks' %}?lesson={{ lesson.pk }}#entry-{{ lesson.pk }}">Add lesson note</a>{% else %}<span class="flag">Test ended</span>{% endif %}
+      {% elif lesson.status == "booked" and lesson.start <= now %}
+        <span class="flag ok">In progress</span>
+      {% else %}
+        <span class="flag {% if lesson.status == 'needs_reschedule' %}warning{% elif lesson.status == 'completed' %}ok{% endif %}">{{ lesson.get_status_display }}</span>
+      {% endif %}
+    </header>
+    <small>{{ lesson.get_purpose_display }} · {{ lesson.learner.get_course_code_display }}</small>
+    <p class="with-icon"><svg aria-hidden="true"><use href="#pin"/></svg>{{ lesson.learner.pickup|default:"Pickup not set" }}</p>
+    <p class="with-icon"><svg aria-hidden="true"><use href="#car"/></svg>{{ lesson.vehicle.code }} · {% if lesson.vehicle.profile.make_model %}{{ lesson.vehicle.profile.make_model }} ({{ lesson.vehicle.profile.get_fuel_type_display }}){% else %}{{ lesson.vehicle.get_kind_display }}{% endif %}</p>
+    {% if lesson.vehicle_has_outage %}<p class="flag danger">Vehicle out of service</p>{% endif %}
+    {% if lesson.disruption_reason %}<p class="notice-line warning">{{ lesson.disruption_reason }}</p>{% endif %}
+    {% if lesson.learner.preferred_time or lesson.learner.instructor_preference %}
+      <small>Requests · {{ lesson.learner.preferred_time }}{% if lesson.learner.instructor_preference %}{% if lesson.learner.preferred_time %} · {% endif %}{{ lesson.learner.instructor_preference }}{% endif %}</small>
+    {% endif %}
+    {% include "timetable/instructor_test.html" %}
+    {% if lesson.status == "booked" and lesson.purpose != "test" and lesson.start <= now and lesson.end > now %}
+      {% with draft=lesson.assigned_draft %}
+        <form class="training-note" method="post" action="{% url 'timetable:training_note' lesson.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+          <h2>Training notes</h2>
+          <label>Skill (optional)
+            <input name="skill" list="skill-list" value="{{ draft.skill }}" maxlength="100" placeholder="Choose or type a skill">
+          </label>
+          <label>Observations
+            <textarea name="note" rows="3" maxlength="400" required placeholder="What went well? What needs practice?">{{ draft.note }}</textarea>
+          </label>
+          <small>Private until you complete the lesson in Tasks. Leave out IDs and phone numbers.</small>
+          <div class="actions">
+            <button class="btn" type="submit">Save draft</button>
+            {% if draft %}<small>Saved at {{ draft.updated_at|time:"H:i" }}</small>{% endif %}
+          </div>
+        </form>
+      {% endwith %}
+    {% endif %}
+    {% if lesson.status == "completed" %}
+      {% if lesson.purpose == "test" %}<p>Test recorded by the office.</p>
+      {% else %}<p>{{ lesson.skill }} · {{ lesson.rating }}/5{% if lesson.note %}<small>{{ lesson.note }}</small>{% endif %}</p>{% endif %}
+    {% endif %}
+    <div class="lesson-actions">
+      {% if lesson.can_view_history %}<a href="{% url 'timetable:history' lesson.learner.pk %}">Progress history <svg aria-hidden="true"><use href="#arrow"/></svg></a>{% endif %}
+      {% if lesson.status == "booked" or lesson.status == "completed" %}
+        <details class="vehicle-report">
+          <summary>Report vehicle issue</summary>
+          <form method="post" action="{% url 'timetable:vehicle_issue' lesson.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="vehicle_id" value="{{ lesson.vehicle_id }}">
+            <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+            {% if show_previous %}<input type="hidden" name="show_previous" value="1">{% endif %}
+            <label>What did you notice on {{ lesson.vehicle.code }}?
+              <textarea name="reason" rows="2" maxlength="160" required placeholder="Describe the issue without IDs or phone numbers"></textarea>
+            </label>
+            <small>The office will see this report. Bookings stay unchanged.</small>
+            <button class="btn" type="submit">Send issue to office</button>
+            {% if lesson.status == "booked" and lesson.end > now %}
+              <details class="breakdown">
+                <summary>Full breakdown</summary>
+                <small>This takes {{ lesson.vehicle.code }} out of service and flags affected bookings for reassignment.</small>
+                <button class="btn" type="submit" formaction="{% url 'timetable:breakdown' lesson.pk %}" formnovalidate>Report breakdown &amp; take out of service</button>
+              </details>
+            {% endif %}
+          </form>
+        </details>
+      {% endif %}
+    </div>
+  </div>
+</article>

@@ -98,6 +98,17 @@ def home(request):
         from timetable.fleet import instructor_compliance
         from timetable.models import InstructorLeave, InstructorProfile
 
+        now = timezone.now()
+        assigned = Lesson.objects.filter(instructor=profile)
+        pending, tests = timetable.instructor_tasks(profile, now)
+        context.update(
+            now=now,
+            tomorrow=tomorrow,
+            next_lesson=assigned.filter(status=Lesson.Status.BOOKED, end__gt=now)
+            .select_related("vehicle", "learner").first(),
+            pending_count=pending.count(),
+            test_count=tests.count(),
+        )
         inst_profile = InstructorProfile.objects.filter(instructor=profile).first()
         on_leave_today = InstructorLeave.objects.filter(
             instructor=profile, date=context["today"]
@@ -119,6 +130,9 @@ def home(request):
                 ),
             }
         )
+        if context["next_lesson"]:
+            context["next_lesson_day"] = timezone.localdate(context["next_lesson"].start)
+        return render(request, "core/instructor_home.html", context)
     elif role == "learner":
         from academy.models import Quiz
         from academy.signs import PREVIEWS

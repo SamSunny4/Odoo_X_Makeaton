@@ -144,6 +144,22 @@ class Workflows(TestCase):
         self.assertNotContains(self.student.get(url), "Your choice")
         self.assertEqual(Quiz.objects.count(), 6)
 
+    def test_progress_summary_before_and_after_first_quiz(self):
+        url = reverse("timetable:history", args=[self.person.pk])
+        page = self.student.get(url)
+        self.assertContains(page, 'class="credit-track"', count=1)
+        self.assertContains(page, "Start first quiz")
+        self.assertNotContains(page, "Recent signs quizzes")
+        self.assertNotContains(page, "Combined practice score")
+        self.assertContains(page, 'class="skill-item"', count=len(page.context["scores"]))
+        Quiz.objects.create(learner=self.person, percent=0)
+        page = self.student.get(url)
+        self.assertContains(page, "Retake quiz")
+        self.assertContains(page, "Combined practice score")
+        self.assertNotContains(page, "Recent signs quizzes")
+        Quiz.objects.create(learner=self.person, percent=83)
+        self.assertContains(self.student.get(url), "Recent signs quizzes")
+
     def test_credit_ring_excludes_late_cancellations(self):
         lesson = Lesson.objects.filter(learner=self.person, purpose="practice", status="completed").first()
         self.assertIsNotNone(lesson)

@@ -22,8 +22,8 @@
 
 ### Scheduling and training
 
-- **Learner** — Choose **Book a lesson** on Home. The next three feasible starts use shift availability, course duration, pickup time, vehicle eligibility, teaching skills and previous assignments. Use **My schedule** to move or cancel. Inside three hours, ask the office to move or acknowledge the credit cost before cancelling.
-- **Instructor** — Check tomorrow’s reminders and the day view. Open the assigned learner’s progress history. After a practical lesson, save one skill, a rating from 1 to 5 and a practice note. Report a breakdown against an upcoming or active booking.
+- **Learner** — Choose **Book a lesson** on Home. The next three feasible starts use shift availability, course duration, pickup time, vehicle eligibility, teaching skills and previous assignments. Use **My schedule → Upcoming → Manage lesson** to choose another time or review a cancellation. **Calendar** opens the weekly timetable and day picker. A move keeps the same reserved credit. Cancel at least three hours before the lesson to make the credit available again. Inside three hours, contact the office to move a lesson or acknowledge the one-credit cost to cancel. Returning a credit applies only to the same learner’s lesson balance.
+- **Instructor** — Check tomorrow’s reminders and the day view. Open the assigned learner’s progress history. After a practical lesson, save one skill, a rating from 1 to 5 and a practice note. Report a breakdown against an upcoming or active booking. On RTO test slots (`purpose="test"`), open **Test notes & vehicle check-in** to complete the safety/maneuver checklist, record test notes, update the vehicle odometer, and report any post-test vehicle issue.
 - **Office** — Mark leave or report a vehicle outage. On the timetable, resolve one affected lesson or restore feasible bookings together. Batch recovery keeps start times and tries replacement coaches when needed. If a lesson cannot be placed, suggest another time or release the reservation without charging. Learners can acknowledge changes. The office sees unacknowledged changes and can contact learners manually.
 
 ## Licence and teaching
@@ -34,6 +34,20 @@
 - **Documents** — Use only fictional samples. The office and the learner may access files. Learners can type an enrolment acknowledgement. The local database stores the files and signature without additional encryption or malware scanning.
 - **RTO test** — Enter the licence issue date. For Car + Licence, choose **Reserve familiar test car** within the eligible period. The school reservation uses the course duration. Record the result when the slot ends. A failure or absence creates a callback. A pass opens a review and refresher offer.
 
+### Instructor test checklist & post-test vehicle check-in
+
+Instructors have a dedicated **Test notes & vehicle check-in** screen at `/timetable/lessons/<lesson_id>/test-check/` (`timetable:test_check`), linked from the instructor schedule (`/timetable/`).
+
+- **Timing gates (normal mode):**
+  - **Before the test** (`now < start`): checklist is locked until the test begins.
+  - **During the test** (`start ≤ now < end`): unlocks **1. During test · Checklist & notes** (6 vehicle & safety checkboxes, 4 driving test maneuver checkboxes, and short `notes`). Saving notes does not require an odometer reading.
+  - **After the test** (`now ≥ end`): unlocks **2. After test · Vehicle odometer & issues**. Submitting advances `VehicleProfile.odometer_km` (rejects rollbacks below the current or start reading) and optionally records a vehicle issue (`has_issue` + `issue_note`).
+- **Issue & outage handling:** Reporting an issue saves it on `TestChecklist` for the office to review on `/timetable/fleet/<id>/`. Checking **Take vehicle out of service now** also opens a `VehicleOutage` and flags affected future bookings for reassignment.
+- **Demo mode:** Toggle **Demo: show checklist** on `/timetable/` (`?demo_check=1`) or click **Demo: unlock checklist** on the checklist page (`?demo=1`) to unlock both stages early — including on a practice lesson when no RTO test is scheduled yet. Entries saved via demo mode are tagged `Demo` on the admin vehicle page. Demo mode only relaxes the timing and slot-type gate; authentication, instructor ownership, free-text ID guards (`clean_free_text`), file-upload rejection, and odometer rollback checks remain enforced.
+- **Admin review:** Submitted checklists, odometer deltas (`before → after km`), notes, issues, outage badges, and `Demo` tags appear under **Instructor test checklists & reported issues** on `/timetable/fleet/<id>/`. The official pass/fail RTO outcome is still recorded by the office on the learner’s licence form.
+
+Run the checklist tests with `.\.venv\Scripts\python.exe manage.py test timetable.tests.TestChecklistTests`.
+
 ## Fleet and instructor setup
 
 Sign in as `office_demo` and open **Fleet** or **Instructors** from the top navigation or `/home/`. All routes under `/timetable/fleet/` and `/timetable/instructors/` are admin-only (403 for learners and instructors).
@@ -42,7 +56,7 @@ Sign in as `office_demo` and open **Fleet** or **Instructors** from the top navi
 | --- | --- | --- |
 | `timetable:fleet` | `/timetable/fleet/` | KPIs, **Choose a vehicle** jump dropdown, Cars/Scooters filter, compliance table, today's teaching minutes, and **Add vehicle** form |
 | `timetable:equalisation` | `/timetable/fleet/equalisation/` | Weighted dispatch ranking across daily load, operating cost, fuel efficiency (km/L), odometer wear, service headroom, recent breakdowns, and compliance |
-| `timetable:vehicle_detail` | `/timetable/fleet/<id>/` | Switch vehicle dropdown, specs, CMVR Rule 24 checkboxes, Insurance/PUC/Fitness/Road tax expiry dates, mileage & daily cost, **Log service / maintenance**, outage history, and upcoming lessons |
+| `timetable:vehicle_detail` | `/timetable/fleet/<id>/` | Switch vehicle dropdown, specs, CMVR Rule 24 checkboxes, Insurance/PUC/Fitness/Road tax expiry dates, mileage & daily cost, **Log service / maintenance**, outage history, instructor test checklists & reported issues, and upcoming lessons |
 | `timetable:instructors` | `/timetable/instructors/` | KPIs, **Choose an instructor** jump dropdown, Morning/Evening filter, shifts, vehicle skills, licence dates, today's lessons/minutes, and **Add instructor** form |
 | `timetable:instructor_detail` | `/timetable/instructors/<id>/` | Switch instructor dropdown, shift editor (06:00–20:00), synthetic phone, vehicle skills, CMVR Rule 24/27 checklist, licence validity, upcoming leave, and upcoming lessons |
 | `revenue` | `/revenue/` | Admin revenue & fleet economics (`?days=1\|7\|30\|90\|all`): billed charges vs collected payments vs unpaid balances, collections by course/mode/charge type, maintenance spend, est. fleet operating cost, net cash estimate, and per-vehicle cost/hr |

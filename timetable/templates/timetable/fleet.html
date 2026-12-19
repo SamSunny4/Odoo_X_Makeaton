@@ -17,6 +17,14 @@
     </div>
   </div>
 
+  {% if issue_vehicles %}
+    <aside class="panel fleet-actions">
+      <strong>Vehicle issues awaiting review</strong>
+      {% for vehicle in issue_vehicles %}
+        <a class="btn fleet-btn-secondary fleet-btn-sm" href="{% url 'timetable:vehicle_detail' vehicle.pk %}#vehicle-issues">{{ vehicle.code }}</a>
+      {% endfor %}
+    </aside>
+  {% endif %}
   <div class="grid">
     <div class="panel">
       <p class="fleet-meta">Total vehicles</p>

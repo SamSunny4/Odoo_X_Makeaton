@@ -15,6 +15,8 @@ from .models import (
     InstructorLeave,
     Lesson,
     TestChecklist,
+    TrainingDraft,
+    VehicleIssue,
     VehicleOutage,
     VehicleProfile,
 )
@@ -420,6 +422,34 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None):
 
 
 @_busy_guard
+def save_training_draft(*, lesson_id, user, skill, note, now=None):
+    now = now or timezone.now()
+    if role_of(user) != "instructor":
+        raise PermissionDenied
+    with transaction.atomic():
+        try:
+            lesson = Lesson.objects.select_for_update().select_related("instructor").get(pk=lesson_id)
+        except Lesson.DoesNotExist:
+            raise ScheduleError("Lesson not found.")
+        if lesson.instructor.user_id != user.pk:
+            raise PermissionDenied
+        if lesson.purpose == Lesson.Purpose.TEST:
+            raise ScheduleError("Use the RTO checklist for test notes.")
+        if lesson.status != Lesson.Status.BOOKED or lesson.start > now:
+            raise ScheduleError("Training notes are available from the start of a booked lesson until completion.")
+        # A lesson may end while the instructor is typing. Keep the draft for review.
+        TrainingDraft.objects.update_or_create(
+            lesson=lesson,
+            defaults={
+                "instructor": lesson.instructor,
+                "skill": _clean_text(skill, field_name="skill", max_length=100, required=False),
+                "note": _clean_text(note, field_name="training note", max_length=400),
+            },
+        )
+        return lesson
+
+
+@_busy_guard
 def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
     now = now or timezone.now()
     if role_of(user) != "instructor":
@@ -458,6 +488,7 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
         lesson.status = Lesson.Status.COMPLETED
         lesson.completed_at = now
         lesson.save()
+        TrainingDraft.objects.filter(lesson=lesson).delete()
         return lesson
 
 
@@ -676,23 +707,44 @@ def _record_outage(*, vehicle, reason, reported_by, ends_at, now):
     return outage, created, impacted
 
 
-@_busy_guard
-def report_breakdown(*, user, lesson_id, reason="", now=None):
-    now = now or timezone.now()
+def _vehicle_report_lesson(user, lesson_id, vehicle_id):
     if role_of(user) != "instructor":
         raise PermissionDenied
+    try:
+        lesson = (
+            Lesson.objects.select_for_update()
+            .select_related("vehicle", "instructor")
+            .get(pk=lesson_id)
+        )
+    except Lesson.DoesNotExist:
+        raise ScheduleError("Lesson not found.")
+    if lesson.instructor.user_id != user.pk:
+        raise PermissionDenied
+    if vehicle_id is not None and str(lesson.vehicle_id) != str(vehicle_id):
+        raise ScheduleError("The vehicle assignment changed. Check the schedule before reporting.")
+    return lesson
+
+
+@_busy_guard
+def report_vehicle_issue(*, user, lesson_id, vehicle_id, note):
     with transaction.atomic():
-        try:
-            lesson = (
-                Lesson.objects.select_for_update()
-                .select_related("instructor", "vehicle")
-                .get(pk=lesson_id)
-            )
-        except Lesson.DoesNotExist:
-            raise ScheduleError("Lesson not found.")
-        instructor = Instructor.objects.filter(user=user).first()
-        if instructor is None or lesson.instructor_id != instructor.pk:
-            raise PermissionDenied
+        lesson = _vehicle_report_lesson(user, lesson_id, vehicle_id)
+        if lesson.status not in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED):
+            raise ScheduleError("Only booked or completed lessons can have vehicle issues.")
+        return VehicleIssue.objects.get_or_create(
+            lesson=lesson,
+            vehicle=lesson.vehicle,
+            instructor=lesson.instructor,
+            note=_clean_text(note, field_name="issue description", max_length=160),
+            reviewed_at=None,
+        )
+
+
+@_busy_guard
+def report_breakdown(*, user, lesson_id, reason="", now=None, vehicle_id=None):
+    now = now or timezone.now()
+    with transaction.atomic():
+        lesson = _vehicle_report_lesson(user, lesson_id, vehicle_id)
         if lesson.status not in ACTIVE_STATUSES:
             raise ScheduleError("Only an active lesson can report a breakdown.")
         if lesson.end <= now:
@@ -851,6 +903,20 @@ def _lesson_display(lesson):
         f"{local:%a %d %b, %H:%M} · {lesson.learner.name} · "
         f"{lesson.vehicle.code} · {lesson.instructor.code}"
     )
+
+
+def instructor_tasks(instructor, now):
+    assigned = Lesson.objects.filter(instructor=instructor).select_related("learner", "vehicle")
+    notes = assigned.filter(status=Lesson.Status.BOOKED, end__lte=now).exclude(
+        purpose=Lesson.Purpose.TEST
+    )
+    tests = assigned.filter(
+        purpose=Lesson.Purpose.TEST,
+        status__in=(Lesson.Status.BOOKED, Lesson.Status.COMPLETED),
+        start__lte=now,
+        test_checklist__post_test_submitted_at__isnull=True,
+    ).select_related("test_checklist")
+    return notes, tests
 
 
 def summary(user):
