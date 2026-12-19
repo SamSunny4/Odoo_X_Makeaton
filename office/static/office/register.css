@@ -11,6 +11,7 @@
 #id_has_ll label:has(:checked) { background: var(--tint); border-color: var(--green); }
 #id_has_ll input { accent-color: var(--green); }
 .registration .primary, .registration details p { margin-top: 1rem; }
+.registration #student > p:last-child { margin-top: 1rem; }
 .registration details { margin: 1.3rem 0; padding: 1rem; background: var(--tint); border-radius: .6rem; }
 .registration summary { color: var(--green); cursor: pointer; }
 #blank { display: inline-block; margin-top: 1rem; }

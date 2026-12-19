@@ -167,7 +167,9 @@
 .price small { font-size: .85rem; font-weight: 600; color: var(--muted); letter-spacing: normal; }
 .course .duration { margin-block: .85rem .45rem; color: var(--ink); font-weight: 700; }
 .course p:last-of-type { margin-bottom: 1.3rem; }
-.course .text-link { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 1.1rem; margin-top: auto; }
+.course-actions { display: grid; gap: .55rem; margin-top: auto; border-top: 1px solid var(--line); padding-top: 1rem; }
+.course-actions .text-link { justify-content: space-between; min-height: 2.25rem; }
+.course-actions .text-link:first-child { font-size: .92rem; }
 
 /* Enquiry, FAQ and footer */
 .get-started { background: var(--tint); }
@@ -272,7 +274,7 @@
   .course { display: grid; grid-template-columns: 1fr auto; align-items: center; }
   .course > .icon { grid-column: 2; grid-row: 1 / 3; }
   .course h3 { margin: 0; }
-  .course .duration, .course p:last-of-type, .course .text-link { grid-column: 1 / -1; }
+  .course .duration, .course p:last-of-type, .course-actions { grid-column: 1 / -1; }
   .steps li { margin-top: 1.5rem; }
   #enquiry { margin-top: 1rem; }
   #enquiry .primary { width: 100%; }

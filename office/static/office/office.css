@@ -18,6 +18,7 @@
   color: #182c39;
 }
 .office-checkbox { display: flex; align-items: center; gap: .5rem; font-weight: 600; min-height: 2.25rem; }
+.office-field:has(.office-checkbox) { align-self: end; }
 .office-checkbox input[type="checkbox"] { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; }
 
 /* Tables, badges & controls */

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% load core_money static %}
 {% block title %}{{ learner.name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'office/office.css' %}">{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'office/office.css' %}">
 <div class="office-stack">
   <div class="office-header-row">
     <div>

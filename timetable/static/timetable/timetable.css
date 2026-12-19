@@ -1,4 +1,6 @@
-.tt-stack { display: grid; gap: 1rem; }
+.tt-stack { display: grid; gap: 1.1rem; }
+.tt-stack > p { margin: 0; }
+.tt-panel-form { margin-bottom: 1rem; }
 .tt-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; align-items: start; }
 .tt-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
 .tt-header h1 { margin: 0; }
@@ -84,7 +86,7 @@
 .tt-badge-danger { background: #fbe5e5; color: #9c2323; }
 .tt-badge-muted { background: #e6ecef; color: #364954; }
 
-.tt-actions { display: grid; gap: .5rem; min-width: 16rem; }
+.tt-actions { display: grid; gap: .5rem; min-width: 12rem; }
 .tt-actions form { display: grid; gap: .4rem; }
 .tt-actions label { display: grid; gap: .15rem; font-size: .85rem; }
 .tt-actions select, .tt-actions input, .tt-fields input, .tt-fields select, .tt-fields textarea {
@@ -97,7 +99,7 @@
   border-radius: .35rem;
   background: #ffffff;
 }
-.tt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .6rem; align-items: end; }
+.tt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; align-items: end; }
 .tt-fields p { margin: 0; display: grid; gap: .2rem; }
 .tt-fields label { font-weight: 600; font-size: .9rem; }
 .tt-check { display: grid; gap: .4rem; }

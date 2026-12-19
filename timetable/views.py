@@ -126,16 +126,32 @@ def day(request):
         instructor = Instructor.objects.filter(user=request.user).first()
         if instructor is None:
             raise PermissionDenied
-        context["week"] = _week(base.filter(instructor=instructor), selected_date)
-        lessons = list(
-            base.filter(
-                instructor=instructor,
-                start__gte=day_start,
-                start__lt=day_end,
-            )
-            .select_related("vehicle__profile")
-            .order_by("start", "pk")
+        show_previous = request.GET.get("show_previous") == "1"
+        week_qs = base.filter(instructor=instructor)
+        if not show_previous:
+            week_qs = week_qs.filter(end__gt=now)
+        context["week"] = _week(
+            week_qs,
+            selected_date,
+            future_only=not show_previous,
+            today=context["today"],
         )
+        lessons_qs = base.filter(
+            instructor=instructor,
+            start__gte=day_start,
+            start__lt=day_end,
+        )
+        if not show_previous:
+            lessons_qs = lessons_qs.filter(end__gt=now)
+        lessons = list(
+            lessons_qs.select_related("vehicle__profile").order_by("start", "pk")
+        )
+        previous_lessons_count = base.filter(
+            instructor=instructor,
+            start__gte=day_start,
+            start__lt=day_end,
+            end__lte=now,
+        ).count()
         pending_completion = list(
             base.filter(
                 instructor=instructor,
@@ -183,6 +199,8 @@ def day(request):
                 "instructor": instructor,
                 "instructor_profile": profile,
                 "lessons": lessons,
+                "show_previous": show_previous,
+                "previous_lessons_count": previous_lessons_count,
                 "pending_completion": pending_completion,
                 "upcoming_lessons": upcoming_lessons,
                 "upcoming_leaves": upcoming_leaves,
@@ -244,19 +262,38 @@ def day(request):
     return render(request, "timetable/learner_day.html", context)
 
 
-def _week(lessons, selected):
+def _week(lessons, selected, *, future_only=False, today=None):
     monday = selected - timedelta(days=selected.weekday())
-    days = [monday + timedelta(days=i) for i in range(7)]
-    start, _ = services._local_bounds(monday)
+    all_days = [monday + timedelta(days=i) for i in range(7)]
+    days = (
+        [day for day in all_days if today is None or day >= today]
+        if future_only
+        else all_days
+    )
+    if not days:
+        days = all_days
+    day_index = {day: idx for idx, day in enumerate(days)}
+    start, _ = services._local_bounds(days[0])
     _, end = services._local_bounds(days[-1])
     rows = {}
     for lesson in lessons.filter(start__gte=start, start__lt=end).order_by("start", "pk"):
         local = timezone.localtime(lesson.start)
+        idx = day_index.get(local.date())
+        if idx is None:
+            continue
         slots = rows.setdefault(local.time(), [[] for _ in days])
-        slots[local.weekday()].append(lesson)
+        slots[idx].append(lesson)
+    paired_rows = [
+        (clock, list(zip(days, cells)))
+        for clock, cells in sorted(rows.items())
+    ]
     return {
-        "days": days, "previous": selected - timedelta(days=7),
-        "next": selected + timedelta(days=7), "rows": sorted(rows.items()),
+        "days": days,
+        "previous": selected - timedelta(days=7),
+        "next": selected + timedelta(days=7),
+        "rows": paired_rows,
+        "has_past_days": future_only and (today is not None and all_days[0] < today),
+        "future_only": future_only,
     }
 
 

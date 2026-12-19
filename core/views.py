@@ -67,6 +67,31 @@ def home(request):
     context["schedule"] = schedule
     if role == "admin":
         context["alerts"] = office.summary(request.user)["expiry_alerts"]
+    elif role == "instructor":
+        from timetable.fleet import instructor_compliance
+        from timetable.models import InstructorLeave, InstructorProfile
+
+        inst_profile = InstructorProfile.objects.filter(instructor=profile).first()
+        on_leave_today = InstructorLeave.objects.filter(
+            instructor=profile, date=context["today"]
+        ).exists()
+        context.update(
+            {
+                "instructor_profile": inst_profile,
+                "instructor_on_leave_today": on_leave_today,
+                "instructor_compliance": instructor_compliance(
+                    profile,
+                    inst_profile,
+                    today=context["today"],
+                    on_leave_today=on_leave_today,
+                ),
+                "instructor_upcoming_leaves": list(
+                    InstructorLeave.objects.filter(
+                        instructor=profile, date__gte=context["today"]
+                    ).order_by("date")[:5]
+                ),
+            }
+        )
     elif role == "learner":
         context["balance"] = office.summary(request.user)["balance_paise"]
         if profile.stage == Learner.Stage.ENROLLED:

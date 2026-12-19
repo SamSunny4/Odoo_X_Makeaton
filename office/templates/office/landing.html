@@ -61,10 +61,12 @@
         <p class="price">{{ course.price_paise|rupees }}{% if code == "refresh" %} <small>per lesson</small>{% endif %}</p>
         <p class="duration">{{ course.included }} lesson{{ course.included|pluralize }} × {{ course.minutes }} min</p>
         <p>{{ course.inclusions }}</p>
-        <a class="text-link" href="{% url 'office:register' %}?course={{ code|urlencode }}">Register for {{ course.label }} →</a>
-        <a class="text-link" data-course="{{ code }}" href="{% url 'office:landing' %}?course={{ code|urlencode }}#enquiry" aria-label="Enquire about {{ course.label }}">
-          Enquire now <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg>
-        </a>
+        <div class="course-actions">
+          <a class="text-link" href="{% url 'office:register' %}?course={{ code|urlencode }}">Register for {{ course.label }} →</a>
+          <a class="text-link" data-course="{{ code }}" href="{% url 'office:landing' %}?course={{ code|urlencode }}#enquiry" aria-label="Enquire about {{ course.label }}">
+            Enquire now <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg>
+          </a>
+        </div>
       </article>
     {% endfor %}
   </div>

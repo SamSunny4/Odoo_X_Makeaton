@@ -52,11 +52,15 @@
       <a class="btn" href="{% url 'timetable:day' %}">{% if role == "admin" %}Daily timetable{% else %}My schedule{% endif %} →</a>
     </section>
     {% if role == "admin" %}
-      <div class="grid">
+      <div class="grid grid-3">
         <section class="panel">
           <h2>Learner records</h2>
           {% if alerts != None %}
-            <p>{{ alerts }} licence alert{{ alerts|pluralize }}</p>
+            {% if alerts %}
+              <p><span class="badge warning">{{ alerts }} licence alert{{ alerts|pluralize }}</span></p>
+            {% else %}
+              <p>No licence alerts pending.</p>
+            {% endif %}
           {% else %}
             <p>Licence alerts unavailable</p>
           {% endif %}
@@ -83,12 +87,55 @@
         <section class="panel">
           <h2>Fleet &amp; compliance</h2>
           <p>Choose a vehicle for mileage, insurance, PUC, fitness &amp; service logs.</p>
-          <a href="{% url 'timetable:fleet' %}">Manage fleet →</a> · <a href="{% url 'timetable:equalisation' %}">Equalisation →</a>
+          <div class="card-links">
+            <a href="{% url 'timetable:fleet' %}">Manage fleet →</a>
+            <a href="{% url 'timetable:equalisation' %}">Equalisation →</a>
+          </div>
         </section>
         <section class="panel">
           <h2>Instructors</h2>
           <p>Shifts, vehicle skills, licence dates &amp; CMVR Rule 24 checklists.</p>
           <a href="{% url 'timetable:instructors' %}">Manage instructors →</a>
+        </section>
+      </div>
+    {% elif role == "instructor" %}
+      <div class="grid">
+        <section class="panel">
+          <h2>My details</h2>
+          <p><strong>{{ user.instructor.name }}</strong> · {{ user.instructor.code }}</p>
+          <p>Shift: {{ user.instructor.shift_start|time:"H:i" }}–{{ user.instructor.shift_end|time:"H:i" }}</p>
+          {% if instructor_profile %}
+            {% if instructor_profile.phone %}<p>Phone: {{ instructor_profile.phone }}</p>{% endif %}
+            <p>Teaches: {% if instructor_profile.teaches_car %}Car{% endif %}{% if instructor_profile.teaches_car and instructor_profile.teaches_scooter %} &amp; {% endif %}{% if instructor_profile.teaches_scooter %}Scooter{% endif %}{% if not instructor_profile.teaches_car and not instructor_profile.teaches_scooter %}—{% endif %}</p>
+            {% if instructor_profile.languages %}<p>Languages: {{ instructor_profile.languages }}</p>{% endif %}
+            <p>Experience: {{ instructor_profile.experience_years }} year{{ instructor_profile.experience_years|pluralize }}</p>
+          {% endif %}
+        </section>
+        <section class="panel">
+          <h2>Licence &amp; leave</h2>
+          {% if instructor_on_leave_today %}
+            <p><span class="badge warning">On leave today</span></p>
+          {% else %}
+            <p><span class="badge">Available today</span></p>
+          {% endif %}
+          {% if instructor_profile and instructor_profile.instructor_licence_valid_until %}
+            <p>
+              Licence valid until: <strong>{{ instructor_profile.instructor_licence_valid_until|date:"d M Y" }}</strong>
+              {% if instructor_compliance.licence_status == "expired" %}
+                <span class="badge warning">Expired</span>
+              {% elif instructor_compliance.licence_status == "expiring_soon" %}
+                <span class="badge warning">{{ instructor_compliance.days_left }}d left</span>
+              {% endif %}
+            </p>
+          {% else %}
+            <p>Licence validity: Pending</p>
+          {% endif %}
+          {% if instructor_upcoming_leaves %}
+            <p>Upcoming leave: {% for leave in instructor_upcoming_leaves %}{{ leave.date|date:"d M" }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+          {% else %}
+            <p>No upcoming leave scheduled.</p>
+          {% endif %}
+          <a href="{% url 'timetable:day' %}">View my schedule →</a>
         </section>
       </div>
     {% elif role == "learner" %}

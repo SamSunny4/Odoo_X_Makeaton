@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Daily timetable{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
-<h1>Timetable</h1>
+<div class="tt-stack">
+<div class="tt-header">
+  <h1>Timetable</h1>
+  <span class="badge{% if summary.unresolved %} warning{% else %} tt-badge-muted{% endif %}">Unresolved lessons: {{ summary.unresolved }}</span>
+</div>
 {% include "timetable/week.html" %}
-<p class="muted">Unresolved lessons: {{ summary.unresolved }}</p>
 
 <section class="panel">
   <h2>Choose a day</h2>
@@ -33,7 +36,6 @@
   </form>
 </section>
 
-<div class="tt-stack">
 <section class="panel">
   <h2>Lessons on {{ selected_date|date:"D d M Y" }}</h2>
   <div class="table-wrap">

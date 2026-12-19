@@ -49,21 +49,27 @@
   <section class="panel" aria-label="Choose day">
     <div class="tt-day-nav">
       <div class="tt-pill-links">
-        <a href="{% url 'timetable:day' %}?date={{ prev_date|date:'Y-m-d' }}">← Prev</a>
-        <a href="{% url 'timetable:day' %}?date={{ today|date:'Y-m-d' }}" {% if selected_date == today %}aria-current="true"{% endif %}>Today</a>
-        <a href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}" {% if selected_date == tomorrow %}aria-current="true"{% endif %}>Tomorrow</a>
-        <a href="{% url 'timetable:day' %}?date={{ next_date|date:'Y-m-d' }}">Next →</a>
+        <a href="{% url 'timetable:day' %}?date={{ prev_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}">← Prev</a>
+        <a href="{% url 'timetable:day' %}?date={{ today|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}" {% if selected_date == today %}aria-current="true"{% endif %}>Today</a>
+        <a href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}" {% if selected_date == tomorrow %}aria-current="true"{% endif %}>Tomorrow</a>
+        <a href="{% url 'timetable:day' %}?date={{ next_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}">Next →</a>
+        {% if show_previous %}
+          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}" aria-current="true">Hide previous</a>
+        {% else %}
+          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}&show_previous=1">Show previous{% if previous_lessons_count %} ({{ previous_lessons_count }}){% endif %}</a>
+        {% endif %}
       </div>
       <form method="get" class="tt-date-form">
         <label for="day-date">Date</label>
         <input id="day-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+        {% if show_previous %}<input type="hidden" name="show_previous" value="1">{% endif %}
         <button class="btn" type="submit">Show day</button>
       </form>
     </div>
   </section>
 
   <section class="panel" aria-labelledby="day-lessons-heading">
-    <h2 id="day-lessons-heading">Lessons on {{ selected_date|date:"D d M Y" }}</h2>
+    <h2 id="day-lessons-heading">{% if show_previous %}All lessons{% else %}Upcoming lessons{% endif %} on {{ selected_date|date:"D d M Y" }}</h2>
     {% if lessons %}
       <div class="tt-cards">
         {% for lesson in lessons %}
@@ -133,7 +139,16 @@
         {% endfor %}
       </div>
     {% else %}
-      <p class="muted">No lessons assigned for {{ selected_date|date:"D d M Y" }}.</p>
+      <p class="muted">
+        {% if show_previous %}
+          No lessons assigned for {{ selected_date|date:"D d M Y" }}.
+        {% elif previous_lessons_count %}
+          No upcoming lessons left on {{ selected_date|date:"D d M Y" }}.
+          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}&show_previous=1">Show {{ previous_lessons_count }} previous lesson{{ previous_lessons_count|pluralize }}</a>.
+        {% else %}
+          No upcoming lessons assigned for {{ selected_date|date:"D d M Y" }}.
+        {% endif %}
+      </p>
     {% endif %}
   </section>
 

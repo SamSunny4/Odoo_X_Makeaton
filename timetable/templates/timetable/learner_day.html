@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}My schedule{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
+<div class="tt-stack">
 <h1>My schedule</h1>
 {% if not has_learner %}
   <p class="panel">No learner record is linked to this account yet.</p>
@@ -32,7 +33,7 @@
 
 <section class="panel">
   <h2>Day view</h2>
-  <form method="get" class="tt-fields">
+  <form method="get" class="tt-fields tt-panel-form">
     <p><label for="learner-date">Date</label><input id="learner-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}"></p>
     <p><button class="btn" type="submit">Show day</button></p>
   </form>
@@ -55,4 +56,5 @@
   </div>
 </section>
 {% endif %}
+</div>
 {% endblock %}
