@@ -1,3 +1,4 @@
+import csv
 import json
 
 from django.http import HttpResponse
@@ -14,7 +15,7 @@ from .models import Learner
 from .roles import ROLES, require_role, role_of
 
 
-ALLOWED_REVENUE_WINDOWS = {"7": 7, "30": 30, "90": 90, "all": None}
+ALLOWED_REVENUE_WINDOWS = {"1": 1, "7": 7, "30": 30, "90": 90, "all": None}
 
 
 @never_cache
@@ -28,6 +29,18 @@ def revenue(request):
     today = timezone.localdate()
 
     rev = office.revenue_summary(days=days, today=today)
+    if request.GET.get("export") == "csv":
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="firstgear-revenue-{window_key}-{today}.csv"'
+        writer = csv.writer(response)
+        writer.writerow(["From", "Through", "Billed (INR)", "Collected (INR)"])
+        for row in rev["trend"]["series"]:
+            writer.writerow([row["start"], row["end"], *(
+                f"{value // 100}.{value % 100:02d}" for value in (row["billed"], row["paid"])
+            )])
+        return response
+
+    rev["unpaid_learners"].sort(key=lambda row: -row["outstanding_paise"])
     econ = timetable_fleet.fleet_economics(days=days, today=today)
     collected_basis = (
         rev["window_collected_paise"] if days is not None else rev["collected_paise"]

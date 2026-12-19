@@ -1,6 +1,8 @@
 # FirstGear Architecture
 
-FirstGear is a **Django 5.2 + SQLite** driving school operations platform for Pune, built to run locally and offline-first with server-rendered HTML, vanilla JavaScript, and CSS custom properties.
+[Setup and demo](README.md) · [School operations](docs/operations.md) · [Revenue calculations](docs/revenue.md) · [Interface](docs/interface.md)
+
+FirstGear runs as a local Django 5.2 application with SQLite. Django renders pages and authorizes requests. JavaScript adds charts, schedule alerts and theme controls. The installed app can display an offline fallback. Reading school records and saving changes require the Django server.
 
 ---
 
@@ -13,6 +15,7 @@ flowchart TB
     URLs["config/urls.py"]
 
     subgraph Apps["Django Apps"]
+        Academy["academy/ (self-booking, study, documents, family access and reports)"]
         Core["core/ (courses, roles, home, revenue, PWA endpoints)"]
         Office["office/ (landing, registration/OTP, intake, ledger, licence, callbacks)"]
         Timetable["timetable/ (scheduling, conflicts, breakdowns, fleet, instructors, equalisation)"]
@@ -21,13 +24,16 @@ flowchart TB
     DB[("SQLite (db.sqlite3)")]
     Static["static/ (base.css, theme.js, pwa.js, brand assets)"]
 
-    subgraph Standalone["Isolated Experimental Modules (not wired into main site)"]
+    subgraph Standalone["Standalone tools"]
         Chatbox["chatbox/ (port 8010 offline FAQ + callback sandbox)"]
         Voice["ai_calling/ (Google Colab voice receptionist notebook)"]
     end
 
     Browser <--> SW
     Browser --> URLs
+    URLs --> Academy
+    Academy --> DB
+    Voice -. reviewed JSON import .-> Academy
     URLs --> Core
     URLs --> Office
     URLs --> Timetable
@@ -41,7 +47,7 @@ flowchart TB
 
 ## 2. Request & Layering Flow
 
-Every feature follows the same predictable Django flow:
+A typical form submission follows this path.
 
 ```
 URL (urls.py) → View (views.py: auth/role/CSRF) → Form/Validator (forms.py, validators.py)
@@ -55,7 +61,9 @@ URL (urls.py) → View (views.py: auth/role/CSRF) → Form/Validator (forms.py, 
 | **Auth & roles** | Single-group RBAC (`admin`, `instructor`, `learner`) via `@require_role(...)` | `core/roles.py` |
 | **Domain data** | Shared courses, money formatting, `Learner`, `Instructor`, `Vehicle` | `core/courses.py`, `core/models.py`, `core/templatetags/core_money.py` |
 | **Office & ledger** | Registration, OTP (`offline` / `firebase`), intake, atomic enrolment, exact integer-paise payments, demo student checkout, licence date clamping, callbacks | `office/models.py`, `office/services.py`, `office/forms.py`, `office/validators.py`, `office/otp.py`, `office/views.py` |
-| **Timetable & fleet** | Daily/week schedule, conflict checks, 3-hour cancel rule, breakdown recovery, CMVR Rule 24/27 compliance, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
+| **Timetable & fleet** | Daily/week schedule, conflict checks, 3-hour cancel rule, breakdown recovery, vehicle and instructor checks, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
+| **Academy** | Learner bookings and account recovery, quizzes, family links, private files, tests, schedule updates, call import and reporting | `academy/booking.py`, `academy/learning.py`, `academy/mock.py`, `academy/alerts.py`, `academy/intake.py`, `academy/operations.py` |
+| **Revenue** | Office-only totals, period comparison, chart intervals and CSV export | `core/views.py`, `office/services.py`, `office/revenue.py`, `core/templates/core/revenue.html`, `core/static/core/revenue.js` |
 | **UI & theming** | Shared layout, dark/light toggle, responsive mobile tab bar, custom landing theme | `templates/base.html`, `static/core/base.css`, `static/core/theme.js`, `office/static/office/landing.css` |
 | **PWA shell** | Web manifest, PNG icons (incl. maskable & iOS touch icon), root-scoped static-only service worker, offline fallback | `core/views.py` (`manifest`, `service_worker`, `offline`), `static/core/pwa.js`, `core/templates/core/offline.html`, `static/brand/` |
 
@@ -67,6 +75,15 @@ URL (urls.py) → View (views.py: auth/role/CSRF) → Form/Validator (forms.py, 
 erDiagram
     Learner ||--o| SchoolRegistration : "has"
     Learner ||--o| LicenceRecord : "has"
+    Learner ||--o{ TestAttempt : attempts
+    Learner ||--o{ Attendance : attends
+    Learner ||--o{ Quiz : takes
+    Learner ||--o| Review : writes
+    Learner ||--o| FamilyAccess : shares
+    Learner ||--o{ EnrolmentFile : supplies
+    Vehicle ||--o{ Fuel : consumes
+    Vehicle ||--o{ Fine : incurs
+    Lesson |o--o{ Fine : attributed
     Learner ||--o{ Charge : "billed"
     Learner ||--o{ Payment : "pays"
     Learner ||--o{ Callback : "follow-up"
@@ -82,24 +99,26 @@ erDiagram
     Vehicle ||--o{ Lesson : "assigned"
 ```
 
-### Key Integrity Rules
-- **Exact integer paise:** Every monetary value (`Charge.amount_paise`, `Payment.amount_paise`, `ServiceLog.cost_paise`, `VehicleProfile.daily_cost_paise`) is stored as a positive integer — never floats. Formatted with the `|rupees` filter.
-- **Idempotency & atomicity:**
-  - `Charge` enforces a `UniqueConstraint` of one `initial` charge per learner and unique `request_key`.
-  - `Payment` enforces unique `request_key`, runs inside `transaction.atomic()`, and rejects overpayment past `outstanding_paise`.
-  - `add_extra_charge()` atomically creates the charge and increments `Learner.added_credits`.
-- **Scheduling invariants:**
-  - `Lesson` enforces `end > start` and `rating` in `1..5`.
-  - `_validate_slot()` checks enrolled status, vehicle kind match (`car` vs `scooter`), school hours (`06:00–20:00`), instructor shift, leave, vehicle outages, and overlaps (`start < new_end AND end > new_start`).
-- **Date clamping:** `add_calendar_months()` clamps days 29/30/31 to the target month's last day for 6-month learner's licence expiry reminders.
+### Booking and ledger rules
+
+- SQLite uses `IMMEDIATE` transactions. Booking checks and writes run together so competing reservations see the latest committed schedule.
+- A paid lesson uses a credit. Free trials and test-car reservations occupy time without spending paid lesson credits. Slot checks cover shifts, leave, pickup time, learner availability, vehicle eligibility, outages and conflicting reservations. See [school operations](docs/operations.md) for cancellation and recovery rules.
+- Charge and payment amounts use integer paise. Unique request keys protect against duplicate submissions. Each learner can have one initial charge. Extra charges and additional credits are recorded together. Payment recording rejects overpayment.
+- Licence reminders use calendar months and clamp the day to the final valid day of the target month.
+
+### Revenue data flow
+
+The office opens `/revenue/`. The view selects the date range, then the ledger service aggregates receipts, billing and costs. The trend helper fills dates with no activity and groups long histories into at most 90 intervals. The chart, accessible table and CSV use the same intervals. The browser computes cumulative values locally from the daily or grouped rows.
+
+Outstanding balances use the ledger through today regardless of the chart range. Operating costs are estimates. See [the reconciliation example](docs/revenue.md#reconcile-the-dashboard) for the assumptions and test figures.
 
 ---
 
 ## 4. Weighted Vehicle Equalisation (`timetable/fleet.py`)
 
-`rank_vehicles_for_equalisation()` excludes inactive or out-of-service vehicles and scores eligible ones (**lower score = assign next**):
+`rank_vehicles_for_equalisation()` scores eligible vehicles after availability and document checks (**lower score = assign next**):
 
-$$\text{Total} = L + C + F + O + S + B + D$$
+$$\text{Total} = L + C + F + O + S + B$$
 
 | Term | Metric | Range / Penalty |
 | --- | --- | --- |
@@ -109,41 +128,26 @@ $$\text{Total} = L + C + F + O + S + B + D$$
 | `O` | Odometer wear (`odometer_km`, normalized) | `0–15` |
 | `S` | Service headroom | `+25` overdue, `+10` due soon |
 | `B` | Breakdowns in last 30 days | `+15` per outage |
-| `D` | Expired Insurance / PUC / Fitness / Road tax | `+20` if any expired |
 
 ---
 
-## 5. Security & Privacy Model
+## 5. Access and privacy
 
-- **Role isolation:** `@require_role("admin" | "instructor" | "learner")` on views. Inactive users or users with zero/multiple role groups receive `403`. Learners can only view/pay their own `Learner` record (`filter(user=request.user)`).
-- **POST-only sensitive operations:** Learner search submits via POST so contact details stay out of URLs. Sign-out requires POST + CSRF.
-- **No ID scans or credentials:** Checkboxes and dates only. `office/validators.py` and `timetable/validators.py` reject file uploads and ID-like patterns (Aadhaar, PAN, DL, card numbers).
-- **Demo payment honesty:** `office:learner_pay` (`POST /office/learners/<id>/pay/`) collects no card/UPI/PIN fields, reuses `record_payment()`, and notes that Razorpay integration will be implemented later.
-- **Phone OTP modes:** Default `FIRSTGEAR_OTP_MODE=offline` uses loopback `000` numbers with rate limits (5 attempts, 60s cooldown, 5/hr per phone, 20/hr per IP). Optional `firebase` mode requires HTTPS + env vars.
-- **Privacy-safe PWA:** `/sw.js` caches only `/static/*` and `/offline/`. Authenticated HTML pages and POST forms are never cached.
-
----
-
-## 6. Frontend Architecture (Themes, PWA & Mobile)
-
-- **Shared CSS tokens:** `static/core/base.css` defines light (`:root`) and dark (`:root[data-theme="dark"]`) custom properties consumed by `revenue.css`, `office.css`, `timetable.css`, `fleet.css`, and `week.css` (Royal Cobalt / Sky Blue dashboard theme).
-- **Landing override:** `office/static/office/landing.css` scopes `#DDDCDB` stone, `#FD7B41` orange, `#EDBF9B` peach, and `#3C4044` charcoal to `body.landing` (used by `/` and `/register/`) with full dark-mode support.
-- **Dark mode controller:** Pre-paint inline script in `templates/base.html` reads `localStorage.getItem("fg-theme")` (or OS preference) to prevent white flash; `static/core/theme.js` handles toggles and syncs `<meta name="theme-color">`.
-- **Mobile (`≤ 48rem`):** Fixed bottom tab bar (`mobile-tabbar`) for signed-in roles, `viewport-fit=cover` safe-area insets, `16px` inputs (prevents iOS Safari auto-zoom), and `44px` minimum tap targets.
+- The mock test at `/academy/mock-test/` is public. The full [licence guide](http://127.0.0.1:8000/academy/licence-guide/) requires an enrolled learner account. The learning centre stores separate quiz results.
+- Protected views check the account role. Learner-specific routes check ownership. Office staff manage the ledger, imports and school reports. A learner can revoke a family link before its seven-day expiry. Treat the URL as private.
+- The document endpoint accepts JPEG and PNG files up to 2,000,000 bytes and allows PDF for non-photo proofs. The server checks the file signature and stores content in SQLite. Only the office and the associated learner can download it. Signature checks do not scan for malware. Use fictional files only.
+- Registration uses local demo codes by default. See [registration](docs/registration.md) for limits and Firebase configuration. Demo checkout records ledger entries without taking payment credentials or moving money.
+- The service worker caches static assets and the offline page. Authenticated HTML and form submissions stay out of its cache.
 
 ---
 
-## 7. Standalone Modules (Deferred from Main Site)
+## 6. Interface and standalone tools
 
-| Directory | Description |
+The shared layout lives in `templates/base.html`. Theme tokens in `static/core/base.css` support light and dark mode. The [interface reference](docs/interface.md) describes mobile navigation and PWA assets.
+
+| Tool | Boundary |
 | --- | --- |
-| `chatbox/` | Offline FAQ + guided callback-capture widget on port `8010` (`server.py`, `assistant.py`, `static/`, `tests.py`). Reads `core/courses.py` directly; writes test leads only to `chatbox/sandbox_leads.json`. |
-| `ai_calling/` | Self-contained Google Colab notebook (`firstgear_ai_calling_colab.ipynb`) using `faster-whisper` STT → optional Gemini API or `Qwen2.5-1.5B-Instruct` → `edge-tts` (`en-IN-NeerjaNeural`) → Gradio call UI + JSON/CSV lead export. |
+| [FAQ sandbox](chatbox/README.md) | Separate server on port 8010. Reads course definitions and stores sandbox leads locally. No website connection. |
+| [Voice receptionist](ai_calling/README.md) | Separate notebook. Office staff can review exported JSON and manually import up to 50 calls at a time through `/academy/calls/`. |
 
----
-
-## 8. Key Operational Notes
-
-- `config/settings.py` runs with `DEBUG = False`, which caches compiled templates in memory. After editing `.html` or `.py` files, restart `runserver` (confirm only **one** process is bound to port `8000` via `netstat -ano | findstr :8000`) and hard-refresh (`Ctrl+Shift+R`) for static assets.
-- Seed data is idempotent via `manage.py seed_demo` (calls `office.seed.seed(today)` and `timetable.seed.seed(today)`).
-- Verification commands: `manage.py check`, `manage.py test core`, `manage.py test`, and `python -m unittest chatbox.tests`.
+See [verification commands](README.md#verify-changes) for checks and tests.

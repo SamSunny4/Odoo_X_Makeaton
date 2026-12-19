@@ -1,126 +1,172 @@
 {% extends "base.html" %}
 {% load core_money static %}
-{% block title %}Revenue &amp; economics{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'core/revenue.css' %}">{% endblock %}
+{% block title %}Revenue{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'core/revenue.css' %}?v=4">
+<script defer src="{% static 'core/revenue.js' %}"></script>
+{% endblock %}
 {% block content %}
 <div class="rev-stack">
-  <div class="rev-header">
+  <header class="rev-header">
     <div>
-      <h1>Revenue &amp; fleet economics</h1>
-      <p class="rev-meta">Separates billed charges, collected payments, unpaid balances, and recorded fleet costs.</p>
+      <h1>Revenue</h1>
+      <p class="rev-meta">{% if days %}{{ rev.trend.first|date:"d M Y" }}{% if rev.trend.first != today %} – {{ today|date:"d M Y" }}{% endif %}{% else %}All records through {{ today|date:"d M Y" }}{% endif %} · Pune</p>
     </div>
     <div class="rev-actions">
-      <a class="btn" href="{% url 'reports' %}">Performance, payroll &amp; CSV</a>
-      <a class="btn rev-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
-      <a class="btn rev-btn-secondary" href="{% url 'timetable:equalisation' %}">Equalisation</a>
-      <a class="btn rev-btn-secondary" href="{% url 'timetable:fleet' %}">Fleet</a>
+      <nav class="rev-tabs" aria-label="Revenue period">
+        <a href="?days=1" {% if window_key == '1' %}aria-current="true"{% endif %}>Today</a>
+        <a href="?days=7" {% if window_key == '7' %}aria-current="true"{% endif %}>7 days</a>
+        <a href="?days=30" {% if window_key == '30' %}aria-current="true"{% endif %}>30 days</a>
+        <a href="?days=90" {% if window_key == '90' %}aria-current="true"{% endif %}>90 days</a>
+        <a href="?days=all" {% if window_key == 'all' %}aria-current="true"{% endif %}>All time</a>
+      </nav>
+      <a class="btn" href="?days={{ window_key }}&amp;export=csv">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        Export CSV
+      </a>
+    </div>
+  </header>
+
+  <div class="panel rev-metrics">
+    <div><span>Collected</span>
+      <strong>{{ rev.window_collected_paise|rupees }}</strong>
+      {% include 'core/comparison.html' with change=rev.paid_comparison %}
+    </div>
+    <div><span>Billed</span>
+      <strong>{{ rev.window_charged_paise|rupees }}</strong>
+      {% include 'core/comparison.html' with change=rev.bill_comparison %}
+    </div>
+    <div><span>Average payment</span>
+      <strong>{% if rev.trend.payments %}{{ rev.trend.average|rupees }}{% else %}—{% endif %}</strong>
+      <small>{{ rev.trend.payments }} payment{{ rev.trend.payments|pluralize }}</small>
+    </div>
+    <div><span>Outstanding today</span>
+      <strong>{{ rev.outstanding_paise|rupees }}</strong>
+      <a href="#unpaid-heading">{{ rev.unpaid_learners|length }} learner{{ rev.unpaid_learners|length|pluralize }} with a balance →</a>
     </div>
   </div>
 
-  <div class="rev-note" role="note">
-    <strong>Operational estimate:</strong> Receipts include government fee collections. Actual fuel and payroll are shown separately in performance reports. Enrolment charges alone never count as money received.
-  </div>
-
-  <div class="rev-header">
-    <div class="rev-tabs" role="navigation" aria-label="Time window">
-      <a href="{% url 'revenue' %}?days=7" {% if window_key == '7' %}aria-current="true"{% endif %}>Last 7 days</a>
-      <a href="{% url 'revenue' %}?days=30" {% if window_key == '30' %}aria-current="true"{% endif %}>Last 30 days</a>
-      <a href="{% url 'revenue' %}?days=90" {% if window_key == '90' %}aria-current="true"{% endif %}>Last 90 days</a>
-      <a href="{% url 'revenue' %}?days=all" {% if window_key == 'all' %}aria-current="true"{% endif %}>All time</a>
-    </div>
-    <span class="rev-meta">
-      {% if days %}Window: {{ rev.cutoff|date:"d M Y" }} – {{ today|date:"d M Y" }} ({{ days }} days){% else %}Window: All recorded entries{% endif %}
-    </span>
-  </div>
-
-  <div class="grid grid-3">
-    <div class="panel">
-      <p class="rev-meta">Total billed (all charges)</p>
-      <p class="rev-kpi">{{ rev.charged_paise|rupees }}</p>
-      <p class="rev-meta">In window: {{ rev.window_charged_paise|rupees }}</p>
-    </div>
-    <div class="panel">
-      <p class="rev-meta">Total collected (payments)</p>
-      <p class="rev-kpi rev-kpi-positive">{{ rev.collected_paise|rupees }}</p>
-      <p class="rev-meta">{{ rev.collection_rate_pct }}% collection rate · In window: {{ rev.window_collected_paise|rupees }}</p>
-    </div>
-    <div class="panel">
-      <p class="rev-meta">Outstanding receivable</p>
-      <p class="rev-kpi">{{ rev.outstanding_paise|rupees }}</p>
-      <p class="rev-meta">{{ rev.unpaid_learners|length }} learner{{ rev.unpaid_learners|length|pluralize }} with balance</p>
-    </div>
-    <div class="panel">
-      <p class="rev-meta">Recorded maintenance</p>
-      <p class="rev-kpi">{{ econ.maintenance_window_paise|rupees }}</p>
-      <p class="rev-meta">All-time service logs: {{ econ.maintenance_total_paise|rupees }}</p>
-    </div>
-    <div class="panel">
-      <p class="rev-meta">Est. fleet operating cost</p>
-      <p class="rev-kpi">{% if days %}{{ econ.window_operating_paise|rupees }}{% else %}—{% endif %}</p>
-      <p class="rev-meta">Daily active fleet rate: {{ econ.daily_operating_total_paise|rupees }}/day</p>
-    </div>
-    <div class="panel">
-      <p class="rev-meta">Est. net cash (window)</p>
-      <p class="rev-kpi {% if net_cash_paise >= 0 %}rev-kpi-positive{% else %}rev-kpi-negative{% endif %}">{{ net_cash_paise|rupees }}</p>
-      <p class="rev-meta">Collected − maintenance{% if days %} − est. op. cost{% endif %} · {{ econ.completed_hours_window }} teaching hr{{ econ.completed_hours_window|pluralize }}</p>
-    </div>
-  </div>
-
-  <div class="rev-split">
-    <section class="panel" aria-labelledby="by-course-heading">
-      <h2 id="by-course-heading">Collections by course (all-time)</h2>
-      <div class="rev-bars">
-        {% for row in rev.course_rows %}
-          <div class="rev-bar-row">
-            <div class="rev-bar-meta">
-              <span><strong>{{ row.label }}</strong> ({{ row.enrolled_count }})</span>
-              <span>{{ row.collected_paise|rupees }} / {{ row.charged_paise|rupees }} ({{ row.collection_rate_pct }}%)</span>
-            </div>
-            <div class="rev-bar-track" aria-hidden="true">
-              <div class="rev-bar-fill" style="width: {{ row.collection_rate_pct }}%;"></div>
-            </div>
-          </div>
-        {% endfor %}
+  <div class="rev-layout">
+    <section class="panel rev-plot">
+      <div class="rev-header">
+        <h2>Billing &amp; collections</h2>
+        <div class="rev-tabs" id="trend-toggle" role="group" aria-label="Chart view" hidden>
+          <button type="button" data-view="total">Running total</button>
+          <button type="button" data-view="bars">{% if rev.trend.step == 1 %}Daily{% else %}By interval{% endif %}</button>
+        </div>
       </div>
+      {% if rev.window_charged_paise or rev.window_collected_paise %}
+      {{ rev.trend.series|json_script:"trend-data" }}
+      <div class="rev-key"><span>Collected</span><span>Billed</span></div>
+      <div id="trend-canvas" hidden>
+        <svg id="trend" role="img" aria-label="Billed and collected amounts in rupees. Exact values below."></svg>
+        <input type="range" id="trend-range" min="0" step="1" aria-label="Inspect period" />
+        <output id="trend-readout" for="trend-range"></output>
+      </div>
+      {% else %}
+      <div class="rev-empty">No charges or payments in this period. Choose a longer range or record a payment.</div>
+      {% endif %}
+      <details class="rev-data">
+        <summary>View {% if rev.trend.step == 1 %}daily{% else %}{{ rev.trend.step }}-day{% endif %} figures</summary>
+        <div class="table-wrap"><table class="rev-table">
+          <thead><tr><th>Date</th><th class="rev-num">Collected</th><th class="rev-num">Billed</th></tr></thead>
+          <tbody>{% for item in rev.trend.series %}
+          <tr><td>{{ item.start }}{% if item.end != item.start %} – {{ item.end }}{% endif %}</td><td class="rev-num">{{ item.paid|rupees }}</td><td class="rev-num">{{ item.billed|rupees }}</td></tr>
+          {% endfor %}</tbody>
+        </table></div>
+      </details>
     </section>
 
-    <section class="panel" aria-labelledby="by-mode-heading">
-      <h2 id="by-mode-heading">Collections by payment mode</h2>
-      <div class="rev-bars">
-        {% for row in rev.by_mode %}
-          <div class="rev-bar-row">
-            <div class="rev-bar-meta">
-              <span><strong>{{ row.label }}</strong> ({{ row.count }})</span>
-              <span>{{ row.amount_paise|rupees }} ({{ row.share_pct }}%)</span>
-            </div>
-            <div class="rev-bar-track" aria-hidden="true">
-              <div class="rev-bar-fill rev-bar-fill-alt" style="width: {{ row.share_pct }}%;"></div>
-            </div>
-          </div>
-        {% endfor %}
+    <section class="panel rev-modes">
+      <h2>Payment methods</h2>
+      <div class="rev-ring">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="50" stroke="var(--surface-alt)"/>
+          {% for mode in rev.by_mode %}{% if mode.amount_paise %}
+          <circle cx="60" cy="60" r="50" pathLength="100" transform="rotate(-90 60 60)" class="mode-{{ mode.mode }}" stroke="currentColor" stroke-dasharray="{{ mode.arc }} 100" stroke-dashoffset="{{ mode.offset }}"/>
+          {% endif %}{% endfor %}
+        </svg>
+        <div><strong>{{ rev.trend.payments }}</strong><span>payment{{ rev.trend.payments|pluralize }}</span></div>
       </div>
-
-      <hr style="border:0;border-top:1px solid #e1e8ec;margin:1rem 0;">
-      <h3>Billed charges by type</h3>
-      <div class="rev-bars">
-        {% for row in rev.by_charge_kind %}
-          <div class="rev-bar-row">
-            <div class="rev-bar-meta">
-              <span><strong>{{ row.label }}</strong> ({{ row.count }})</span>
-              <span>{{ row.amount_paise|rupees }} ({{ row.share_pct }}%)</span>
-            </div>
-            <div class="rev-bar-track" aria-hidden="true">
-              <div class="rev-bar-fill" style="width: {{ row.share_pct }}%;"></div>
-            </div>
-          </div>
-        {% endfor %}
+      {% for mode in rev.by_mode %}
+      <div class="rev-mode"><span><i class="mode-{{ mode.mode }}"></i>{{ mode.label }} ({{ mode.count }})</span>
+        <strong>{{ mode.amount_paise|rupees }}</strong><small>{{ mode.share_pct }}%</small>
       </div>
+      {% endfor %}
     </section>
   </div>
 
-  <section class="panel" aria-labelledby="fleet-econ-heading">
+  <div class="rev-layout">
+    <section class="panel">
+      <div class="rev-header"><h2>Revenue by course</h2><div class="rev-key"><span>Collected</span><span>Billed</span></div></div>
+      {% for row in rev.trend.courses %}
+        <div class="rev-course">
+          <div class="rev-header"><strong>{{ row.label }}</strong><span>{{ row.paid|rupees }} collected · {{ row.billed|rupees }} billed</span></div>
+          <div class="rev-track" aria-hidden="true"><i style="width:{{ row.paid_width }}%"></i></div>
+          <div class="rev-track" aria-hidden="true"><i style="width:{{ row.billed_width }}%"></i></div>
+        </div>
+      {% endfor %}
+      <details class="rev-data"><summary>All-time course balances</summary>
+        {% for row in rev.course_rows %}<p class="rev-header">{{ row.label }} ({{ row.enrolled_count }}) <strong>{{ row.collected_paise|rupees }} / {{ row.charged_paise|rupees }} · {{ row.collection_rate_pct }}%</strong></p>{% endfor %}
+      </details>
+    </section>
+    <section class="panel">
+      <h2>Charges by type</h2>
+      <p class="rev-meta">{{ rev.trend.charges }} charge{{ rev.trend.charges|pluralize }} in this period</p>
+      {% for row in rev.by_charge_kind %}
+      <div class="rev-kind">
+        <div class="rev-header"><span>{{ row.label }}</span><strong>{{ row.amount_paise|rupees }}</strong></div>
+        <div class="rev-track" aria-hidden="true"><i style="width:{{ row.share_pct }}%"></i></div>
+      </div>
+      {% endfor %}
+    </section>
+  </div>
+
+  <section class="panel rev-costs">
+    <div class="rev-header"><h2>Fleet costs &amp; cash flow</h2><a href="{% url 'reports' %}{% if days %}?days={{ days }}{% endif %}">Performance &amp; payroll →</a></div>
+    <div class="rev-metrics">
+      <div><span>Maintenance</span><strong>{{ econ.maintenance_window_paise|rupees }}</strong><small>{{ econ.maintenance_total_paise|rupees }} all time</small></div>
+      <div><span>Operating estimate</span><strong>{% if days %}{{ econ.window_operating_paise|rupees }}{% else %}—{% endif %}</strong><small>{{ econ.daily_operating_total_paise|rupees }}/day for active vehicles</small></div>
+      <div><span>Teaching hours</span><strong>{{ econ.completed_hours_window }}</strong><a href="{% url 'timetable:fleet' %}">Open fleet →</a></div>
+      <div><span>{% if days %}Estimated net cash{% else %}After maintenance{% endif %}</span><strong class="{% if net_cash_paise < 0 %}rev-loss{% endif %}">{{ net_cash_paise|rupees }}</strong><small>Collected less fleet costs</small></div>
+    </div>
+    <p class="rev-meta"><strong>Operational estimate:</strong> Collections include government fees. We subtract recorded maintenance{% if days %} and the active fleet’s current daily rate for {{ days }} day{{ days|pluralize }}{% else %} only, since historical daily rates aren’t stored{% endif %}. Fuel receipts and payroll are reported separately.</p>
+  </section>
+  <section class="panel" aria-labelledby="unpaid-heading">
+    <div class="rev-header"><h2 id="unpaid-heading">Outstanding balances · Today</h2><a href="{% url 'office:collections' %}">Open collections →</a></div>
+    <p class="rev-meta">{{ rev.collected_paise|rupees }} collected of {{ rev.charged_paise|rupees }} billed across all dates · {{ rev.collection_rate_pct }}% collected</p>
+    {% if rev.unpaid_learners %}
+      <div class="table-wrap">
+        <table class="rev-table">
+          <thead>
+            <tr>
+              <th scope="col">Learner</th>
+              <th scope="col">Course</th>
+              <th scope="col" class="rev-num">Charged</th>
+              <th scope="col" class="rev-num">Collected</th>
+              <th scope="col" class="rev-num">Balance due</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rev.unpaid_learners %}
+              <tr>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td>{{ row.course_label }}</td>
+                <td class="rev-num">{{ row.charged_paise|rupees }}</td>
+                <td class="rev-num">{{ row.collected_paise|rupees }}</td>
+                <td class="rev-num"><strong>{{ row.outstanding_paise|rupees }}</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="rev-meta">No unpaid balances.</p>
+    {% endif %}
+  </section>
+  <details class="panel"><summary>Cost &amp; maintenance per vehicle</summary>
     <div class="rev-header" style="margin-bottom: .75rem;">
-      <h2 id="fleet-econ-heading" style="margin: 0;">Cost &amp; maintenance per vehicle</h2>
+      <p class="rev-meta">Estimated cost per teaching hour includes maintenance{% if days %} and operating estimates{% endif %}.</p>
       <a class="rev-meta" href="{% url 'timetable:equalisation' %}">View equalisation scores →</a>
     </div>
     <div class="table-wrap">
@@ -153,38 +199,7 @@
         </tbody>
       </table>
     </div>
-  </section>
+  </details>
 
-  <section class="panel" aria-labelledby="unpaid-heading">
-    <h2 id="unpaid-heading">Unpaid learner balances ({{ rev.unpaid_learners|length }})</h2>
-    {% if rev.unpaid_learners %}
-      <div class="table-wrap">
-        <table class="rev-table">
-          <thead>
-            <tr>
-              <th scope="col">Learner</th>
-              <th scope="col">Course</th>
-              <th scope="col" class="rev-num">Charged</th>
-              <th scope="col" class="rev-num">Collected</th>
-              <th scope="col" class="rev-num">Balance due</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in rev.unpaid_learners %}
-              <tr>
-                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
-                <td>{{ row.course_label }}</td>
-                <td class="rev-num">{{ row.charged_paise|rupees }}</td>
-                <td class="rev-num">{{ row.collected_paise|rupees }}</td>
-                <td class="rev-num"><strong>{{ row.outstanding_paise|rupees }}</strong></td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p class="rev-meta">No unpaid balances.</p>
-    {% endif %}
-  </section>
 </div>
 {% endblock %}

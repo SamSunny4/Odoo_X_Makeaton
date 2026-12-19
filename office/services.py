@@ -12,6 +12,7 @@ from core.roles import role_of
 
 from .models import Callback, Charge, LicenceRecord, Payment
 from .validators import MAX_AMOUNT_PAISE
+from .revenue import compare, trend
 
 EXTRA_LESSON_PAISE = 45000
 REFRESHER_LESSON_PAISE = COURSES["refresh"]["price_paise"]
@@ -571,7 +572,7 @@ def revenue_summary(*, days=30, today=None):
         payments_qs = payments_qs.filter(paid_on__gte=cutoff)
 
     window_charges = list(charges_qs)
-    window_payments = list(payments_qs)
+    window_payments = list(payments_qs.select_related("learner"))
     window_charged_paise = sum(c.amount_paise for c in window_charges)
     window_collected_paise = sum(p.amount_paise for p in window_payments)
 
@@ -585,7 +586,11 @@ def revenue_summary(*, days=30, today=None):
             bucket["count"] += 1
             bucket["amount_paise"] += payment.amount_paise
     by_mode = list(mode_buckets.values())
+    offset = 0
     for row in by_mode:
+        row["arc"] = round(row["amount_paise"] * 100 / window_collected_paise, 4) if window_collected_paise else 0
+        row["offset"] = -offset
+        offset += row["arc"]
         row["share_pct"] = (
             int(round((row["amount_paise"] / window_collected_paise) * 100))
             if window_collected_paise > 0
@@ -623,6 +628,9 @@ def revenue_summary(*, days=30, today=None):
         ),
         "window_charged_paise": window_charged_paise,
         "window_collected_paise": window_collected_paise,
+        "trend": trend(window_charges, window_payments, today, cutoff),
+        "paid_comparison": compare(Payment, "paid_on", window_collected_paise, cutoff, days),
+        "bill_comparison": compare(Charge, "charged_on", window_charged_paise, cutoff, days),
         "by_mode": by_mode,
         "by_charge_kind": by_charge_kind,
         "course_rows": overview["course_rows"],

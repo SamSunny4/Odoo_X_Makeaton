@@ -974,7 +974,7 @@ def fleet_economics(*, days=30, today=None):
                 maint_window_by_v.get(log.vehicle_id, 0) + log.cost_paise
             )
 
-    lessons_qs = Lesson.objects.filter(status=Lesson.Status.COMPLETED)
+    lessons_qs = Lesson.objects.filter(status=Lesson.Status.COMPLETED, start__date__lte=today).exclude(purpose="test")
     minutes_window_by_v = {}
     minutes_total_by_v = {}
     for vehicle_id, start, end in lessons_qs.values_list("vehicle_id", "start", "end"):

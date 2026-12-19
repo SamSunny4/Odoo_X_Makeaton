@@ -1,0 +1,4 @@
+{% load core_money %}
+{% if change %}
+<small>{% if change.delta > 0 %}+{% endif %}{{ change.delta|rupees }} vs {% if days == 1 %}yesterday{% else %}prior {{ days }} days{% endif %}</small>
+{% else %}<small>All recorded dates</small>{% endif %}
