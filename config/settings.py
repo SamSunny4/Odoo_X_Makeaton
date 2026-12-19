@@ -1,4 +1,5 @@
 """FirstGear local demo. Use a separate database and keys in each checkout."""
+import os
 import secrets
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -14,6 +15,18 @@ SECRET_KEY = key_file.read_text(encoding="ascii").strip()
 
 DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+OTP_MODE = os.environ.get("FIRSTGEAR_OTP_MODE", "offline")
+FIREBASE_WEB = {
+    "apiKey": os.environ.get("FIREBASE_API_KEY"),
+    "authDomain": os.environ.get("FIREBASE_AUTH_DOMAIN"),
+    "projectId": os.environ.get("FIREBASE_PROJECT_ID"),
+    "appId": os.environ.get("FIREBASE_APP_ID"),
+}
+FIREBASE_SERVER_KEY = os.environ.get("FIREBASE_SERVER_KEY", FIREBASE_WEB["apiKey"])
+if OTP_MODE == "firebase":
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+    if os.environ.get("FIRSTGEAR_HOST"):
+        ALLOWED_HOSTS.append(os.environ["FIRSTGEAR_HOST"])
 # Browsers share cookies across ports on localhost.
 checkout = uuid5(NAMESPACE_URL, BASE_DIR.as_uri()).hex[:12]
 SESSION_COOKIE_NAME = f"fg_session_{checkout}"

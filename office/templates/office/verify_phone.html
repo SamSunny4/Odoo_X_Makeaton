@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Verify your phone{% endblock %}
+{% block content %}
+<section class="panel sign-in">
+  <span class="badge">{% if reset %}Password recovery{% else %}Student registration{% endif %}</span>
+  <h1>Verify your phone</h1>
+  <p>Mobile number ending in <strong>{{ last_four }}</strong> ·
+    <a href="{% if reset %}{% url 'office:forgot_password' %}{% else %}{% url 'office:register' %}{% endif %}">Change number</a></p>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if offline %}
+    <p class="notice">Offline demo · No SMS sent.{% if demo_code %} Your test code is <strong>{{ demo_code }}</strong>.{% endif %}</p>
+  {% endif %}
+  {% if sent %}
+    {% if reset %}<p>Only a registered student number can unlock password recovery.</p>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <p><label for="code">6-digit verification code</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></p>
+      <p>Codes expire after 5 minutes. You can request another after 60 seconds.</p>
+      <button class="btn" type="submit">Verify and continue →</button>
+    </form>
+  {% endif %}
+  <form id="send-code" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="send">
+    {% if firebase %}
+      <p>By requesting a code, you agree to receive an SMS and allow Google to process and store your phone number for abuse prevention. Message rates may apply.</p>
+      {{ firebase|json_script:"firebase-config" }}
+      <input type="hidden" name="recaptcha">
+      <div id="captcha"></div>
+      <p role="status" id="security-status">Loading security check…</p>
+      <noscript>Enable JavaScript to request an SMS.</noscript>
+      <script type="module" src="{% static 'office/phone.js' %}"></script>
+    {% endif %}
+    <p><button class="btn" type="submit" {% if firebase %}disabled{% endif %}>{% if sent %}Resend{% elif offline %}Show demo{% else %}Send SMS{% endif %} code</button></p>
+  </form>
+</section>
+{% endblock %}

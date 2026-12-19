@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, User
@@ -17,7 +18,7 @@ from django.utils import timezone
 from core.courses import COURSES
 from core.models import Learner
 
-from .models import Callback, Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment, PhoneChallenge
 from .seed import seed as office_seed
 from .services import (
     active_callback_count,
@@ -50,13 +51,25 @@ class OfficeBaseTestCase(TestCase):
         cls.trial = Learner.objects.get(name="Demo Trial")
 
 
+@override_settings(OTP_MODE="offline")
 class PublicAndIntakeTests(OfficeBaseTestCase):
+    verify = reverse("office:verify_phone")
+
+    def demo_code(self):
+        page = self.client.post(self.verify, {"action": "send"}, follow=True)
+        self.assertContains(page, "Offline demo")
+        self.assertNotContains(page, "firebase-config")
+        return page.context["demo_code"]
+
     def start_registration(self):
         url = reverse("office:register")
         key = str(self.client.get(url).context["form"]["request_key"].value())
         data = dict(name="Demo Student", phone="+91 00000 00178", course_code="car",
                     state="KL", has_ll="no", request_key=key)
-        self.assertRedirects(self.client.post(url, data), reverse("office:set_password"))
+        self.assertRedirects(self.client.post(url, data), self.verify)
+        code = self.demo_code()
+        self.assertFalse(User.objects.filter(username="0000000178").exists())
+        self.assertRedirects(self.client.post(self.verify, {"code": code}), reverse("office:set_password"))
         return data
 
     def test_student_setup_phone_login_and_office_progress(self):
@@ -119,13 +132,99 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
                         state=state, has_ll=answer, request_key=str(form["request_key"].value()))
             if answer == "no":
                 data["phone"] = "0000000143"
-            for _ in range(2):
-                self.assertRedirects(self.client.post(url, data), reverse("office:set_password"))
+            self.assertRedirects(self.client.post(url, data), self.verify)
+            self.assertRedirects(self.client.post(self.verify, {"code": self.demo_code()}), reverse("office:set_password"))
+            self.assertRedirects(self.client.post(url, data), reverse("office:set_password"))
             learner = Learner.objects.get(registration__request_key=data["request_key"])
             self.assertEqual(learner.registration.state, state)
             self.assertEqual(learner.has_ll, answer == "yes")
             self.assertEqual(learner.stage, Learner.Stage.ENQUIRY)
             self.assertFalse(Charge.objects.filter(learner=learner).exists())
+
+    def test_phone_reset_and_replay(self):
+        data = self.start_registration()
+        setup = reverse("office:set_password")
+        old, new = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
+        def save(password):
+            return self.client.post(setup, dict(registration_key=data["request_key"],
+                new_password1=password, new_password2=password))
+        self.assertRedirects(save(old), reverse("login"))
+        PhoneChallenge.objects.update(created=timezone.now() - timedelta(minutes=2))
+        self.assertRedirects(self.client.post(reverse("office:forgot_password"), {
+            "phone": data["phone"]}), self.verify)
+        code = self.demo_code()
+        self.assertRedirects(save(new), reverse("login"))
+        self.assertRedirects(Client().post(self.verify, {"code": code}), reverse("login"))
+        self.assertRedirects(self.client.post(self.verify, {"code": code}), setup)
+        self.assertContains(self.client.get(setup), "Reset your password")
+        self.assertRedirects(save(new), reverse("login"))
+        self.assertRedirects(self.client.post(self.verify, {"code": code}), reverse("login"))
+        self.assertFalse(self.client.login(username="0000000178", password=old))
+        self.assertTrue(self.client.login(username="0000000178", password=new))
+
+    def test_staff_cannot_use_student_recovery(self):
+        data = self.start_registration()
+        User.objects.filter(username="0000000178").update(is_staff=True)
+        self.client.logout()
+        PhoneChallenge.objects.update(created=timezone.now() - timedelta(minutes=2))
+        self.client.post(reverse("office:forgot_password"), {"phone": data["phone"]})
+        self.assertContains(self.client.post(self.verify, {"code": self.demo_code()}), "Invalid")
+        self.assertNotIn("setup_registration", self.client.session)
+
+    def test_offline_restrictions_and_unknown_number(self):
+        url = reverse("office:forgot_password")
+        self.assertContains(self.client.post(url, {"phone": "9876543210"}), "fictional")
+        self.assertContains(self.client.post(url, {"phone": "0000000178"},
+            REMOTE_ADDR="192.0.2.1"), "this computer only")
+        self.client.post(url, {"phone": "0000000178"})
+        self.assertContains(self.client.post(self.verify, {"code": self.demo_code()}), "Invalid")
+        self.assertNotIn("setup_registration", self.client.session)
+
+    def test_code_limits_and_expiry(self):
+        url = reverse("office:register")
+        key = str(self.client.get(url).context["form"]["request_key"].value())
+        self.client.post(url, dict(name="Demo Student", phone="0000000178", course_code="car",
+            state="KL", has_ll="no", request_key=key))
+        code = self.demo_code()
+        self.assertContains(self.client.post(self.verify, {"action": "send"}), "Wait at least")
+        wrong = "000001" if code == "000000" else "000000"
+        for attempt in range(5):
+            self.assertContains(self.client.post(self.verify, {"code": wrong}), "Invalid")
+        self.assertContains(self.client.post(self.verify, {"code": code}), "Invalid")
+        PhoneChallenge.objects.update(created=timezone.now() - timedelta(minutes=6), attempts=0)
+        self.assertContains(self.client.post(self.verify, {"code": code}), "expired")
+        self.assertFalse(User.objects.filter(username="0000000178").exists())
+
+    @override_settings(OTP_MODE="firebase", FIREBASE_WEB={"apiKey": "public"},
+                       FIREBASE_SERVER_KEY="secret-server-key")
+    @patch("office.otp.urlopen")
+    def test_firebase_requires_matching_verified_number(self, http):
+        url = reverse("office:register")
+        key = str(self.client.get(url, secure=True).context["form"]["request_key"].value())
+        data = dict(name="Demo Student", phone="9876543210", course_code="car",
+                    state="KL", has_ll="no", request_key=key)
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        self.assertEqual(self.client.post(url, data, secure=True).url, self.verify)
+        send = {"action": "send", "recaptcha": "test-token"}
+        http.side_effect = OSError()
+        page = self.client.post(self.verify, send, secure=True)
+        self.assertContains(page, "SMS delivery failed")
+        self.assertNotContains(page, "secret-server-key")
+        self.assertNotContains(page, "Offline demo")
+        PhoneChallenge.objects.update(created=timezone.now() - timedelta(minutes=2))
+        http.side_effect = None
+        http.return_value.__enter__.return_value.read.side_effect = [
+            b'{"sessionInfo":"provider-session"}',
+            b'{"phoneNumber":"+919876543211","localId":"uid","idToken":"token"}',
+            b'{"phoneNumber":"+919876543210","localId":"uid","idToken":"token"}',
+        ]
+        self.assertEqual(self.client.post(self.verify, send, secure=True).url, self.verify)
+        self.assertIn(b"+919876543210", http.call_args.args[0].data)
+        self.assertContains(self.client.post(self.verify, {"code":"123456"}, secure=True), "Invalid")
+        self.assertFalse(User.objects.filter(username=data["phone"]).exists())
+        self.assertEqual(self.client.post(self.verify, {"code":"654321"}, secure=True).url,
+                         reverse("office:set_password"))
+        self.assertIn(b"provider-session", http.call_args.args[0].data)
 
     def test_registration_rejects_missing_choice_and_private_pdf_fields(self):
         url = reverse("office:register")

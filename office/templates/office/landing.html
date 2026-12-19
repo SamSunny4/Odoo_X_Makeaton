@@ -82,7 +82,7 @@
     </div>
     <form id="enquiry" method="post" action="{% url 'office:enquiry' %}" aria-labelledby="enquiry-heading" autocomplete="off" novalidate>
       <h2 id="enquiry-heading">Request a callback</h2>
-      <p id="demo-note">Local demo · Use fictional data only. No calls or messages will be sent.</p>
+      <p id="demo-note">Use fictional data for callback enquiries. This form sends no calls or messages.</p>
       {% csrf_token %}
       {% if enquiry_form.errors %}
         <div class="form-error" tabindex="-1" autofocus role="alert">Check the highlighted fields and try again. {{ enquiry_form.non_field_errors }}</div>
@@ -122,6 +122,6 @@
   </div>
 </section>
 <footer>
-  <div class="wrap"><strong>FirstGear · Pune</strong><span>Local demo · Use fictional data only.</span><a href="#">Back to top ↑</a></div>
+  <div class="wrap"><strong>FirstGear · Pune</strong>{% if offline %}<span>Local demo · Use fictional data only.</span>{% endif %}<a href="#">Back to top ↑</a></div>
 </footer>
 {% endblock %}

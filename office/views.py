@@ -1,6 +1,7 @@
 import uuid
 
 from django.contrib import messages
+from django.conf import settings
 from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
@@ -14,6 +15,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from core.courses import COURSES
+from core.forms import student_phone
+from . import otp
 from core.models import Learner
 from core.roles import require_role, role_of
 
@@ -189,6 +192,8 @@ def register(request):
     if request.GET.get("course") in COURSES:
         initial["course_code"] = request.GET["course"]
     form = RegistrationForm(request.POST if request.method == "POST" else None, initial=initial)
+    if settings.OTP_MODE == "firebase":
+        form.fields["phone"].widget.attrs["placeholder"] = "10-digit Indian mobile number"
     if form.is_bound:
         if request.FILES or set(request.POST) - {"csrfmiddlewaretoken", *form.fields} or any(
             len(values) != 1 for _, values in request.POST.lists()
@@ -196,35 +201,131 @@ def register(request):
             return HttpResponseBadRequest("Unexpected registration fields.")
         if form.is_valid():
             data = form.cleaned_data
-            with transaction.atomic():
-                previous = SchoolRegistration.objects.filter(request_key=data["request_key"]).first()
-                if previous and request.session.get("setup_registration") == previous.pk:
-                    return redirect("office:set_password")
-                if (previous or User.objects.filter(username=data["phone"]).exists()
-                        or Learner.objects.filter(phone=data["phone"]).filter(
-                            Q(user__isnull=False) | Q(registration__isnull=False)
-                        ).exists()):
-                    form.add_error("phone", "Cannot register this number again. Sign in or contact the office.")
-                else:
-                    user = User.objects.create_user(username=data["phone"], password=None)
-                    user.groups.add(Group.objects.get_or_create(name="learner")[0])
-                    learner = Learner.objects.create(
-                        user=user,
-                        source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
-                        has_ll=data["has_ll"] == "yes",
-                        **{key: data[key] for key in (
-                            "name", "phone", "course_code", "preferred_time",
-                            "pickup", "instructor_preference",
-                        )},
-                    )
-                    registration = SchoolRegistration.objects.create(
-                        learner=learner, state=data["state"], request_key=data["request_key"]
-                    )
-                    request.session.cycle_key()
-                    request.session["setup_registration"] = registration.pk
-                    request.session["setup_expires"] = timezone.now().timestamp() + 1800
-                    return redirect("office:set_password")
+            previous = SchoolRegistration.objects.filter(request_key=data["request_key"]).first()
+            if previous and request.session.get("setup_registration") == previous.pk:
+                return redirect("office:set_password")
+            error = otp.unavailable(request, data["phone"])
+            if error:
+                form.add_error("phone", error)
+            elif previous or _taken(data["phone"]):
+                form.add_error("phone", "Cannot register this number again. Sign in or reset your password.")
+            else:
+                return _begin(request, data["phone"], {**data, "request_key": str(data["request_key"])})
     return render(request, "office/register.html", {"form": form}, status=400 if form.is_bound else 200)
+
+
+def _taken(phone):
+    return User.objects.filter(username=phone).exists() or Learner.objects.filter(
+        phone=phone
+    ).filter(Q(user__isnull=False) | Q(registration__isnull=False)).exists()
+
+
+def _begin(request, phone, data=None):
+    request.session["phone_flow"] = {
+        "phone": phone, "data": data, "mode": settings.OTP_MODE,
+        "expires": timezone.now().timestamp() + 1800,
+    }
+    return redirect("office:verify_phone")
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def forgot_password(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    error = None
+    if request.method == "POST":
+        phone = student_phone(request.POST.get("phone", ""))
+        error = otp.unavailable(request, phone) if phone else "Enter a 10-digit phone number."
+        if not error:
+            return _begin(request, phone)
+    return render(request, "office/forgot_password.html", {
+        "error": error, "offline": settings.OTP_MODE == "offline",
+    })
+
+
+def _student(phone):
+    registration = SchoolRegistration.objects.select_related("learner__user").filter(
+        learner__phone=phone, learner__user__username=phone,
+        learner__user__is_staff=False, learner__user__is_superuser=False,
+    ).first()
+    if registration and role_of(registration.learner.user) == "learner":
+        return registration
+    return None
+
+
+def _create_registration(data):
+    if _taken(data["phone"]) or SchoolRegistration.objects.filter(request_key=data["request_key"]).exists():
+        return None
+    user = User.objects.create_user(username=data["phone"], password=None)
+    user.groups.add(Group.objects.get_or_create(name="learner")[0])
+    learner = Learner.objects.create(
+        user=user,
+        source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
+        has_ll=data["has_ll"] == "yes",
+        **{key: data[key] for key in (
+            "name", "phone", "course_code", "preferred_time",
+            "pickup", "instructor_preference",
+        )},
+    )
+    registration = SchoolRegistration.objects.create(
+        learner=learner, state=data["state"], request_key=data["request_key"]
+    )
+    return registration
+
+
+@transaction.atomic
+def _finish_verification(request, flow):
+    request.session.pop("phone_flow", None)
+    reset = flow["data"] is None
+    registration = _student(flow["phone"]) if reset else _create_registration(flow["data"])
+    if not registration:
+        messages.error(request, "Unable to continue. Sign in or contact the office.")
+        return redirect("login")
+    request.session.cycle_key()
+    request.session.update({
+        "setup_registration": registration.pk, "setup_expires": timezone.now().timestamp() + 1800,
+        "setup_hash": registration.learner.user.get_session_auth_hash(),
+        "setup_phone": flow["phone"], "setup_mode": flow["mode"], "setup_reset": reset,
+    })
+    return redirect("office:set_password")
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET", "POST"])
+def verify_phone(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    flow = request.session.get("phone_flow")
+    if (not flow or flow["mode"] != settings.OTP_MODE or otp.unavailable(request, flow["phone"])
+            or timezone.now().timestamp() >= flow["expires"]):
+        request.session.pop("phone_flow", None)
+        messages.info(request, "Start registration or password recovery again.")
+        return redirect("login")
+    reset = flow["data"] is None
+    offline = flow["mode"] == "offline"
+    error = None
+    if request.method == "POST":
+        if request.POST.get("action") == "send":
+            error = otp.send(request, flow, not reset or bool(_student(flow["phone"])))
+            if not error:
+                return redirect("office:verify_phone")
+        elif otp.verify(flow, request.POST.get("code", "")):
+            return _finish_verification(request, flow)
+        else:
+            error = "Invalid or expired code. Check the digits or request a new code."
+    return render(request, "office/verify_phone.html", {
+        "reset": reset, "last_four": flow["phone"][-4:], "error": error,
+        "sent": bool(flow.get("challenge")), "offline": offline,
+        "demo_code": flow.get("handle") if offline else None,
+        "firebase": None if offline else settings.FIREBASE_WEB,
+    })
+
+
+def _clear_setup(request):
+    for key in ("registration", "expires", "hash", "phone", "mode", "reset"):
+        request.session.pop("setup_" + key, None)
 
 
 @sensitive_post_parameters("new_password1", "new_password2")
@@ -234,32 +335,35 @@ def set_password(request):
     if request.user.is_authenticated:
         return redirect("home")
     registration_id = request.session.get("setup_registration")
-    if not registration_id or timezone.now().timestamp() >= request.session.get("setup_expires", 0):
-        request.session.pop("setup_registration", None)
-        request.session.pop("setup_expires", None)
-        messages.info(request, "Password setup is unavailable. Sign in or contact the office.")
+    phone = request.session.get("setup_phone")
+    if (not registration_id or request.session.get("setup_mode") != settings.OTP_MODE
+            or not phone or otp.unavailable(request, phone)
+            or timezone.now().timestamp() >= request.session.get("setup_expires", 0)):
+        _clear_setup(request)
+        messages.info(request, "Password setup expired. Use Forgot password to verify your number again.")
         return redirect("login")
-    registration = get_object_or_404(
-        SchoolRegistration.objects.select_related("learner__user"), pk=registration_id
-    )
+    registration = _student(phone)
+    if (not registration or registration.pk != registration_id
+            or registration.learner.user.get_session_auth_hash() != request.session.get("setup_hash")):
+        _clear_setup(request)
+        return redirect("login")
     user = registration.learner.user
-    if not user or user.has_usable_password() or role_of(user) != "learner":
-        return redirect("login")
     form = SetPasswordForm(user, request.POST if request.method == "POST" else None)
     if form.is_bound:
         if request.POST.get("registration_key") != str(registration.request_key):
             return HttpResponseBadRequest("Registration changed. Reload the password page.")
         if form.is_valid():
             with transaction.atomic():
-                user.refresh_from_db()
-                if user.has_usable_password() or role_of(user) != "learner":
+                user.refresh_from_db(from_queryset=User.objects.select_for_update())
+                if user.get_session_auth_hash() != request.session["setup_hash"] or not _student(phone):
+                    _clear_setup(request)
                     return redirect("login")
                 form.save()
-            request.session.pop("setup_registration", None)
-            request.session.pop("setup_expires", None)
+            _clear_setup(request)
             messages.success(request, "Password saved. Sign in with your phone number to track registration.")
             return redirect("login")
     return render(request, "office/set_password.html", {
+        "reset": request.session.get("setup_reset"),
         "form": form, "registration_key": registration.request_key, "last_four": user.username[-4:],
     })
 

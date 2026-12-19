@@ -3,6 +3,14 @@ from django.db import models
 from django.db.models import Q
 
 
+class PhoneChallenge(models.Model):
+    phone_digest = models.CharField(max_length=64, db_index=True)
+    ip_digest = models.CharField(max_length=64, db_index=True)
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used = models.BooleanField(default=False)
+
+
 class SchoolRegistration(models.Model):
     STATES = [
         ("AP", "Andhra Pradesh"), ("KA", "Karnataka"), ("KL", "Kerala"),

@@ -1,4 +1,5 @@
 from functools import wraps
+from django.conf import settings
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -29,4 +30,4 @@ def require_role(*roles):
 
 
 def role_context(request):
-    return {"role": role_of(request.user)}
+    return {"role": role_of(request.user), "offline": settings.OTP_MODE == "offline"}
