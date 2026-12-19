@@ -87,19 +87,30 @@ def seed(today):
 
 
 CAR_MODELS = (
-    ("Maruti Swift LXi", "petrol", "18.4", 32000),
-    ("Hyundai Grand i10", "petrol", "17.2", 34000),
-    ("Maruti WagonR CNG", "cng", "26.5", 26000),
+    ("Maruti Suzuki Swift VXi", "petrol", "18.4", 32000),
+    ("Hyundai Grand i10 Nios", "petrol", "17.2", 34000),
+    ("Maruti Suzuki WagonR CNG", "cng", "26.5", 26000),
     ("Tata Tiago XT", "petrol", "19.0", 31000),
+    ("Maruti Suzuki Alto K10", "petrol", "21.8", 24000),
+    ("Hyundai i20 Sportz", "petrol", "16.5", 37000),
 )
 SCOOTER_MODELS = (
     ("Honda Activa 6G", "petrol", "46.0", 11000),
     ("TVS Jupiter 110", "petrol", "48.5", 10500),
+    ("Suzuki Access 125", "petrol", "44.0", 12000),
+    ("Hero Pleasure Plus", "petrol", "50.0", 9500),
+)
+INSURERS = (
+    "New India Assurance",
+    "HDFC ERGO",
+    "ICICI Lombard",
+    "Bajaj Allianz",
 )
 
 
 def _seed_profiles(today):
     for index, vehicle in enumerate(Vehicle.objects.order_by("kind", "code")):
+        insurer = INSURERS[index % len(INSURERS)]
         if vehicle.kind == Vehicle.Kind.CAR:
             model_name, fuel, kmpl, daily_cost = CAR_MODELS[index % len(CAR_MODELS)]
             is_car07 = vehicle.code == "CAR07"
@@ -117,7 +128,7 @@ def _seed_profiles(today):
                 "l_plate_displayed": True,
                 "branding_displayed": True,
                 "rc_verified": True,
-                "insurance_provider": "Demo General Insurance",
+                "insurance_provider": insurer,
                 "insurance_valid_until": today + timedelta(days=18 if is_car02 else 180),
                 "puc_valid_until": today + timedelta(days=12 if is_car07 else 120),
                 "fitness_valid_until": today + timedelta(days=260),
@@ -143,7 +154,7 @@ def _seed_profiles(today):
                 "l_plate_displayed": True,
                 "branding_displayed": True,
                 "rc_verified": True,
-                "insurance_provider": "Demo General Insurance",
+                "insurance_provider": insurer,
                 "insurance_valid_until": today + timedelta(days=210),
                 "puc_valid_until": today + timedelta(days=140),
                 "fitness_valid_until": today + timedelta(days=300),

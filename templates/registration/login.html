@@ -3,7 +3,7 @@
 {% block content %}
 <form class="panel sign-in" method="post" action="{% url 'login' %}">
   <h1>Sign in</h1>
-  <p>Students can use their registered phone number. Staff and demo users can use their username.</p>
+  <p>Students sign in with their registered phone number. Staff sign in with their username.</p>
   {% csrf_token %}
   {{ form.as_p }}
   <input type="hidden" name="next" value="{{ next }}">

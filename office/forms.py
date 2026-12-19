@@ -25,7 +25,7 @@ class PublicEnquiryForm(forms.Form):
     name = forms.CharField(
         max_length=100,
         label="Learner name",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. Demo Aarav"}),
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Aarav Kulkarni"}),
     )
     phone = forms.CharField(
         max_length=20,
@@ -56,8 +56,8 @@ class PublicEnquiryForm(forms.Form):
 
 
 class OfflineLeadForm(forms.Form):
-    name = forms.CharField(max_length=100, label="Fictional learner name")
-    phone = forms.CharField(max_length=20, label="Synthetic phone token")
+    name = forms.CharField(max_length=100, label="Learner name")
+    phone = forms.CharField(max_length=20, label="Phone number")
     source = forms.ChoiceField(choices=Learner.Source.choices, label="Enquiry source")
     course_code = forms.ChoiceField(choices=COURSE_CHOICES, label="Course")
     has_ll = forms.BooleanField(required=False, label="Has learner's licence")
@@ -65,7 +65,7 @@ class OfflineLeadForm(forms.Form):
         max_length=80, required=False, label="Preferred time"
     )
     pickup = forms.CharField(
-        max_length=200, required=False, label="Fictional pickup point"
+        max_length=200, required=False, label="Pickup point"
     )
     instructor_preference = forms.CharField(
         max_length=100, required=False, label="Instructor preference"
@@ -130,7 +130,7 @@ class SearchForm(forms.Form):
         max_length=100,
         required=False,
         label="Search by name or phone",
-        widget=forms.TextInput(attrs={"placeholder": "Fictional name or 0000000001"}),
+        widget=forms.TextInput(attrs={"placeholder": "Name or phone number"}),
     )
 
     def clean_q(self):
@@ -146,7 +146,7 @@ class IntakeUpdateForm(forms.Form):
         max_length=80, required=False, label="Preferred time"
     )
     pickup = forms.CharField(
-        max_length=200, required=False, label="Fictional pickup point"
+        max_length=200, required=False, label="Pickup point"
     )
     instructor_preference = forms.CharField(
         max_length=100, required=False, label="Instructor preference"

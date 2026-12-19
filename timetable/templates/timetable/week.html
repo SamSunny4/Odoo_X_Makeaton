@@ -1,0 +1,51 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'timetable/week.css' %}">
+<section class="week" aria-label="Weekly timetable">
+  <header>
+    <div>
+      <h2>{{ week.days.0|date:"j M" }} – {{ week.days.6|date:"j M Y" }}</h2>
+      <small>Weekly timetable · IST · Select a lesson for details</small>
+    </div>
+    <nav aria-label="Week navigation">
+      <a href="{% querystring date=week.previous.isoformat %}">← Previous</a>
+      <a href="{% querystring date=today.isoformat %}">Today</a>
+      <a href="{% querystring date=week.next.isoformat %}">Next →</a>
+    </nav>
+  </header>
+  <div class="week-scroll" role="region" tabindex="0" aria-label="Lessons by time and day">
+    <table aria-label="Weekly timetable">
+      <thead><tr>
+        <th scope="col">Start</th>
+        {% for day in week.days %}
+          <th scope="col" {% if day == selected_date %}class="chosen"{% endif %}>
+            <a href="{% querystring date=day.isoformat %}" {% if day == today %}aria-current="date"{% endif %}>
+              {{ day|date:"D" }} {{ day|date:"j" }}
+            </a>
+          </th>
+        {% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for clock, cells in week.rows %}
+          <tr>
+            <th scope="row">{{ clock|time:"g:i A" }}</th>
+            {% for cell in cells %}
+              <td {% if forloop.counter0 == selected_date.weekday %}class="chosen"{% endif %}>
+                {% for item in cell %}
+                  <a class="period {{ item.status }}" href="{% querystring date=item.start|date:'Y-m-d' %}#lesson-{{ item.pk }}">
+                    <strong>{{ item.vehicle.code }}</strong>
+                    {% if role == "learner" %}{{ item.instructor.name }}{% else %}{{ item.learner.name }}{% endif %}
+                    {% if role == "admin" %}<span>{{ item.instructor.code }}</span>{% endif %}
+                    <span>Until {{ item.end|date:"g:i A" }}</span>
+                    <b>{{ item.get_status_display }}</b>
+                  </a>
+                {% empty %}<span aria-hidden="true">—</span>{% endfor %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="8">No lessons match this week. Select a day above or try another week.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

@@ -220,7 +220,7 @@ class DemoFlowTests(TestCase):
         self.assertContains(page, "₹30,000")
         self.assertContains(page, "₹3,750")
         self.assertContains(page, "₹26,250")
-        self.assertContains(page, "Demo estimate only")
+        self.assertContains(page, "Operational estimate:")
         self.assertContains(page, "UPI")
         self.assertContains(page, "Cost &amp; maintenance per vehicle")
 

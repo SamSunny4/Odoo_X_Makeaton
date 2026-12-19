@@ -1,0 +1,29 @@
+.tt-stack:has(.week) { grid-template-columns: minmax(0, 1fr); }
+.week { min-width: 0; border: 1px solid #ccdcd9; border-radius: 1rem; background: white; overflow: hidden; }
+.week header, .week nav { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.week header { justify-content: space-between; padding: 1rem 1.15rem; gap: 1rem; color: #445e64; }
+.week h2 { margin: 0 0 .15rem; font-size: 1.25rem; color: #123c40; }
+.week a { display: block; text-decoration: none; color: inherit; }
+.week nav a { padding: .55rem .8rem; border: 1px solid #ccdedb; border-radius: .55rem; font-size: .88rem; font-weight: 650; }
+.week a:hover, .week a:focus-visible { outline: 2px solid #008475; outline-offset: -2px; }
+.week-scroll { overflow: auto; max-height: 60vh; }
+.week table { width: 100%; min-width: 60rem; table-layout: fixed; border-spacing: 0; font-size: .86rem; text-align: center; }
+.week th, .week td { border-top: 1px solid #dae5e5; border-right: 1px solid #dae5e5; }
+.week th { background: #f1f6f6; color: #23494b; }
+.week thead th { position: sticky; top: 0; z-index: 2; }
+.week th:first-child { position: sticky; left: 0; width: 5.6rem; }
+.week thead th:first-child { z-index: 3; }
+.week th a { padding: .9rem 0; }
+.week th.chosen { color: white; background: #085e58; }
+.week td { padding: .35rem; vertical-align: top; color: #91a5a7; }
+.week td.chosen { background: #f3fbf8; }
+.week td[colspan] { padding: 2rem; color: #496165; }
+.week .period { text-align: left; padding: .65rem .45rem; border-radius: .4rem; border-left: 3px solid; font-size: .8rem; overflow-wrap: anywhere; background: #edf0f2; color: #48575d; }
+.week .period + .period { margin-top: .4rem; }
+.period strong, .period span, .period b { display: block; }
+.period strong { font-size: .94rem; }
+.period b { margin-top: .45rem; font-size: .74rem; }
+.week .booked { background: #e6f0ff; color: #184986; }
+.week .completed { background: #def6eb; color: #116045; }
+.week .needs_reschedule { background: #fff0cf; color: #884200; }
+[id^="lesson-"]:target { scroll-margin-top: 5rem; background: #fff8db; outline: 2px solid #be851b; outline-offset: -2px; }

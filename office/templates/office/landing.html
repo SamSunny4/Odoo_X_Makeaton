@@ -82,7 +82,7 @@
     </div>
     <form id="enquiry" method="post" action="{% url 'office:enquiry' %}" aria-labelledby="enquiry-heading" autocomplete="off" novalidate>
       <h2 id="enquiry-heading">Request a callback</h2>
-      <p id="demo-note">Use fictional data for callback enquiries. This form sends no calls or messages.</p>
+      <p id="demo-note">Our office team will follow up directly. No automated calls or messages are sent.</p>
       {% csrf_token %}
       {% if enquiry_form.errors %}
         <div class="form-error" tabindex="-1" autofocus role="alert">Check the highlighted fields and try again. {{ enquiry_form.non_field_errors }}</div>
@@ -117,11 +117,11 @@
     </details>
     <details>
       <summary>Can I send an enquiry on WhatsApp?</summary>
-      <p>Live WhatsApp bot messaging is not configured for this demo. Use the <a href="#enquiry">enquiry form</a> to add a fictional enquiry to the office queue.</p>
+      <p>WhatsApp messaging is not connected yet. Use the <a href="#enquiry">enquiry form</a> to send your request to our office team.</p>
     </details>
   </div>
 </section>
 <footer>
-  <div class="wrap"><strong>FirstGear · Pune</strong>{% if offline %}<span>Local demo · Use fictional data only.</span>{% endif %}<a href="#">Back to top ↑</a></div>
+  <div class="wrap"><strong>FirstGear · Pune</strong><span>Practical driving lessons &amp; RTO licence support</span><a href="#">Back to top ↑</a></div>
 </footer>
 {% endblock %}

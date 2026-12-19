@@ -1,12 +1,12 @@
 # FirstGear
 
-Local driving school demo for Pune. Use fictional data only. Main includes the public course page, student registration (with optional browser-side Form 2 PDF), office records, payments, manual callbacks, daily scheduling, breakdown recovery, and the admin fleet & instructor compliance panel. Start with [the checkout instructions](#start-a-checkout).
+Local driving school demo for Pune. Use fictional data only. Main includes the public course page, student registration (with blank Form 2 PDF download), office records, payments, manual callbacks, daily scheduling, breakdown recovery with weighted vehicle equalisation, the admin fleet & instructor compliance panel, and the revenue & fleet economics dashboard. Start with [the checkout instructions](#start-a-checkout).
 
 ## Student registration and sign-in
 
 1. Open [Register](http://127.0.0.1:8000/register/) while signed out. Choose a state and indicate whether you have a learner’s licence. The same Form 2 is available for all listed locations.
 2. If you choose **No**, download the blank Form 2 PDF to fill by hand before submitting. Keep the downloaded document private. Registration does not submit a government application.
-3. Enter a fictional name, a unique 10-digit phone starting with `000` such as `0000000817`, course and optional preferences. Select **Continue to verification**, then **Show demo code**. Enter the six digits shown and choose **Verify and continue**. Only then does the school receive a pending registration. No charge or booking is created. A callback enquiry alone does not create a login.
+3. Enter a fictional name, a unique 10-digit phone starting with `000` such as `0000000817`, course, **Gender** (`Female`, `Male`, or `Prefer not to say`), **Preferred lesson time** (`Morning` or `Afternoon` dropdown), and optional pickup area. An optional **Prefer woman instructor** checkbox appears only when **Female** or **Prefer not to say** is selected (and is cleared server-side for other choices). Select **Continue to verification**, then **Show demo code**. Enter the six digits shown and choose **Verify and continue**. Only then does the school receive a pending registration. No charge or booking is created. A callback enquiry alone does not create a login.
 4. Set and confirm your password in the same browser within 30 minutes. If you close the tab, use **Finish password setup** on the sign-in page in that session. Passwords must satisfy Django’s configured validators. Never reuse a real password.
 5. [Sign in](http://127.0.0.1:8000/login/) with the registered phone and password. The phone accepts spaces, parentheses, hyphens and an optional Indian country code. The normalized ten digits, including leading zeros, are the account username. Existing staff and seeded accounts keep their original usernames.
 
@@ -77,10 +77,26 @@ Sign in as `office_demo` and open **Fleet** or **Instructors** from the top navi
 
 Run the fleet & instructor tests with `.\.venv\Scripts\python.exe manage.py test timetable.tests.FleetAndInstructorPanelTests`.
 
+### Car usage equalisation score (`Load balance`)
+
+`rank_vehicles_for_equalisation()` in `timetable/fleet.py` ranks eligible vehicles (lower score = assign next) and powers both `/timetable/fleet/equalisation/` and breakdown replacement suggestions (`suggest_vehicles_for_lesson`). Inactive vehicles and vehicles with an active outage are excluded.
+
+- **`Total Score = L + C + F + O + S + B + D`**
+  - **`L` (Daily load):** `+1.0` per scheduled teaching minute today (`booked` + `completed`).
+  - **`C` (Daily cost):** `0–20`, normalized across eligible vehicles (`cheapest = 0`, `costliest = 20`).
+  - **`F` (Fuel efficiency):** `0–15`, inverted `avg_kmpl` (`highest km/L = 0`, `lowest km/L = 15`).
+  - **`O` (Odometer wear):** `0–15`, normalized across eligible vehicles (`lowest km = 0`, `highest km = 15`).
+  - **`S` (Service headroom):** `+25` if overdue, `+10` if due soon (≤500 km or ≤14 days).
+  - **`B` (Breakdowns, 30d):** `+15` per `VehicleOutage` in the last 30 days.
+  - **`D` (Expired doc):** `+20` if Insurance, PUC, Fitness, or Road tax is expired.
+- **Bar width & colours:** `vehicle_score / highest_eligible_score × 100%`; teal for rank `#1` (**Next**), red for overdue service or expired document, slate for others.
+- **Tie-breaker & fallback:** `(score, minutes_today, vehicle.code)`. When no profile metrics are set, ordering falls back cleanly to `(minutes_today, vehicle.code)`.
+
 ## Current status & pending items
 
-- **Implemented & tested:** public 4-course landing page and enquiry form, student registration with browser-side Form 2 PDF, office intake/search/trial/single-charge conversion, document checkboxes & learner's licence alerts (30-day & 6-month clamping), exact integer-paise payment ledger & collections by course, manual callbacks (`pending`, `reached`, `retry`, `declined` with immutable decline), daily timetable with conflict checks & 3-hour cancel rule, Car 7 breakdown recovery powered by weighted car usage equalisation, bounded outage overlap fix, lesson progress notes, admin fleet & instructor management, and the admin revenue & fleet economics dashboard.
-- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, double `seed_demo`, and **84/84 tests** passed locally on `main` (working tree includes student registration/Form 2, fleet/instructor panel, equalisation, and revenue changes).
+- **Implemented & tested:** public 4-course landing page and enquiry form (with `Morning`/`Afternoon` dropdown), student registration with blank Form 2 PDF download, `Gender` dropdown, conditional `Prefer woman instructor` checkbox, and phone verification/recovery (`offline` and optional `firebase` modes), office intake/search/trial/single-charge conversion, document checkboxes & learner's licence alerts (30-day & 6-month clamping), exact integer-paise payment ledger & collections by course, manual callbacks (`pending`, `reached`, `retry`, `declined` with immutable decline), daily timetable with conflict checks & 3-hour cancel rule, Car 7 breakdown recovery powered by weighted car usage equalisation, bounded outage overlap fix, lesson progress notes, admin fleet & instructor management, and the admin revenue & fleet economics dashboard.
+- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, double `seed_demo`, and **84/84 tests** passed prior to the latest registration form UI edits (blank-only Form 2, `Gender`, conditional woman-instructor checkbox, and `Morning`/`Afternoon` dropdown).
+- **Local server tip (Windows):** `config/settings.py` runs with `DEBUG = False`, which caches compiled templates in memory. After editing templates or forms, confirm only one `runserver` process is bound to port `8000` (check `Get-NetTCPConnection -LocalPort 8000 -State Listen`), restart it, and hard-refresh (`Ctrl+Shift+R`) for updated static JS/CSS.
 - **Pending / deferred:**
   - **WhatsApp bot** (`plan/05_WhatsApp.md`) — kept pending; no Meta credentials, business number, or public HTTPS webhook configured. The landing page shows an honest fallback note instead of claiming a live bot.
   - **Out of 20-hour scope:** learner self-booking, file uploads, GST invoicing, payroll, statutory Form 14/15 registers, portfolio gallery, and AI call centre / local LLM chatbot.

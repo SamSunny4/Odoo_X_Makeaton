@@ -50,7 +50,7 @@
     </nav>
   </header>
   <main class="shell" id="main">
-    {% block demo_notice %}{% if offline %}<p class="notice">Local demo · Use fictional data only.</p>{% endif %}{% endblock %}
+    {% block demo_notice %}{% endblock %}
     {% for message in messages %}
       <p class="panel {{ message.tags }}" role="status">{{ message }}</p>
     {% endfor %}

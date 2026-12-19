@@ -1,78 +1,230 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}My schedule{% endblock %}
+{% block title %}My schedule · {{ instructor.code }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
-<h1>My schedule · {{ instructor.code }}</h1>
-<p class="muted">Shift {{ instructor.shift_start|time:"H:i" }}–{{ instructor.shift_end|time:"H:i" }} · Unresolved: {{ summary.unresolved }}</p>
-
-<section class="panel">
-  <form method="get" class="tt-fields">
-    <p><label for="day-date">Date</label><input id="day-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}"></p>
-    <p><button class="btn" type="submit">Show day</button></p>
-  </form>
-</section>
-
 <div class="tt-stack">
-<section class="panel">
-  <h2>Lessons on {{ selected_date|date:"D d M Y" }}</h2>
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Time</th><th>Learner</th><th>Pickup</th><th>Requests</th><th>Vehicle</th><th>Status</th><th>Actions</th></tr></thead>
-      <tbody>
-      {% for lesson in lessons %}
-        <tr>
-          <td>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</td>
-          <td>{{ lesson.learner.name }}{% if lesson.status == "booked" or lesson.status == "needs_reschedule" %}<div><a href="{% url 'timetable:history' lesson.learner.pk %}">Progress</a></div>{% endif %}</td>
-          <td>{{ lesson.learner.pickup|default:"—" }}</td>
-          <td>{{ lesson.learner.preferred_time|default:"—" }}{% if lesson.learner.instructor_preference %}<div class="muted">Instructor: {{ lesson.learner.instructor_preference }}</div>{% endif %}</td>
-          <td>{{ lesson.vehicle.code }}</td>
-          <td><span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.disruption_reason %}<div class="muted">{{ lesson.disruption_reason }}</div>{% endif %}</td>
-          <td>
-            {% if lesson.status == "booked" and lesson.end > now %}
-              <form method="post" action="{% url 'timetable:breakdown' lesson.pk %}" class="tt-actions">
-                {% csrf_token %}
-                <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-                <label>Breakdown note <input type="text" name="reason" maxlength="160" placeholder="Car will not start"></label>
-                <button class="btn" type="submit">Report vehicle breakdown</button>
-              </form>
-            {% else %}
-              <span class="muted">—</span>
-            {% endif %}
-          </td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="7">No lessons assigned for this day.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+  <header class="tt-header">
+    <div>
+      <h1>My schedule · {{ instructor.code }}</h1>
+      <p class="muted">
+        {{ instructor.name }} · Shift {{ instructor.shift_start|time:"H:i" }}–{{ instructor.shift_end|time:"H:i" }}
+        {% if instructor_profile %}
+          · {% if instructor_profile.teaches_car %}Car{% endif %}{% if instructor_profile.teaches_car and instructor_profile.teaches_scooter %} &amp; {% endif %}{% if instructor_profile.teaches_scooter %}Scooter{% endif %}
+          {% if instructor_profile.languages %} · {{ instructor_profile.languages }}{% endif %}
+        {% endif %}
+      </p>
+    </div>
+    {% if on_leave_selected_day %}
+      <span class="badge warning">On leave ({{ selected_date|date:"d M" }})</span>
+    {% endif %}
+  </header>
+  {% include "timetable/week.html" %}
 
-<section class="panel">
-  <h2>Ended lessons awaiting completion</h2>
-  {% for lesson in pending_completion %}
-    <article class="panel tt-stack">
-      <div>
-        <strong>{{ lesson.start|date:"D d M Y H:i" }}–{{ lesson.end|date:"H:i" }}</strong> ·
-        {{ lesson.learner.name }} · {{ lesson.vehicle.code }}
+  {% if on_leave_selected_day %}
+    <aside class="panel warning" role="status">
+      <strong>You are marked on leave for {{ selected_date|date:"D d M Y" }}.</strong>
+      Check with the school office if any assigned lessons still need reassignment.
+    </aside>
+  {% endif %}
+
+  <div class="grid">
+    <div class="panel tt-kpi-card">
+      <p class="muted">Lessons ({{ selected_date|date:"d M" }})</p>
+      <p class="tt-kpi">{{ lessons|length }}</p>
+      <p class="muted">{{ day_minutes }} min scheduled</p>
+    </div>
+    <div class="panel tt-kpi-card">
+      <p class="muted">Awaiting completion</p>
+      <p class="tt-kpi">{{ pending_completion|length }}</p>
+      <p class="muted">{% if pending_completion %}Add skill, rating &amp; note below{% else %}All caught up{% endif %}</p>
+    </div>
+    <div class="panel tt-kpi-card">
+      <p class="muted">Unresolved disruptions</p>
+      <p class="tt-kpi">{{ summary.unresolved }}</p>
+      <p class="muted">{% if summary.unresolved %}Office is reassigning{% else %}No open disruptions{% endif %}</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-label="Choose day">
+    <div class="tt-day-nav">
+      <div class="tt-pill-links">
+        <a href="{% url 'timetable:day' %}?date={{ prev_date|date:'Y-m-d' }}">← Prev</a>
+        <a href="{% url 'timetable:day' %}?date={{ today|date:'Y-m-d' }}" {% if selected_date == today %}aria-current="true"{% endif %}>Today</a>
+        <a href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}" {% if selected_date == tomorrow %}aria-current="true"{% endif %}>Tomorrow</a>
+        <a href="{% url 'timetable:day' %}?date={{ next_date|date:'Y-m-d' }}">Next →</a>
       </div>
-      <form method="post" action="{% url 'timetable:complete' lesson.pk %}" class="tt-fields">
-        {% csrf_token %}
-        <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-        <p><label>Skill <input type="text" name="skill" maxlength="100" required></label></p>
-        <p><label>Rating
-          <select name="rating" required>
-            {% for value in "12345" %}<option value="{{ value }}">{{ value }}</option>{% endfor %}
-          </select>
-        </label></p>
-        <p><label>Short note <textarea name="note" rows="2" maxlength="400" required></textarea></label></p>
-        <p><button class="btn" type="submit">Save completion</button></p>
+      <form method="get" class="tt-date-form">
+        <label for="day-date">Date</label>
+        <input id="day-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+        <button class="btn" type="submit">Show day</button>
       </form>
-    </article>
-  {% empty %}
-    <p>No ended lessons are waiting for completion.</p>
-  {% endfor %}
-</section>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="day-lessons-heading">
+    <h2 id="day-lessons-heading">Lessons on {{ selected_date|date:"D d M Y" }}</h2>
+    {% if lessons %}
+      <div class="tt-cards">
+        {% for lesson in lessons %}
+          <article id="lesson-{{ lesson.pk }}" class="tt-lesson-card{% if lesson.status == 'needs_reschedule' %} tt-card-warn{% endif %}">
+            <div class="tt-lesson-top">
+              <div>
+                <strong class="tt-lesson-time">{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</strong>
+                <span class="badge{% if lesson.status == 'needs_reschedule' %} warning{% elif lesson.status == 'cancelled' or lesson.status == 'late_cancelled' %} tt-badge-muted{% endif %}">{{ lesson.get_status_display }}</span>
+                {% if lesson.vehicle_has_outage %}
+                  <span class="badge tt-badge-danger">Vehicle out of service</span>
+                {% endif %}
+              </div>
+              <a class="tt-progress-link" href="{% url 'timetable:history' lesson.learner.pk %}">Progress history →</a>
+            </div>
+
+            <div class="tt-lesson-grid">
+              <div>
+                <p class="tt-meta-label">Learner &amp; course</p>
+                <p class="tt-meta-val"><strong>{{ lesson.learner.name }}</strong> · {{ lesson.learner.get_course_code_display }}</p>
+              </div>
+              <div>
+                <p class="tt-meta-label">Pickup</p>
+                <p class="tt-meta-val">{{ lesson.learner.pickup|default:"—" }}</p>
+              </div>
+              <div>
+                <p class="tt-meta-label">Requests</p>
+                <p class="tt-meta-val">
+                  {{ lesson.learner.preferred_time|default:"—" }}
+                  {% if lesson.learner.instructor_preference %} · Pref: {{ lesson.learner.instructor_preference }}{% endif %}
+                </p>
+              </div>
+              <div>
+                <p class="tt-meta-label">Vehicle</p>
+                <p class="tt-meta-val">
+                  <strong>{{ lesson.vehicle.code }}</strong>
+                  {% if lesson.vehicle.profile and lesson.vehicle.profile.make_model %}
+                    · {{ lesson.vehicle.profile.make_model }} ({{ lesson.vehicle.profile.get_fuel_type_display }})
+                  {% else %}
+                    · {{ lesson.vehicle.get_kind_display }}
+                  {% endif %}
+                </p>
+              </div>
+            </div>
+
+            {% if lesson.disruption_reason %}
+              <p class="tt-note-box warning">{{ lesson.disruption_reason }}</p>
+            {% endif %}
+
+            {% if lesson.status == "completed" %}
+              <div class="tt-completed-summary">
+                <strong>Completed:</strong> {{ lesson.skill }} · Rating {{ lesson.rating }}/5
+                {% if lesson.note %}<div class="muted">{{ lesson.note }}</div>{% endif %}
+              </div>
+            {% elif lesson.status == "booked" and lesson.end > now %}
+              <details class="tt-breakdown-box">
+                <summary>Report vehicle breakdown ({{ lesson.vehicle.code }})</summary>
+                <form method="post" action="{% url 'timetable:breakdown' lesson.pk %}" class="tt-breakdown-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+                  <label for="reason-{{ lesson.pk }}">What happened? (short note — no IDs or phone numbers)</label>
+                  <input id="reason-{{ lesson.pk }}" type="text" name="reason" maxlength="160" placeholder="Car will not start">
+                  <button class="btn tt-btn-danger" type="submit">Report vehicle breakdown</button>
+                </form>
+              </details>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">No lessons assigned for {{ selected_date|date:"D d M Y" }}.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="teaching-panel-heading">
+    <h2 id="teaching-panel-heading">Teaching panel · Ended lessons awaiting completion</h2>
+    <p class="muted">Save skill, rating (1–5), and a short practice note so the learner and the next assigned instructor share the same history.</p>
+    <datalist id="skill-list">
+      {% for s in skill_suggestions %}<option value="{{ s }}">{% endfor %}
+    </datalist>
+    {% for lesson in pending_completion %}
+      <article class="tt-lesson-card tt-card-pending">
+        <div class="tt-lesson-top">
+          <div>
+            <strong>{{ lesson.start|date:"D d M Y · H:i" }}–{{ lesson.end|date:"H:i" }}</strong>
+            · {{ lesson.learner.name }} · {{ lesson.vehicle.code }}
+          </div>
+          <a class="tt-progress-link" href="{% url 'timetable:history' lesson.learner.pk %}">Past notes →</a>
+        </div>
+        <form method="post" action="{% url 'timetable:complete' lesson.pk %}" class="tt-complete-form">
+          {% csrf_token %}
+          <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+          <div class="tt-fields">
+            <p>
+              <label for="skill-{{ lesson.pk }}">Skill</label>
+              <input id="skill-{{ lesson.pk }}" type="text" name="skill" list="skill-list" maxlength="100" placeholder="e.g. Reverse parking" required>
+            </p>
+            <p>
+              <label for="rating-{{ lesson.pk }}">Rating (1–5)</label>
+              <select id="rating-{{ lesson.pk }}" name="rating" required>
+                <option value="1">1 · Needs heavy practice</option>
+                <option value="2">2 · Building basics</option>
+                <option value="3" selected>3 · Improving</option>
+                <option value="4">4 · Consistent</option>
+                <option value="5">5 · Test-ready</option>
+              </select>
+            </p>
+          </div>
+          <p class="tt-note-field">
+            <label for="note-{{ lesson.pk }}">Short practice note</label>
+            <textarea id="note-{{ lesson.pk }}" name="note" rows="2" maxlength="400" placeholder="e.g. Reverse parking needs practice. Steering is consistent." required></textarea>
+          </p>
+          <div>
+            <button class="btn" type="submit">Save completion</button>
+          </div>
+        </form>
+      </article>
+    {% empty %}
+      <p class="muted">No ended lessons are waiting for completion.</p>
+    {% endfor %}
+  </section>
+
+  <div class="tt-split">
+    <section class="panel" aria-labelledby="upcoming-heading">
+      <h2 id="upcoming-heading">Upcoming lessons (other days)</h2>
+      {% if upcoming_lessons %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>When</th><th>Learner</th><th>Vehicle</th><th>Pickup</th><th>Status</th></tr></thead>
+            <tbody>
+              {% for lesson in upcoming_lessons %}
+                <tr>
+                  <td><a href="{% url 'timetable:day' %}?date={{ lesson.start|date:'Y-m-d' }}"><strong>{{ lesson.start|date:"D d M, H:i" }}</strong></a></td>
+                  <td><a href="{% url 'timetable:history' lesson.learner.pk %}">{{ lesson.learner.name }}</a></td>
+                  <td>{{ lesson.vehicle.code }}</td>
+                  <td>{{ lesson.learner.pickup|default:"—" }}</td>
+                  <td><span class="badge{% if lesson.status == 'needs_reschedule' %} warning{% endif %}">{{ lesson.get_status_display }}</span></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No other upcoming lessons booked.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="leave-heading">
+      <h2 id="leave-heading">Upcoming leave days</h2>
+      {% if upcoming_leaves %}
+        <ul class="tt-leave-list">
+          {% for leave in upcoming_leaves %}
+            <li>
+              <strong>{{ leave.date|date:"D d M Y" }}</strong>
+              <span class="muted">{{ leave.reason|default:"On leave" }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No upcoming leave days scheduled.</p>
+      {% endif %}
+    </section>
+  </div>
 </div>
 {% endblock %}

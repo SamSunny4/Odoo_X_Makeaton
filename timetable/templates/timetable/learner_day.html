@@ -9,6 +9,7 @@
 {% elif learner.stage != "enrolled" %}
   <p class="panel">Your schedule and lesson credits will be available after enrolment. <a href="{% url 'home' %}">Check registration status</a></p>
 {% else %}
+{% include "timetable/week.html" %}
 <p class="muted">Unresolved lessons: {{ summary.unresolved }}</p>
 <section class="panel">
   <h2>Lesson credits</h2>
@@ -40,7 +41,7 @@
       <thead><tr><th>Time</th><th>Instructor</th><th>Vehicle</th><th>Status</th></tr></thead>
       <tbody>
       {% for lesson in lessons %}
-        <tr>
+        <tr id="lesson-{{ lesson.pk }}">
           <td>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</td>
           <td>{{ lesson.instructor.name }} ({{ lesson.instructor.code }})</td>
           <td>{{ lesson.vehicle.code }}</td>

@@ -3,7 +3,8 @@
 {% block title %}Daily timetable{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
-<h1>Daily timetable</h1>
+<h1>Timetable</h1>
+{% include "timetable/week.html" %}
 <p class="muted">Unresolved lessons: {{ summary.unresolved }}</p>
 
 <section class="panel">
@@ -40,7 +41,7 @@
       <thead><tr><th>Time</th><th>Learner</th><th>Pickup</th><th>Preference</th><th>Instructor</th><th>Vehicle</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
       {% for lesson in lessons %}
-        <tr>
+        <tr id="lesson-{{ lesson.pk }}">
           <td>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</td>
           <td><a href="{% url 'timetable:history' lesson.learner.pk %}">{{ lesson.learner.name }}</a></td>
           <td>{{ lesson.learner.pickup|default:"—" }}</td>

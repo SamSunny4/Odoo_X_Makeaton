@@ -7,7 +7,7 @@
   <div class="fleet-header">
     <div>
       <h1>Instructors &amp; CMVR compliance</h1>
-      <p class="fleet-meta">Manage shifts (06:00–20:00), vehicle skills, synthetic contacts &amp; CMVR Rule 24 qualifications. Checkboxes and expiry dates only — no DL/badge/Aadhaar numbers.</p>
+      <p class="fleet-meta">Manage shifts (06:00–20:00), vehicle skills, contact numbers &amp; CMVR Rule 24 qualifications. Checkboxes and expiry dates only — no DL/badge/Aadhaar numbers.</p>
     </div>
     <div class="fleet-actions">
       <a class="btn fleet-btn-secondary" href="{% url 'timetable:fleet' %}">Fleet</a>
@@ -110,7 +110,7 @@
 
   <section class="panel" aria-labelledby="add-instructor-heading">
     <h2 id="add-instructor-heading">Add instructor</h2>
-    <p class="fleet-meta">Use fictional names and synthetic contact tokens only. Shift must fall inside 06:00–20:00.</p>
+    <p class="fleet-meta">Shift must fall inside 06:00–20:00.</p>
     <form class="fleet-form" method="post" action="{% url 'timetable:instructor_create' %}" novalidate>
       {% csrf_token %}
       {% if create_form.non_field_errors %}

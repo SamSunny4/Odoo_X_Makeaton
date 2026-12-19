@@ -127,7 +127,7 @@
       <dl class="office-dl">
         <dt>Earliest test (+30 days)</dt>
         <dd>{% if licence_status.pending %}Pending{% else %}{{ licence_status.earliest_test_date|date:"d M Y" }}{% endif %}</dd>
-        <dt>Demo expiry (+6 months)</dt>
+        <dt>Expiry (+6 months)</dt>
         <dd>{% if licence_status.pending %}Pending{% else %}{{ licence_status.expiry_date|date:"d M Y" }}{% endif %}</dd>
         {% if licence and licence.checked_at %}
           <dt>Last checked</dt>

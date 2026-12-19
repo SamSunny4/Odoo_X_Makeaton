@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -20,7 +21,7 @@ from .forms import (
     ReleaseForm,
     ResolveForm,
 )
-from .models import InstructorLeave, Lesson, VehicleOutage
+from .models import InstructorLeave, InstructorProfile, Lesson, VehicleOutage
 
 
 def _parse_date(raw):
@@ -82,13 +83,15 @@ def day(request):
         status_filter = request.GET.get("status") or ""
         if status_filter not in Lesson.Status.values:
             status_filter = ""
-        lessons = base.filter(start__gte=day_start, start__lt=day_end)
+        lessons = base
         if instructor_filter:
             lessons = lessons.filter(instructor_id=instructor_filter)
         if vehicle_filter:
             lessons = lessons.filter(vehicle_id=vehicle_filter)
         if status_filter:
             lessons = lessons.filter(status=status_filter)
+        context["week"] = _week(lessons, selected_date)
+        lessons = lessons.filter(start__gte=day_start, start__lt=day_end)
         unresolved = list(
             base.filter(status=Lesson.Status.NEEDS_RESCHEDULE).order_by("start", "pk")
         )
@@ -123,24 +126,84 @@ def day(request):
         instructor = Instructor.objects.filter(user=request.user).first()
         if instructor is None:
             raise PermissionDenied
-        lessons = base.filter(
-            instructor=instructor,
-            start__gte=day_start,
-            start__lt=day_end,
-        ).order_by("start", "pk")
-        pending_completion = (
+        context["week"] = _week(base.filter(instructor=instructor), selected_date)
+        lessons = list(
+            base.filter(
+                instructor=instructor,
+                start__gte=day_start,
+                start__lt=day_end,
+            )
+            .select_related("vehicle__profile")
+            .order_by("start", "pk")
+        )
+        pending_completion = list(
             base.filter(
                 instructor=instructor,
                 status=Lesson.Status.BOOKED,
                 end__lte=now,
             )
+            .select_related("vehicle__profile")
             .order_by("start", "pk")
         )
+        day_minutes = sum(
+            int((item.end - item.start).total_seconds() // 60)
+            for item in lessons
+            if item.status in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED)
+        )
+        active_outage_vehicle_ids = set(
+            VehicleOutage.objects.filter(starts_at__lte=now)
+            .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
+            .values_list("vehicle_id", flat=True)
+        )
+        for item in lessons:
+            item.vehicle_has_outage = item.vehicle_id in active_outage_vehicle_ids
+
+        today = timezone.localdate()
+        upcoming_lessons = list(
+            base.filter(
+                instructor=instructor,
+                status__in=services.ACTIVE_STATUSES,
+                end__gt=now,
+            )
+            .exclude(start__gte=day_start, start__lt=day_end)
+            .select_related("vehicle__profile")
+            .order_by("start", "pk")[:10]
+        )
+        upcoming_leaves = list(
+            InstructorLeave.objects.filter(
+                instructor=instructor, date__gte=today
+            ).order_by("date")[:10]
+        )
+        on_leave_selected_day = InstructorLeave.objects.filter(
+            instructor=instructor, date=selected_date
+        ).exists()
+        profile = InstructorProfile.objects.filter(instructor=instructor).first()
         context.update(
             {
                 "instructor": instructor,
+                "instructor_profile": profile,
                 "lessons": lessons,
                 "pending_completion": pending_completion,
+                "upcoming_lessons": upcoming_lessons,
+                "upcoming_leaves": upcoming_leaves,
+                "on_leave_selected_day": on_leave_selected_day,
+                "day_minutes": day_minutes,
+                "prev_date": selected_date - timedelta(days=1),
+                "next_date": selected_date + timedelta(days=1),
+                "tomorrow": today + timedelta(days=1),
+                "skill_suggestions": (
+                    "Cockpit drill",
+                    "Clutch control",
+                    "Gear changes",
+                    "Steering control",
+                    "Left turns",
+                    "Right turns",
+                    "Traffic signals",
+                    "Reverse parking",
+                    "Hill start",
+                    "Narrow lane driving",
+                    "Mock test route",
+                ),
                 "now": now,
             }
         )
@@ -150,6 +213,8 @@ def day(request):
     if learner is None:
         context.update({"lessons": Lesson.objects.none(), "upcoming": [], "has_learner": False})
         return render(request, "timetable/learner_day.html", context)
+    if learner.stage == Learner.Stage.ENROLLED:
+        context["week"] = _week(base.filter(learner=learner), selected_date)
     lessons = base.filter(
         learner=learner,
         start__gte=day_start,
@@ -177,6 +242,22 @@ def day(request):
         }
     )
     return render(request, "timetable/learner_day.html", context)
+
+
+def _week(lessons, selected):
+    monday = selected - timedelta(days=selected.weekday())
+    days = [monday + timedelta(days=i) for i in range(7)]
+    start, _ = services._local_bounds(monday)
+    _, end = services._local_bounds(days[-1])
+    rows = {}
+    for lesson in lessons.filter(start__gte=start, start__lt=end).order_by("start", "pk"):
+        local = timezone.localtime(lesson.start)
+        slots = rows.setdefault(local.time(), [[] for _ in days])
+        slots[local.weekday()].append(lesson)
+    return {
+        "days": days, "previous": selected - timedelta(days=7),
+        "next": selected + timedelta(days=7), "rows": sorted(rows.items()),
+    }
 
 
 @require_role("admin", "instructor", "learner")

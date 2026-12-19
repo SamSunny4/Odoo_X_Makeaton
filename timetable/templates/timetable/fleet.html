@@ -128,7 +128,7 @@
 
   <section class="panel" aria-labelledby="add-vehicle-heading">
     <h2 id="add-vehicle-heading">Add vehicle</h2>
-    <p class="fleet-meta">Add a fictional training car or scooter. Complete CMVR checklists and document expiry dates on its detail page.</p>
+    <p class="fleet-meta">Add a training car or scooter. Complete CMVR checklists and document expiry dates on its detail page.</p>
     <form class="fleet-form" method="post" action="{% url 'timetable:vehicle_create' %}" novalidate>
       {% csrf_token %}
       {% if create_form.non_field_errors %}

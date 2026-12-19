@@ -40,7 +40,7 @@
 
   <section class="panel" aria-labelledby="search-heading">
     <h2 id="search-heading">Search learners</h2>
-    <p class="office-meta">Searches submit via POST so fictional names and phone tokens stay out of query strings.</p>
+    <p class="office-meta">Searches submit via POST to keep contact details out of URLs.</p>
     <form class="office-inline-search" action="{% url 'office:index' %}" method="post" novalidate>
       {% csrf_token %}
       <div class="office-field">
@@ -107,7 +107,7 @@
 
   <section class="panel" aria-labelledby="offline-lead-heading">
     <h2 id="offline-lead-heading">Add offline enquiry</h2>
-    <p class="office-meta">Record call, walk-in, WhatsApp, or web leads using fictional adult details only.</p>
+    <p class="office-meta">Record call, walk-in, WhatsApp, or web enquiries.</p>
     <form class="office-form" action="{% url 'office:lead_create' %}" method="post" novalidate>
       {% csrf_token %}
       {% if lead_form.non_field_errors %}

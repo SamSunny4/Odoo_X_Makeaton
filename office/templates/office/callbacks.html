@@ -150,7 +150,7 @@
 
   <section class="panel" aria-labelledby="new-callback-heading">
     <h2 id="new-callback-heading">Schedule follow-up callback</h2>
-    <p class="office-meta">Set the due date manually using fictional contact tokens only.</p>
+    <p class="office-meta">Set the follow-up date manually.</p>
     <form class="office-form" action="{% url 'office:callback_create' %}" method="post" novalidate>
       {% csrf_token %}
       {% if create_form.non_field_errors %}

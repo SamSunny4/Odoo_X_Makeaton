@@ -182,8 +182,8 @@ class InstructorCreateForm(forms.Form):
     )
     name = forms.CharField(
         max_length=100,
-        label="Fictional name",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. Demo Coach 11"}),
+        label="Full name",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Rohan Deshmukh"}),
     )
     shift_start = forms.TimeField(
         label="Shift start",
@@ -196,8 +196,8 @@ class InstructorCreateForm(forms.Form):
     phone = forms.CharField(
         max_length=20,
         required=False,
-        label="Synthetic phone token",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. 0000001011"}),
+        label="Phone number",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. 9800001011"}),
     )
     experience_years = forms.IntegerField(
         required=False, min_value=0, max_value=60, initial=5, label="Driving experience (yrs)"
@@ -207,7 +207,7 @@ class InstructorCreateForm(forms.Form):
 
 
 class InstructorDetailForm(forms.Form):
-    name = forms.CharField(max_length=100, label="Fictional name")
+    name = forms.CharField(max_length=100, label="Full name")
     shift_start = forms.TimeField(
         label="Shift start (06:00–20:00)",
         widget=forms.TimeInput(attrs={"type": "time"}),
@@ -219,7 +219,7 @@ class InstructorDetailForm(forms.Form):
     phone = forms.CharField(
         max_length=20,
         required=False,
-        label="Synthetic phone token",
+        label="Phone number",
     )
     teaches_car = forms.BooleanField(required=False, label="Teaches car")
     teaches_scooter = forms.BooleanField(required=False, label="Teaches scooter")

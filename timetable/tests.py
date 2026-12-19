@@ -702,6 +702,23 @@ class TimetableViewTests(TestCase):
             status=status,
         )
 
+    def test_week_grid_scopes_simultaneous_lessons_and_preserves_filters(self):
+        monday = date(2030, 1, 7)
+        own = self.make_lesson(day=monday)
+        peer = self.make_lesson(self.peer, self.i02, self.car["CAR01"], day=monday)
+        outside = self.make_lesson(day=monday + timedelta(days=7))
+        url = reverse("timetable:day") + "?date=2030-01-13"
+        for user in (self.admin, self.coach_user, self.learner_user):
+            self.client.force_login(user)
+            page = self.client.get(url)
+            self.assertContains(page, f"date=2030-01-07#lesson-{own.pk}")
+            self.assertNotContains(page, f"#lesson-{outside.pk}")
+            self.assertContains(page, f"#lesson-{peer.pk}", count=int(user == self.admin))
+        self.client.force_login(self.admin)
+        page = self.client.get(url + "&vehicle=" + str(own.vehicle_id))
+        self.assertNotContains(page, f"#lesson-{peer.pk}")
+        self.assertContains(page, f"date=2030-01-20&amp;vehicle={own.vehicle_id}")
+
     def test_role_day_scoping_and_admin_controls(self):
         self.make_lesson()
         self.make_lesson(

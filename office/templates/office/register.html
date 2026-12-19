@@ -14,7 +14,7 @@
   <header>
     <a href="{% url 'office:landing' %}">← Back to FirstGear</a>
     <h1>Student registration</h1>
-    <p>{% if offline %}Local demo · Use fictional details only. {% endif %}Registration goes to the school for review after phone verification.</p>
+    <p>Registration goes to the school for review after phone verification.</p>
   </header>
   <form method="post" id="school" autocomplete="off">
     {% csrf_token %}{{ form.request_key }}
