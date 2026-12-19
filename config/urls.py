@@ -1,0 +1,15 @@
+from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.staticfiles.views import serve
+from django.urls import include, path
+
+from core.views import home
+
+urlpatterns = [
+    path("login/", LoginView.as_view(), name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
+    path("home/", home, name="home"),
+    path("timetable/", include("timetable.urls")),
+    # Serve only staticfiles finder results in this offline, loopback-only demo.
+    path("static/<path:path>", serve, {"insecure": True}),
+    path("", include("office.urls")),
+]

@@ -1,0 +1,1004 @@
+import threading
+from datetime import date, datetime, time, timedelta
+from unittest.mock import patch
+
+from django.contrib.auth.models import Group, User
+from django.core.exceptions import PermissionDenied
+from django.db import OperationalError, connections
+from django.test import Client, TestCase, TransactionTestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import Instructor, Learner, Vehicle
+
+from . import seed as timetable_seed
+from . import services
+from .models import InstructorLeave, Lesson, VehicleOutage
+
+
+def aware(day, clock):
+    return timezone.make_aware(
+        datetime.combine(day, clock), timezone.get_current_timezone()
+    )
+
+
+def role_user(username, role):
+    user = User.objects.create_user(username=username, password="demo-pass-123")
+    user.groups.add(Group.objects.get_or_create(name=role)[0])
+    return user
+
+
+class TimetableServiceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.day = date(2030, 1, 7)
+        cls.now = aware(cls.day, time(5, 0))
+        cls.i01 = Instructor.objects.create(
+            code="I01", name="Coach One", shift_start=time(6), shift_end=time(13)
+        )
+        cls.i02 = Instructor.objects.create(
+            code="I02", name="Coach Two", shift_start=time(6), shift_end=time(13)
+        )
+        cls.i06 = Instructor.objects.create(
+            code="I06", name="Coach Six", shift_start=time(13), shift_end=time(20)
+        )
+        cls.cars = [
+            Vehicle.objects.create(code=f"CAR{number:02}", kind="car")
+            for number in range(1, 13)
+        ]
+        cls.car = {vehicle.code: vehicle for vehicle in cls.cars}
+        cls.scooter = Vehicle.objects.create(code="SCOOT01", kind="scooter")
+        cls.learner = Learner.objects.create(
+            name="Demo Learner",
+            phone="0000000001",
+            stage="enrolled",
+            course_code="car",
+            pickup="Demo Gate 1",
+            preferred_time="Morning",
+        )
+        cls.peer = Learner.objects.create(
+            name="Demo Peer",
+            phone="0000000002",
+            stage="enrolled",
+            course_code="car",
+        )
+        cls.river = Learner.objects.create(
+            name="Demo River",
+            phone="0000000003",
+            stage="enrolled",
+            course_code="car",
+        )
+        cls.scooter_learner = Learner.objects.create(
+            name="Demo Scooter",
+            phone="0000000004",
+            stage="enrolled",
+            course_code="two",
+        )
+        cls.refresh_learner = Learner.objects.create(
+            name="Demo Refresh",
+            phone="0000000005",
+            stage="enrolled",
+            course_code="refresh",
+        )
+        cls.enquiry = Learner.objects.create(
+            name="Demo Enquiry",
+            phone="0000000006",
+            stage="enquiry",
+            course_code="car",
+        )
+
+    def book(self, *, learner=None, instructor=None, vehicle=None, clock=time(7, 0), day=None):
+        return services.create_lesson(
+            learner_id=(learner or self.learner).pk,
+            instructor_id=(instructor or self.i01).pk,
+            vehicle_id=(vehicle or self.car["CAR07"]).pk,
+            date=day or self.day,
+            start_time=clock,
+            now=self.now,
+        )
+
+    def test_booking_derives_end_and_blocks_three_resources(self):
+        lesson = self.book()
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+        self.assertEqual(timezone.localtime(lesson.start).time(), time(7, 0))
+        self.assertEqual(timezone.localtime(lesson.end).time(), time(7, 45))
+        totals = services._credit_totals(self.learner)
+        self.assertEqual((totals["reserved"], totals["used"], totals["available"]), (1, 0, 19))
+
+        with self.assertRaisesMessage(services.ScheduleError, "learner"):
+            self.book(learner=self.learner, instructor=self.i02, vehicle=self.car["CAR01"], clock=time(7, 30))
+        with self.assertRaisesMessage(services.ScheduleError, "instructor"):
+            self.book(learner=self.peer, instructor=self.i01, vehicle=self.car["CAR01"], clock=time(7, 30))
+        with self.assertRaisesMessage(services.ScheduleError, "vehicle"):
+            self.book(learner=self.peer, instructor=self.i02, vehicle=self.car["CAR07"], clock=time(7, 30))
+
+        adjacent = self.book(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR01"],
+            clock=time(7, 45),
+        )
+        self.assertEqual(adjacent.status, Lesson.Status.BOOKED)
+
+    def test_course_durations_and_boundaries(self):
+        scooter = services.create_lesson(
+            learner_id=self.scooter_learner.pk,
+            instructor_id=self.i01.pk,
+            vehicle_id=self.scooter.pk,
+            date=self.day,
+            start_time=time(8, 0),
+            now=self.now,
+        )
+        self.assertEqual((scooter.end - scooter.start).total_seconds(), 30 * 60)
+        refresh = services.create_lesson(
+            learner_id=self.refresh_learner.pk,
+            instructor_id=self.i02.pk,
+            vehicle_id=self.car["CAR01"].pk,
+            date=self.day,
+            start_time=time(12, 0),
+            now=self.now,
+        )
+        self.assertEqual((refresh.end - refresh.start).total_seconds(), 60 * 60)
+
+        closing = services.create_lesson(
+            learner_id=self.peer.pk,
+            instructor_id=self.i06.pk,
+            vehicle_id=self.car["CAR02"].pk,
+            date=self.day,
+            start_time=time(19, 15),
+            now=self.now,
+        )
+        self.assertEqual(timezone.localtime(closing.end).time(), time(20, 0))
+
+        bad_cases = [
+            (self.i01, self.scooter, time(6, 0), self.river, "course"),
+            (self.i01, self.car["CAR03"], time(5, 45), self.river, "school hours"),
+            (self.i01, self.car["CAR03"], time(12, 30), self.river, "shift"),
+            (self.i06, self.car["CAR03"], time(19, 30), self.river, "school hours"),
+            (self.i01, self.car["CAR03"], time(7, 0), self.enquiry, "enrolled"),
+        ]
+        for instructor, vehicle, clock, learner, message in bad_cases:
+            with self.subTest(clock=clock, message=message):
+                with self.assertRaisesMessage(services.ScheduleError, message):
+                    self.book(
+                        learner=learner,
+                        instructor=instructor,
+                        vehicle=vehicle,
+                        clock=clock,
+                    )
+        with self.assertRaisesMessage(services.ScheduleError, "future"):
+            services.create_lesson(
+                learner_id=self.river.pk,
+                instructor_id=self.i01.pk,
+                vehicle_id=self.car["CAR03"].pk,
+                date=self.day,
+                start_time=time(6, 0),
+                now=aware(self.day, time(6, 0)),
+            )
+        self.assertEqual(Lesson.objects.count(), 3)
+
+    def test_exhausted_credit_and_added_credits(self):
+        first = self.book(learner=self.refresh_learner, vehicle=self.car["CAR01"], clock=time(7, 0))
+        self.assertEqual(first.status, Lesson.Status.BOOKED)
+        with self.assertRaisesMessage(services.ScheduleError, "credit"):
+            self.book(learner=self.refresh_learner, vehicle=self.car["CAR02"], clock=time(8, 0))
+        self.refresh_learner.added_credits = 1
+        self.refresh_learner.save()
+        second = self.book(learner=self.refresh_learner, vehicle=self.car["CAR02"], clock=time(8, 0))
+        self.assertEqual(second.status, Lesson.Status.BOOKED)
+        totals = services._credit_totals(self.refresh_learner)
+        self.assertEqual((totals["reserved"], totals["available"]), (2, 0))
+
+    def test_cancellation_180_is_free_and_179_is_late(self):
+        ten = time(10, 0)
+        free_lesson = self.book(learner=self.learner, vehicle=self.car["CAR01"], clock=ten)
+        late_lesson = self.book(learner=self.peer, instructor=self.i02, vehicle=self.car["CAR02"], clock=ten)
+        services.cancel_lesson(
+            lesson_id=free_lesson.pk, now=aware(self.day, time(7, 0))
+        )
+        services.cancel_lesson(
+            lesson_id=late_lesson.pk, now=aware(self.day, time(7, 1))
+        )
+        free_lesson.refresh_from_db()
+        late_lesson.refresh_from_db()
+        self.assertEqual(free_lesson.status, Lesson.Status.CANCELLED)
+        self.assertEqual(late_lesson.status, Lesson.Status.LATE_CANCELLED)
+        self.assertEqual(services._credit_totals(self.learner)["available"], 20)
+        self.assertEqual(services._credit_totals(self.peer)["used"], 1)
+        self.assertEqual(services._credit_totals(self.peer)["available"], 19)
+        with self.assertRaisesMessage(services.ScheduleError, "Only a booked lesson"):
+            services.cancel_lesson(lesson_id=free_lesson.pk, now=aware(self.day, time(7, 2)))
+        self.assertEqual(services._credit_totals(self.learner)["available"], 20)
+        with self.assertRaisesMessage(services.ScheduleError, "started"):
+            services.cancel_lesson(
+                lesson_id=self.book(learner=self.river, vehicle=self.car["CAR03"], clock=time(8, 0)).pk,
+                now=aware(self.day, time(8, 0)),
+            )
+
+    def test_move_transfers_reservation_and_revalidates(self):
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        before = services._credit_totals(self.learner)
+        moved = services.move_lesson(
+            lesson_id=lesson.pk,
+            instructor_id=self.i02.pk,
+            vehicle_id=self.car["CAR08"].pk,
+            date=self.day,
+            start_time=time(7, 15),
+            now=self.now,
+        )
+        after = services._credit_totals(self.learner)
+        self.assertEqual(moved.pk, lesson.pk)
+        self.assertEqual((moved.instructor_id, moved.vehicle_id), (self.i02.pk, self.car["CAR08"].pk))
+        self.assertEqual(before, after)
+        self.assertEqual(timezone.localtime(moved.end).time(), time(8, 0))
+
+        with self.assertRaisesMessage(services.ScheduleError, "future"):
+            services.move_lesson(
+                lesson_id=lesson.pk,
+                instructor_id=self.i01.pk,
+                vehicle_id=self.car["CAR01"].pk,
+                date=self.day,
+                start_time=time(6, 0),
+                now=aware(self.day, time(6, 0)),
+            )
+        other = self.book(learner=self.peer, instructor=self.i01, vehicle=self.car["CAR01"], clock=time(9, 0))
+        with self.assertRaisesMessage(services.ScheduleError, "instructor"):
+            services.move_lesson(
+                lesson_id=lesson.pk,
+                instructor_id=self.i01.pk,
+                vehicle_id=self.car["CAR02"].pk,
+                date=self.day,
+                start_time=time(9, 15),
+                now=self.now,
+            )
+        self.assertEqual(Lesson.objects.get(pk=other.pk).status, Lesson.Status.BOOKED)
+
+    def test_instructor_leave_flags_and_requires_replacement(self):
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        leave, created, impacted = services.mark_instructor_leave(
+            instructor_id=self.i01.pk, date=self.day, reason="Sick leave", now=self.now
+        )
+        self.assertTrue(created)
+        self.assertEqual([item.pk for item in impacted], [lesson.pk])
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertEqual(services._credit_totals(self.learner)["reserved"], 1)
+        self.assertTrue(InstructorLeave.objects.filter(instructor=self.i01, date=self.day).exists())
+        with self.assertRaisesMessage(services.ScheduleError, "leave"):
+            self.book(learner=self.peer, instructor=self.i01, vehicle=self.car["CAR01"], clock=time(8, 0))
+        with self.assertRaisesMessage(services.ScheduleError, "leave"):
+            services.resolve_disruption(
+                lesson_id=lesson.pk,
+                vehicle_id=self.car["CAR07"].pk,
+                instructor_id=self.i01.pk,
+                now=self.now,
+            )
+        resolved = services.resolve_disruption(
+            lesson_id=lesson.pk,
+            vehicle_id=self.car["CAR07"].pk,
+            instructor_id=self.i02.pk,
+            now=self.now,
+        )
+        self.assertEqual(resolved.status, Lesson.Status.BOOKED)
+        self.assertEqual(resolved.instructor_id, self.i02.pk)
+
+    def test_leave_is_idempotent(self):
+        services.mark_instructor_leave(instructor_id=self.i01.pk, date=self.day, now=self.now)
+        _leave, created, impacted = services.mark_instructor_leave(
+            instructor_id=self.i01.pk, date=self.day, now=self.now
+        )
+        self.assertFalse(created)
+        self.assertEqual(len(impacted), 0)
+        self.assertEqual(InstructorLeave.objects.count(), 1)
+
+    def test_breakdown_suggestions_ordering_and_no_duplicate_incident(self):
+        instructor_user = role_user("coach_i01", "instructor")
+        instructor = Instructor.objects.get(pk=self.i01.pk)
+        instructor.user = instructor_user
+        instructor.save()
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        # Give CAR08 extra booked minutes that day so ordering is visible.
+        self.book(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR08"],
+            clock=time(8, 0),
+        )
+        outage, created, impacted = services.report_breakdown(
+            user=instructor_user, lesson_id=lesson.pk, reason="Car will not start", now=self.now
+        )
+        self.assertTrue(created)
+        self.assertEqual([item.pk for item in impacted], [lesson.pk])
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertEqual(lesson.disruption_reason.startswith("CAR07 unavailable"), True)
+        self.assertEqual(services._credit_totals(self.learner)["available"], 19)
+
+        outage2, created2, _impacted2 = services.report_breakdown(
+            user=instructor_user, lesson_id=lesson.pk, now=self.now
+        )
+        self.assertFalse(created2)
+        self.assertEqual(outage2.pk, outage.pk)
+        self.assertEqual(VehicleOutage.objects.count(), 1)
+
+        suggestions = services.suggest_vehicles_for_lesson(lesson)
+        codes = [item["vehicle"].code for item in suggestions]
+        self.assertNotIn("CAR07", codes)
+        self.assertNotIn("SCOOT01", codes)
+        self.assertEqual(codes[0], "CAR01")
+        self.assertIn("Fewest teaching minutes", suggestions[0]["reason"])
+        pairs = [(item["minutes"], item["vehicle"].code) for item in suggestions]
+        self.assertEqual(pairs, sorted(pairs))
+        car08 = next(item for item in suggestions if item["vehicle"].code == "CAR08")
+        self.assertEqual(car08["minutes"], 45)
+
+    def test_no_spare_unresolved_and_penalty_free_release(self):
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        for vehicle in self.cars:
+            if vehicle.pk != self.car["CAR07"].pk:
+                VehicleOutage.objects.create(
+                    vehicle=vehicle,
+                    starts_at=aware(self.day, time(6, 0)),
+                    ends_at=None,
+                    reason="Workshop",
+                )
+        _outage, _created, impacted = services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk, reason="Breakdown", now=self.now
+        )
+        self.assertEqual(len(impacted), 1)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertEqual(services.suggest_vehicles_for_lesson(lesson), [])
+        before = services._credit_totals(self.learner)
+        self.assertEqual((before["reserved"], before["used"]), (1, 0))
+
+        released = services.cancel_lesson(
+            lesson_id=lesson.pk, school=True, reason="School breakdown", now=self.now
+        )
+        self.assertEqual(released.status, Lesson.Status.CANCELLED)
+        after = services._credit_totals(self.learner)
+        self.assertEqual((after["reserved"], after["used"], after["available"]), (0, 0, 20))
+        with self.assertRaisesMessage(services.ScheduleError, "active lesson"):
+            services.cancel_lesson(lesson_id=lesson.pk, school=True, now=self.now)
+
+    def test_stale_recommendation_and_repeat_resolution(self):
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk, reason="Breakdown", now=self.now
+        )
+        lesson.refresh_from_db()
+        first_choice = services.suggest_vehicles_for_lesson(lesson)[0]["vehicle"]
+        self.book(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=first_choice,
+            clock=time(7, 0),
+        )
+        with self.assertRaises(services.ScheduleError):
+            services.resolve_disruption(
+                lesson_id=lesson.pk, vehicle_id=first_choice.pk, now=self.now
+            )
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        resolved = services.resolve_disruption(
+            lesson_id=lesson.pk, vehicle_id=self.car["CAR02"].pk, now=self.now
+        )
+        self.assertEqual((resolved.pk, resolved.status), (lesson.pk, Lesson.Status.BOOKED))
+        with self.assertRaisesMessage(services.ScheduleError, "no longer waiting"):
+            services.resolve_disruption(
+                lesson_id=lesson.pk, vehicle_id=self.car["CAR03"].pk, now=self.now
+            )
+
+    def test_closing_outage_does_not_restore_booking(self):
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        outage, _created, _impacted = services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk, now=self.now
+        )
+        closed = services.close_outage(outage_id=outage.pk, now=aware(self.day, time(6, 0)))
+        self.assertIsNotNone(closed.ends_at)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        with self.assertRaisesMessage(services.ScheduleError, "already closed"):
+            services.close_outage(outage_id=outage.pk, now=aware(self.day, time(6, 30)))
+
+    def test_both_instructor_and_vehicle_disruption_need_both_replacements(self):
+        instructor_user = role_user("coach_dual", "instructor")
+        instructor = Instructor.objects.get(pk=self.i01.pk)
+        instructor.user = instructor_user
+        instructor.save()
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        services.mark_instructor_leave(instructor_id=self.i01.pk, date=self.day, now=self.now)
+        services.report_breakdown(user=instructor_user, lesson_id=lesson.pk, now=self.now)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        with self.assertRaisesMessage(services.ScheduleError, "leave"):
+            services.resolve_disruption(
+                lesson_id=lesson.pk,
+                vehicle_id=self.car["CAR01"].pk,
+                instructor_id=self.i01.pk,
+                now=self.now,
+            )
+        with self.assertRaisesMessage(services.ScheduleError, "out of service"):
+            services.resolve_disruption(
+                lesson_id=lesson.pk,
+                vehicle_id=self.car["CAR07"].pk,
+                instructor_id=self.i02.pk,
+                now=self.now,
+            )
+        resolved = services.resolve_disruption(
+            lesson_id=lesson.pk,
+            vehicle_id=self.car["CAR01"].pk,
+            instructor_id=self.i02.pk,
+            now=self.now,
+        )
+        self.assertEqual(resolved.status, Lesson.Status.BOOKED)
+
+    def test_completion_once_with_progress_and_permissions(self):
+        assigned_user = role_user("assigned_coach", "instructor")
+        other_user = role_user("other_coach", "instructor")
+        self.i01.user = assigned_user
+        self.i01.save()
+        self.i02.user = other_user
+        self.i02.save()
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        before_end = aware(self.day, time(7, 44))
+        ended = aware(self.day, time(7, 45))
+        with self.assertRaisesMessage(services.ScheduleError, "not ended"):
+            services.complete_lesson(
+                lesson_id=lesson.pk,
+                user=assigned_user,
+                skill="Reverse parking",
+                rating=4,
+                note="Steady steering.",
+                now=before_end,
+            )
+        with self.assertRaises(PermissionDenied):
+            services.complete_lesson(
+                lesson_id=lesson.pk,
+                user=other_user,
+                skill="Reverse parking",
+                rating=4,
+                note="Steady steering.",
+                now=ended,
+            )
+        with self.assertRaisesMessage(services.ScheduleError, "ID-like"):
+            services.complete_lesson(
+                lesson_id=lesson.pk,
+                user=assigned_user,
+                skill="Reverse parking",
+                rating=4,
+                note="Card 123456789012 checked.",
+                now=ended,
+            )
+        with self.assertRaisesMessage(services.ScheduleError, "rating"):
+            services.complete_lesson(
+                lesson_id=lesson.pk,
+                user=assigned_user,
+                skill="Reverse parking",
+                rating=6,
+                note="Steady steering.",
+                now=ended,
+            )
+        done = services.complete_lesson(
+            lesson_id=lesson.pk,
+            user=assigned_user,
+            skill="Reverse parking",
+            rating=4,
+            note="Reverse parking needs practice. Steering is consistent.",
+            now=ended,
+        )
+        self.assertEqual(done.status, Lesson.Status.COMPLETED)
+        self.assertEqual((done.skill, done.rating), ("Reverse parking", 4))
+        self.assertEqual(done.completed_at, ended)
+        totals = services._credit_totals(self.learner)
+        self.assertEqual((totals["used"], totals["reserved"], totals["available"]), (1, 0, 19))
+        with self.assertRaisesMessage(services.ScheduleError, "once"):
+            services.complete_lesson(
+                lesson_id=lesson.pk,
+                user=assigned_user,
+                skill="Reverse parking",
+                rating=4,
+                note="Duplicate submission.",
+                now=ended,
+            )
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.note, "Reverse parking needs practice. Steering is consistent.")
+
+    def test_free_text_privacy_checks(self):
+        cases = [
+            "Aadhaar 1234 5678 9012",
+            "PAN ABCDE1234F",
+            "Licence MH12 20190001234",
+            "Vehicle MH12AB1234",
+            "Phone 9876543210",
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                with self.assertRaisesMessage(services.ScheduleError, "ID-like"):
+                    services._clean_text(text, field_name="note", max_length=400)
+        self.assertEqual(
+            services._clean_text("Reverse parking needs practice.", field_name="note", max_length=400),
+            "Reverse parking needs practice.",
+        )
+        with self.assertRaisesMessage(services.ScheduleError, "under 10"):
+            services._clean_text("a" * 20, field_name="note", max_length=10)
+
+    def test_busy_database_retry_message(self):
+        with patch.object(
+            Lesson.objects, "create", side_effect=OperationalError("database is locked")
+        ):
+            with self.assertRaisesMessage(services.BusyError, "Please try again"):
+                self.book(learner=self.learner, vehicle=self.car["CAR01"], clock=time(8, 0))
+
+    def test_summary_scoping_and_next_lesson(self):
+        lesson = self.book(learner=self.learner, vehicle=self.car["CAR07"], clock=time(7, 0))
+        services.mark_vehicle_unavailable(
+            vehicle_id=self.car["CAR07"].pk, now=self.now
+        )
+        admin_user = role_user("admin_summary", "admin")
+        learner_user = role_user("learner_summary", "learner")
+        self.learner.user = learner_user
+        self.learner.save()
+        with patch("django.utils.timezone.now", return_value=self.now):
+            admin_summary = services.summary(admin_user)
+            learner_summary = services.summary(learner_user)
+        self.assertEqual(admin_summary["unresolved"], 1)
+        self.assertIsNone(admin_summary["available"])
+        self.assertEqual(learner_summary["unresolved"], 1)
+        self.assertEqual(
+            (learner_summary["available"], learner_summary["reserved"], learner_summary["used"]),
+            (19, 1, 0),
+        )
+
+
+class TimetableViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = role_user("admin_view", "admin")
+        cls.learner_user = role_user("learner_view", "learner")
+        cls.coach_user = role_user("coach_view", "instructor")
+        cls.other_coach_user = role_user("coach_other_view", "instructor")
+        cls.i01 = Instructor.objects.create(
+            code="I01", name="Coach One", shift_start=time(6), shift_end=time(13), user=cls.coach_user
+        )
+        cls.i02 = Instructor.objects.create(
+            code="I02", name="Coach Two", shift_start=time(6), shift_end=time(13), user=cls.other_coach_user
+        )
+        cls.cars = [
+            Vehicle.objects.create(code=f"CAR{number:02}", kind="car")
+            for number in range(1, 13)
+        ]
+        cls.car = {vehicle.code: vehicle for vehicle in cls.cars}
+        cls.learner = Learner.objects.create(
+            name="Demo Learner",
+            phone="0000000001",
+            stage="enrolled",
+            course_code="car",
+            pickup="Learner Secret Gate",
+            preferred_time="Morning",
+            instructor_preference="Coach One",
+            user=cls.learner_user,
+        )
+        cls.peer = Learner.objects.create(
+            name="Demo Peer",
+            phone="0000000002",
+            stage="enrolled",
+            course_code="car",
+            pickup="Peer Private Gate",
+        )
+        cls.today = timezone.localdate()
+        cls.now = timezone.now()
+
+    def future_day(self, offset=1):
+        return self.today + timedelta(days=offset)
+
+    def make_lesson(self, learner=None, instructor=None, vehicle=None, day=None, clock=time(7, 0), status="booked"):
+        day = day or self.future_day()
+        start = aware(day, clock)
+        return Lesson.objects.create(
+            learner=learner or self.learner,
+            instructor=instructor or self.i01,
+            vehicle=vehicle or self.car["CAR07"],
+            start=start,
+            end=start + timedelta(minutes=45),
+            status=status,
+        )
+
+    def test_role_day_scoping_and_admin_controls(self):
+        self.make_lesson()
+        self.make_lesson(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR01"],
+            clock=time(8, 0),
+        )
+        day_url = reverse("timetable:day") + f"?date={self.future_day().isoformat()}"
+        self.client.force_login(self.admin)
+        response = self.client.get(day_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Demo Learner")
+        self.assertContains(response, "Demo Peer")
+        self.assertContains(response, "Book a lesson")
+        self.assertContains(response, "Learner Secret Gate")
+
+        self.client.force_login(self.learner_user)
+        response = self.client.get(day_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Demo Learner")
+        self.assertNotContains(response, "Demo Peer")
+        self.assertNotContains(response, "Peer Private Gate")
+        self.assertNotContains(response, "Book a lesson")
+
+        self.client.force_login(self.coach_user)
+        response = self.client.get(day_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Learner Secret Gate")
+        self.assertNotContains(response, "Peer Private Gate")
+        self.assertNotContains(response, "Demo Peer")
+
+        self.client.force_login(self.other_coach_user)
+        response = self.client.get(day_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Learner Secret Gate")
+        self.assertContains(response, "Peer Private Gate")
+
+    def test_action_permissions_and_http_methods(self):
+        lesson = self.make_lesson()
+        for name, kwargs in {
+            "book": {},
+            "move": {"lesson_id": lesson.pk},
+            "cancel": {"lesson_id": lesson.pk},
+            "resolve": {"lesson_id": lesson.pk},
+            "leave": {},
+            "outage": {},
+            "release": {"lesson_id": lesson.pk},
+        }.items():
+            url = reverse(f"timetable:{name}", kwargs=kwargs)
+            self.client.force_login(self.admin)
+            self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.force_login(self.coach_user)
+        for name, kwargs in {
+            "complete": {"lesson_id": lesson.pk},
+            "breakdown": {"lesson_id": lesson.pk},
+        }.items():
+            url = reverse(f"timetable:{name}", kwargs=kwargs)
+            self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.force_login(self.admin)
+        self.assertEqual(
+            self.client.get(reverse("timetable:complete", args=[lesson.pk])).status_code,
+            403,
+        )
+        self.client.force_login(self.learner_user)
+        for name, kwargs in {
+            "book": {},
+            "cancel": {"lesson_id": lesson.pk},
+            "complete": {"lesson_id": lesson.pk},
+            "breakdown": {"lesson_id": lesson.pk},
+        }.items():
+            url = reverse(f"timetable:{name}", kwargs=kwargs)
+            self.assertEqual(self.client.post(url, {}).status_code, 403)
+        self.client.force_login(self.coach_user)
+        self.assertEqual(self.client.post(reverse("timetable:book"), {}).status_code, 403)
+        self.client.force_login(self.other_coach_user)
+        denied = self.client.post(
+            reverse("timetable:breakdown", args=[lesson.pk]), {"reason": "x"}
+        )
+        self.assertEqual(denied.status_code, 403)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+
+        self.client.force_login(self.coach_user)
+        self.assertEqual(
+            self.client.post(
+                reverse("timetable:breakdown", args=[lesson.pk]), {"reason": "x"}
+            ).status_code,
+            302,
+        )
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.admin)
+        self.assertEqual(
+            csrf_client.post(
+                reverse("timetable:book"),
+                {
+                    "learner": self.peer.pk,
+                    "instructor": self.i02.pk,
+                    "vehicle": self.car["CAR02"].pk,
+                    "date": self.future_day().isoformat(),
+                    "start_time": "09:00",
+                },
+            ).status_code,
+            403,
+        )
+
+    def test_busy_message_in_view(self):
+        self.client.force_login(self.admin)
+        with patch(
+            "timetable.views.services.create_lesson",
+            side_effect=services.BusyError("The timetable is busy. Please try again."),
+        ):
+            response = self.client.post(
+                reverse("timetable:book"),
+                {
+                    "learner": self.learner.pk,
+                    "instructor": self.i01.pk,
+                    "vehicle": self.car["CAR01"].pk,
+                    "date": self.future_day().isoformat(),
+                    "start_time": "09:00",
+                    "return_date": self.future_day().isoformat(),
+                },
+                follow=True,
+            )
+        self.assertContains(response, "Please try again")
+
+    def test_admin_booking_moving_cancel_and_conflict_message(self):
+        self.client.force_login(self.admin)
+        day = self.future_day()
+        payload = {
+            "learner": self.learner.pk,
+            "instructor": self.i01.pk,
+            "vehicle": self.car["CAR07"].pk,
+            "date": day.isoformat(),
+            "start_time": "07:00",
+            "return_date": day.isoformat(),
+        }
+        response = self.client.post(reverse("timetable:book"), payload, follow=True)
+        self.assertContains(response, "Lesson booked")
+        lesson = Lesson.objects.get()
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+        self.assertEqual(timezone.localtime(lesson.end).time(), time(7, 45))
+
+        conflict = self.client.post(
+            reverse("timetable:book"),
+            {**payload, "start_time": "07:30"},
+            follow=True,
+        )
+        self.assertContains(conflict, "learner already has")
+        self.assertEqual(Lesson.objects.count(), 1)
+
+        move = self.client.post(
+            reverse("timetable:move", args=[lesson.pk]),
+            {
+                "instructor": self.i02.pk,
+                "vehicle": self.car["CAR01"].pk,
+                "date": day.isoformat(),
+                "start_time": "07:45",
+                "return_date": day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(move, "Lesson updated")
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.start, aware(day, time(7, 45)))
+        self.assertEqual(lesson.vehicle_id, self.car["CAR01"].pk)
+
+        cancelled = self.client.post(
+            reverse("timetable:cancel", args=[lesson.pk]),
+            {"return_date": day.isoformat()},
+            follow=True,
+        )
+        self.assertContains(cancelled, "cancelled")
+        lesson.refresh_from_db()
+        self.assertTrue(lesson.status in (Lesson.Status.CANCELLED, Lesson.Status.LATE_CANCELLED))
+
+    def test_admin_leave_outage_resolve_and_release(self):
+        self.client.force_login(self.admin)
+        day = self.future_day()
+        lesson = self.make_lesson(day=day)
+        response = self.client.post(
+            reverse("timetable:leave"),
+            {
+                "instructor": self.i01.pk,
+                "date": day.isoformat(),
+                "reason": "Training day",
+                "return_date": day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(response, "flagged for reassignment")
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertContains(self.client.get(reverse("timetable:day") + f"?date={day.isoformat()}"), "Unresolved lessons")
+        response = self.client.post(
+            reverse("timetable:resolve", args=[lesson.pk]),
+            {
+                "instructor": self.i02.pk,
+                "vehicle": self.car["CAR07"].pk,
+                "return_date": day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(response, "reassigned")
+        lesson.refresh_from_db()
+        self.assertEqual((lesson.status, lesson.instructor_id), (Lesson.Status.BOOKED, self.i02.pk))
+
+        outage_response = self.client.post(
+            reverse("timetable:outage"),
+            {
+                "vehicle": self.car["CAR07"].pk,
+                "reason": "Clutch issue",
+                "return_date": day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(outage_response, "need reassignment")
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        release = self.client.post(
+            reverse("timetable:release", args=[lesson.pk]),
+            {"reason": "School disruption", "return_date": day.isoformat()},
+            follow=True,
+        )
+        self.assertContains(release, "without charging")
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.CANCELLED)
+
+    def test_instructor_completion_and_other_instructor_denied(self):
+        day = self.future_day()
+        lesson = self.make_lesson(day=day)
+        past_lesson = self.make_lesson(
+            day=self.today - timedelta(days=1), vehicle=self.car["CAR01"]
+        )
+        self.client.force_login(self.other_coach_user)
+        response = self.client.post(
+            reverse("timetable:complete", args=[past_lesson.pk]),
+            {"skill": "Parking", "rating": "4", "note": "Good control."},
+        )
+        self.assertEqual(response.status_code, 403)
+        past_lesson.refresh_from_db()
+        self.assertEqual(past_lesson.status, Lesson.Status.BOOKED)
+
+        self.client.force_login(self.coach_user)
+        response = self.client.post(
+            reverse("timetable:complete", args=[past_lesson.pk]),
+            {"skill": "Parking", "rating": "4", "note": "Card ABCDE1234F"},
+            follow=True,
+        )
+        self.assertContains(response, "ID-like")
+        past_lesson.refresh_from_db()
+        self.assertEqual(past_lesson.status, Lesson.Status.BOOKED)
+        response = self.client.post(
+            reverse("timetable:complete", args=[past_lesson.pk]),
+            {"skill": "Parking", "rating": "4", "note": "Good control."},
+            follow=True,
+        )
+        self.assertContains(response, "progress saved")
+        past_lesson.refresh_from_db()
+        self.assertEqual(past_lesson.status, Lesson.Status.COMPLETED)
+        self.assertEqual(past_lesson.note, "Good control.")
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+
+    def test_history_access_scoping(self):
+        active = self.make_lesson()
+        completed = self.make_lesson(
+            day=self.today - timedelta(days=2), status=Lesson.Status.COMPLETED
+        )
+        completed.skill = "Reverse parking"
+        completed.rating = 4
+        completed.note = "Reverse parking needs practice."
+        completed.save()
+        peer_lesson = self.make_lesson(
+            learner=self.peer,
+            instructor=self.i02,
+            vehicle=self.car["CAR01"],
+            day=self.today - timedelta(days=2),
+            clock=time(8, 0),
+            status=Lesson.Status.COMPLETED,
+        )
+        peer_lesson.skill = "Peer skill"
+        peer_lesson.note = "Peer private note."
+        peer_lesson.save()
+
+        self.client.force_login(self.learner_user)
+        own = self.client.get(reverse("timetable:history", args=[self.learner.pk]))
+        self.assertEqual(own.status_code, 200)
+        self.assertContains(own, "Reverse parking needs practice.")
+        denied = self.client.get(reverse("timetable:history", args=[self.peer.pk]))
+        self.assertIn(denied.status_code, (403, 404))
+        self.assertNotContains(denied, "Peer private note.", status_code=denied.status_code)
+
+        self.client.force_login(self.admin)
+        admin = self.client.get(reverse("timetable:history", args=[self.peer.pk]))
+        self.assertEqual(admin.status_code, 200)
+        self.assertContains(admin, "Peer private note.")
+
+        self.client.force_login(self.coach_user)
+        allowed = self.client.get(reverse("timetable:history", args=[self.learner.pk]))
+        self.assertEqual(allowed.status_code, 200)
+        self.assertContains(allowed, "Reverse parking needs practice.")
+        instructor_denied = self.client.get(reverse("timetable:history", args=[self.peer.pk]))
+        self.assertEqual(instructor_denied.status_code, 403)
+        self.assertNotContains(instructor_denied, "Peer private note.", status_code=403)
+
+        active.status = Lesson.Status.COMPLETED
+        active.skill = "Done"
+        active.rating = 5
+        active.note = "Done."
+        active.save()
+        ended_access = self.client.get(reverse("timetable:history", args=[self.learner.pk]))
+        self.assertEqual(ended_access.status_code, 403)
+
+
+class TimetableSeedTests(TestCase):
+    def test_seed_is_repeatable_and_relative_to_today(self):
+        day = date(2030, 3, 10)
+        instructor = Instructor.objects.create(
+            code="I01", name="Coach One", shift_start=time(6), shift_end=time(13)
+        )
+        for number in range(1, 13):
+            Vehicle.objects.create(code=f"CAR{number:02}", kind="car")
+        learner = Learner.objects.create(
+            name="Demo Learner",
+            phone="0000000001",
+            stage="enrolled",
+            course_code="car",
+        )
+        timetable_seed.seed(day)
+        count = Lesson.objects.count()
+        timetable_seed.seed(day)
+        self.assertEqual(Lesson.objects.count(), count)
+        self.assertEqual(count, 13)
+        future = Lesson.objects.get(seed_key="demo-car07-tomorrow")
+        self.assertEqual(future.status, Lesson.Status.BOOKED)
+        self.assertEqual(future.learner_id, learner.pk)
+        self.assertEqual(future.instructor_id, instructor.pk)
+        self.assertEqual(future.vehicle.code, "CAR07")
+        self.assertEqual(timezone.localtime(future.start).date(), day + timedelta(days=1))
+        self.assertEqual(timezone.localtime(future.start).time(), time(7, 0))
+        self.assertEqual(
+            Lesson.objects.filter(seed_key__startswith="demo-completed-").count(), 11
+        )
+        pending = Lesson.objects.get(seed_key="demo-pending-12")
+        self.assertEqual(pending.status, Lesson.Status.BOOKED)
+        self.assertEqual(timezone.localtime(pending.start).date(), day - timedelta(days=1))
+        self.assertLess(pending.end, aware(day, time(0, 0)))
+
+
+class ConcurrentBookingTests(TransactionTestCase):
+    def test_simultaneous_requests_cannot_double_book(self):
+        day = date(2030, 1, 7)
+        now = aware(day, time(5, 0))
+        instructor = Instructor.objects.create(
+            code="I01", name="Coach One", shift_start=time(6), shift_end=time(13)
+        )
+        vehicle = Vehicle.objects.create(code="CAR07", kind="car")
+        first = Learner.objects.create(
+            name="Demo Learner", phone="0000000001", stage="enrolled", course_code="car"
+        )
+        second = Learner.objects.create(
+            name="Demo Peer", phone="0000000002", stage="enrolled", course_code="car"
+        )
+        barrier = threading.Barrier(2)
+        successes = []
+        conflicts = []
+
+        def worker(learner_id):
+            try:
+                barrier.wait(timeout=5)
+                lesson = services.create_lesson(
+                    learner_id=learner_id,
+                    instructor_id=instructor.pk,
+                    vehicle_id=vehicle.pk,
+                    date=day,
+                    start_time=time(7, 0),
+                    now=now,
+                )
+                successes.append(lesson.pk)
+            except services.ScheduleError as exc:
+                conflicts.append(str(exc))
+            finally:
+                connections.close_all()
+
+        threads = [
+            threading.Thread(target=worker, args=(first.pk,)),
+            threading.Thread(target=worker, args=(second.pk,)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=15)
+        self.assertEqual(Lesson.objects.count(), 1)
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(conflicts), 1)

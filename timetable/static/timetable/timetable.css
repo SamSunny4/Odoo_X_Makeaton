@@ -1,0 +1,12 @@
+.tt-stack { display: grid; gap: 1rem; }
+.tt-actions { display: grid; gap: .5rem; min-width: 16rem; }
+.tt-actions form { display: grid; gap: .4rem; }
+.tt-actions label { display: grid; gap: .15rem; font-size: .85rem; }
+.tt-actions select, .tt-actions input, .tt-fields input, .tt-fields select, .tt-fields textarea { font: inherit; padding: .35rem; }
+.tt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .6rem; align-items: end; }
+.tt-fields p { margin: 0; display: grid; gap: .2rem; }
+.tt-check { display: grid; gap: .4rem; }
+details summary { cursor: pointer; font-weight: 600; }
+.inline { display: inline; }
+.muted { color: #465965; font-size: .9rem; }
+@media (max-width: 680px) { .tt-fields { grid-template-columns: 1fr; } }

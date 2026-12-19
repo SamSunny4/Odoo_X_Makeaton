@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
+<nav class="grid" aria-label="Workspace">
+  <a class="panel" href="{% url 'timetable:day' %}">{% if role == "admin" %}Daily timetable{% else %}My schedule{% endif %}</a>
+  {% if role == "admin" %}
+    <a class="panel" href="{% url 'office:index' %}">Learner search</a>
+    <a class="panel" href="{% url 'office:collections' %}">Collections</a>
+  {% elif role == "learner" and user.learner %}
+    <a class="panel" href="{% url 'office:detail' user.learner.pk %}">My record</a>
+    <a class="panel" href="{% url 'timetable:history' user.learner.pk %}">My progress</a>
+  {% endif %}
+</nav>
+{% endblock %}

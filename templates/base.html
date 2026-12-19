@@ -1,0 +1,33 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}FirstGear{% endblock %} · Driving school</title>
+  <link rel="stylesheet" href="{% static 'core/base.css' %}">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="shell" aria-label="Main">
+      <a class="brand" href="{% url 'office:landing' %}">FirstGear</a>
+      {% if user.is_authenticated %}
+        {% if role %}<a href="{% url 'home' %}">Home</a>{% endif %}
+        <form action="{% url 'logout' %}" method="post">
+          {% csrf_token %}
+          <button class="btn" type="submit">Sign out</button>
+        </form>
+      {% else %}
+        <a href="{% url 'login' %}">Sign in</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="shell">
+    <p class="notice">Local demo · Use fictional data only.</p>
+    {% for message in messages %}
+      <p class="panel {{ message.tags }}" role="status">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

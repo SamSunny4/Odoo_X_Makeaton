@@ -1,0 +1,420 @@
+from datetime import date
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST, require_safe
+
+from core.models import Instructor, Learner, Vehicle
+from core.roles import require_role, role_of
+
+from . import services
+from .forms import (
+    BookingForm,
+    CompleteForm,
+    LeaveForm,
+    MoveForm,
+    OutageForm,
+    ReleaseForm,
+    ResolveForm,
+)
+from .models import InstructorLeave, Lesson, VehicleOutage
+
+
+def _parse_date(raw):
+    if raw:
+        try:
+            return date.fromisoformat(str(raw))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _return_date(request):
+    return _parse_date(request.POST.get("return_date")) or timezone.localdate()
+
+
+def _day_url(day=None):
+    url = reverse("timetable:day")
+    if day:
+        return f"{url}?date={day.isoformat()}"
+    return url
+
+
+def _back_to_day(request):
+    return redirect(_day_url(_return_date(request)))
+
+
+def _flash_form_errors(request, form):
+    for field, errors in form.errors.items():
+        label = form.fields[field].label if field in form.fields else "Form"
+        for error in errors:
+            messages.error(request, f"{label}: {error}")
+
+
+def _int_or_none(raw):
+    try:
+        return int(raw) if raw not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+@require_role("admin", "instructor", "learner")
+@require_safe
+def day(request):
+    role = role_of(request.user)
+    selected_date = _parse_date(request.GET.get("date")) or timezone.localdate()
+    day_start, day_end = services._local_bounds(selected_date)
+    now = timezone.now()
+    base = Lesson.objects.select_related("learner", "instructor", "vehicle")
+    context = {
+        "selected_date": selected_date,
+        "today": timezone.localdate(),
+        "role": role,
+        "summary": services.summary(request.user),
+    }
+
+    if role == "admin":
+        instructor_filter = _int_or_none(request.GET.get("instructor"))
+        vehicle_filter = _int_or_none(request.GET.get("vehicle"))
+        status_filter = request.GET.get("status") or ""
+        if status_filter not in Lesson.Status.values:
+            status_filter = ""
+        lessons = base.filter(start__gte=day_start, start__lt=day_end)
+        if instructor_filter:
+            lessons = lessons.filter(instructor_id=instructor_filter)
+        if vehicle_filter:
+            lessons = lessons.filter(vehicle_id=vehicle_filter)
+        if status_filter:
+            lessons = lessons.filter(status=status_filter)
+        unresolved = list(
+            base.filter(status=Lesson.Status.NEEDS_RESCHEDULE).order_by("start", "pk")
+        )
+        for lesson in unresolved:
+            lesson.suggestions = services.suggest_vehicles_for_lesson(lesson)
+        context.update(
+            {
+                "lessons": lessons.order_by("start", "pk"),
+                "instructors": Instructor.objects.order_by("code"),
+                "vehicles": Vehicle.objects.order_by("code"),
+                "statuses": Lesson.Status.choices,
+                "book_form": BookingForm(initial={"date": selected_date}),
+                "leave_form": LeaveForm(initial={"date": selected_date}),
+                "outage_form": OutageForm(),
+                "unresolved_lessons": unresolved,
+                "open_outages": VehicleOutage.objects.filter(
+                    ends_at__isnull=True
+                ).select_related("vehicle"),
+                "leaves_today": InstructorLeave.objects.filter(
+                    date=selected_date
+                ).select_related("instructor"),
+                "filters": {
+                    "instructor": instructor_filter,
+                    "vehicle": vehicle_filter,
+                    "status": status_filter,
+                },
+            }
+        )
+        return render(request, "timetable/day.html", context)
+
+    if role == "instructor":
+        instructor = Instructor.objects.filter(user=request.user).first()
+        if instructor is None:
+            raise PermissionDenied
+        lessons = base.filter(
+            instructor=instructor,
+            start__gte=day_start,
+            start__lt=day_end,
+        ).order_by("start", "pk")
+        pending_completion = (
+            base.filter(
+                instructor=instructor,
+                status=Lesson.Status.BOOKED,
+                end__lte=now,
+            )
+            .order_by("start", "pk")
+        )
+        context.update(
+            {
+                "instructor": instructor,
+                "lessons": lessons,
+                "pending_completion": pending_completion,
+                "now": now,
+            }
+        )
+        return render(request, "timetable/instructor_day.html", context)
+
+    learner = Learner.objects.filter(user=request.user).first()
+    if learner is None:
+        context.update({"lessons": Lesson.objects.none(), "upcoming": [], "has_learner": False})
+        return render(request, "timetable/learner_day.html", context)
+    lessons = base.filter(
+        learner=learner,
+        start__gte=day_start,
+        start__lt=day_end,
+    ).order_by("start", "pk")
+    upcoming = (
+        base.filter(
+            learner=learner,
+            status__in=services.ACTIVE_STATUSES,
+            end__gt=now,
+        )
+        .order_by("start", "pk")[:5]
+    )
+    summary = context["summary"]
+    unused = None
+    if summary["available"] is not None and summary["reserved"] is not None:
+        unused = summary["available"] + summary["reserved"]
+    context.update(
+        {
+            "learner": learner,
+            "lessons": lessons,
+            "upcoming": upcoming,
+            "has_learner": True,
+            "unused": unused,
+        }
+    )
+    return render(request, "timetable/learner_day.html", context)
+
+
+@require_role("admin", "instructor", "learner")
+@require_safe
+def history(request, learner_id):
+    role = role_of(request.user)
+    if role == "admin":
+        learner = get_object_or_404(Learner, pk=learner_id)
+    elif role == "learner":
+        learner = get_object_or_404(Learner, pk=learner_id, user=request.user)
+    else:
+        instructor = Instructor.objects.filter(user=request.user).first()
+        if instructor is None:
+            raise PermissionDenied
+        learner = get_object_or_404(Learner, pk=learner_id)
+        assigned = Lesson.objects.filter(
+            learner=learner,
+            instructor=instructor,
+            status__in=services.ACTIVE_STATUSES,
+        ).exists()
+        if not assigned:
+            raise PermissionDenied
+    lessons = (
+        Lesson.objects.filter(learner=learner, status=Lesson.Status.COMPLETED)
+        .select_related("instructor", "vehicle")
+        .order_by("-start", "-pk")
+    )
+    return render(
+        request,
+        "timetable/history.html",
+        {"learner": learner, "lessons": lessons, "role": role},
+    )
+
+
+@require_role("admin")
+@require_POST
+def book(request):
+    form = BookingForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    data = form.cleaned_data
+    try:
+        lesson = services.create_lesson(
+            learner_id=data["learner"].pk,
+            instructor_id=data["instructor"].pk,
+            vehicle_id=data["vehicle"].pk,
+            date=data["date"],
+            start_time=data["start_time"],
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        local = timezone.localtime(lesson.start)
+        messages.success(request, f"Lesson booked for {local:%Y-%m-%d %H:%M}.")
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def move(request, lesson_id):
+    form = MoveForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    data = form.cleaned_data
+    try:
+        services.move_lesson(
+            lesson_id=lesson_id,
+            instructor_id=data["instructor"].pk,
+            vehicle_id=data["vehicle"].pk,
+            date=data["date"],
+            start_time=data["start_time"],
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Lesson updated.")
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def cancel(request, lesson_id):
+    try:
+        lesson = services.cancel_lesson(lesson_id=lesson_id, school=False)
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Lesson marked {lesson.get_status_display().lower()}.")
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def release(request, lesson_id):
+    form = ReleaseForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    try:
+        services.cancel_lesson(
+            lesson_id=lesson_id,
+            school=True,
+            reason=form.cleaned_data["reason"],
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Lesson released without charging the learner.")
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def resolve(request, lesson_id):
+    form = ResolveForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    data = form.cleaned_data
+    try:
+        services.resolve_disruption(
+            lesson_id=lesson_id,
+            vehicle_id=data["vehicle"].pk,
+            instructor_id=data["instructor"].pk,
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Lesson reassigned and confirmed.")
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def leave(request):
+    form = LeaveForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    data = form.cleaned_data
+    try:
+        _leave, _created, impacted = services.mark_instructor_leave(
+            instructor_id=data["instructor"].pk,
+            date=data["date"],
+            reason=data["reason"],
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            f"{impacted and len(impacted) or 0} booking(s) flagged for reassignment.",
+        )
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def outage(request):
+    form = OutageForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    data = form.cleaned_data
+    try:
+        _outage, created, impacted = services.mark_vehicle_unavailable(
+            vehicle_id=data["vehicle"].pk,
+            ends_at=data["ends_at"],
+            reason=data["reason"],
+            reported_by=request.user,
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        prefix = "Vehicle marked unavailable" if created else "Vehicle already unavailable"
+        messages.success(
+            request,
+            f"{prefix}; {len(impacted)} booking(s) need reassignment.",
+        )
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def close_outage(request, outage_id):
+    try:
+        outage_record = services.close_outage(outage_id=outage_id)
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            f"{outage_record.vehicle.code} outage closed. Unresolved lessons stay open.",
+        )
+    return _back_to_day(request)
+
+
+@require_role("instructor")
+@require_POST
+def breakdown(request, lesson_id):
+    try:
+        outage_record, created, impacted = services.report_breakdown(
+            user=request.user,
+            lesson_id=lesson_id,
+            reason=request.POST.get("reason", ""),
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        prefix = "Breakdown recorded" if created else "Breakdown already recorded"
+        messages.success(
+            request,
+            f"{prefix} for {outage_record.vehicle.code}; "
+            f"{len(impacted)} booking(s) need reassignment.",
+        )
+    return _back_to_day(request)
+
+
+@require_role("instructor")
+@require_POST
+def complete(request, lesson_id):
+    form = CompleteForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _back_to_day(request)
+    data = form.cleaned_data
+    try:
+        services.complete_lesson(
+            lesson_id=lesson_id,
+            user=request.user,
+            skill=data["skill"],
+            rating=data["rating"],
+            note=data["note"],
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Lesson completed and progress saved.")
+    return _back_to_day(request)

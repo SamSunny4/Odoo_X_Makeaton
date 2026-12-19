@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load core_money %}
+{% block title %}Courses{% endblock %}
+{% block content %}
+<h1>Driving courses</h1>
+<div class="grid">
+  {% for course in courses %}
+    <article class="panel">
+      <h2>{{ course.label }}</h2>
+      <strong>{{ course.price_paise|rupees }}</strong>
+      <p>{{ course.included }} lesson{{ course.included|pluralize }} × {{ course.minutes }} min</p>
+      <p>{{ course.inclusions }}</p>
+    </article>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Progress · {{ learner.name }}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
+<h1>Progress · {{ learner.name }}</h1>
+<p><a href="{% url 'timetable:day' %}">Back to timetable</a></p>
+<section class="panel">
+  <h2>Completed lessons</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date</th><th>Instructor</th><th>Vehicle</th><th>Skill</th><th>Rating</th><th>Note</th></tr></thead>
+      <tbody>
+      {% for lesson in lessons %}
+        <tr>
+          <td>{{ lesson.start|date:"D d M Y H:i" }}</td>
+          <td>{{ lesson.instructor.code }}</td>
+          <td>{{ lesson.vehicle.code }}</td>
+          <td>{{ lesson.skill }}</td>
+          <td>{{ lesson.rating }}/5</td>
+          <td>{{ lesson.note }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No completed lessons yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

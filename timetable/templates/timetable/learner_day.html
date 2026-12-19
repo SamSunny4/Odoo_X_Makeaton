@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}My schedule{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
+<h1>My schedule</h1>
+{% if not has_learner %}
+  <p class="panel">No learner record is linked to this account yet.</p>
+{% else %}
+<p class="muted">Unresolved lessons: {{ summary.unresolved }}</p>
+<section class="panel">
+  <h2>Lesson credits</h2>
+  <p>Available: <strong>{{ summary.available }}</strong> · Reserved: <strong>{{ summary.reserved }}</strong> · Used: <strong>{{ summary.used }}</strong> · Unused: <strong>{{ unused }}</strong></p>
+  <p>Next lesson: <strong>{{ summary.next_lesson|default:"None booked" }}</strong></p>
+  <p>Pickup: {{ learner.pickup|default:"—" }} · Preferred time: {{ learner.preferred_time|default:"—" }}</p>
+  <p><a href="{% url 'timetable:history' learner.pk %}">My progress</a></p>
+</section>
+
+<section class="panel">
+  <h2>Upcoming</h2>
+  <ul>
+    {% for lesson in upcoming %}
+      <li>{{ lesson.start|date:"D d M Y H:i" }}–{{ lesson.end|date:"H:i" }} · {{ lesson.instructor.name }} · {{ lesson.vehicle.code }} · <span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.disruption_reason %} — {{ lesson.disruption_reason }}{% endif %}</li>
+    {% empty %}
+      <li>No upcoming lessons.</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="panel">
+  <h2>Day view</h2>
+  <form method="get" class="tt-fields">
+    <p><label for="learner-date">Date</label><input id="learner-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}"></p>
+    <p><button class="btn" type="submit">Show day</button></p>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Time</th><th>Instructor</th><th>Vehicle</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for lesson in lessons %}
+        <tr>
+          <td>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</td>
+          <td>{{ lesson.instructor.name }} ({{ lesson.instructor.code }})</td>
+          <td>{{ lesson.vehicle.code }}</td>
+          <td><span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.disruption_reason %}<div class="muted">{{ lesson.disruption_reason }}</div>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4">No lessons on this day.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

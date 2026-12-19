@@ -1,0 +1,25 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+test-results/
+playwright-report/
+screenshots/
+
+# Local state for each checkout
+.local/
+.env
+.env.*
+local_settings.py
+*.sqlite*
+*.db
+*.db-*
+media/
+uploads/
+logs/
+*.log

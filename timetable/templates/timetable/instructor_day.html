@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}My schedule{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">
+<h1>My schedule · {{ instructor.code }}</h1>
+<p class="muted">Shift {{ instructor.shift_start|time:"H:i" }}–{{ instructor.shift_end|time:"H:i" }} · Unresolved: {{ summary.unresolved }}</p>
+
+<section class="panel">
+  <form method="get" class="tt-fields">
+    <p><label for="day-date">Date</label><input id="day-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}"></p>
+    <p><button class="btn" type="submit">Show day</button></p>
+  </form>
+</section>
+
+<div class="tt-stack">
+<section class="panel">
+  <h2>Lessons on {{ selected_date|date:"D d M Y" }}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Time</th><th>Learner</th><th>Pickup</th><th>Requests</th><th>Vehicle</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for lesson in lessons %}
+        <tr>
+          <td>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</td>
+          <td>{{ lesson.learner.name }}{% if lesson.status == "booked" or lesson.status == "needs_reschedule" %}<div><a href="{% url 'timetable:history' lesson.learner.pk %}">Progress</a></div>{% endif %}</td>
+          <td>{{ lesson.learner.pickup|default:"—" }}</td>
+          <td>{{ lesson.learner.preferred_time|default:"—" }}{% if lesson.learner.instructor_preference %}<div class="muted">Instructor: {{ lesson.learner.instructor_preference }}</div>{% endif %}</td>
+          <td>{{ lesson.vehicle.code }}</td>
+          <td><span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>{% if lesson.disruption_reason %}<div class="muted">{{ lesson.disruption_reason }}</div>{% endif %}</td>
+          <td>
+            {% if lesson.status == "booked" and lesson.end > now %}
+              <form method="post" action="{% url 'timetable:breakdown' lesson.pk %}" class="tt-actions">
+                {% csrf_token %}
+                <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+                <label>Breakdown note <input type="text" name="reason" maxlength="160" placeholder="Car will not start"></label>
+                <button class="btn" type="submit">Report vehicle breakdown</button>
+              </form>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">No lessons assigned for this day.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Ended lessons awaiting completion</h2>
+  {% for lesson in pending_completion %}
+    <article class="panel tt-stack">
+      <div>
+        <strong>{{ lesson.start|date:"D d M Y H:i" }}–{{ lesson.end|date:"H:i" }}</strong> ·
+        {{ lesson.learner.name }} · {{ lesson.vehicle.code }}
+      </div>
+      <form method="post" action="{% url 'timetable:complete' lesson.pk %}" class="tt-fields">
+        {% csrf_token %}
+        <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+        <p><label>Skill <input type="text" name="skill" maxlength="100" required></label></p>
+        <p><label>Rating
+          <select name="rating" required>
+            {% for value in "12345" %}<option value="{{ value }}">{{ value }}</option>{% endfor %}
+          </select>
+        </label></p>
+        <p><label>Short note <textarea name="note" rows="2" maxlength="400" required></textarea></label></p>
+        <p><button class="btn" type="submit">Save completion</button></p>
+      </form>
+    </article>
+  {% empty %}
+    <p>No ended lessons are waiting for completion.</p>
+  {% endfor %}
+</section>
+</div>
+{% endblock %}

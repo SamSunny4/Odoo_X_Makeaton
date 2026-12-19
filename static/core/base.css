@@ -1,0 +1,26 @@
+:root {
+  font: 100%/1.5 system-ui, sans-serif;
+  color: #182c39;
+  background: #f4f6f7;
+}
+body { margin: 0; }
+.shell { width: min(92%, 70rem); margin-inline: auto; }
+.site-header { background: #142d3c; }
+.site-header nav { display: flex; align-items: center; gap: 1rem; padding-block: .8rem; }
+.site-header a { color: white; }
+.brand { margin-right: auto; font-size: 1.35rem; font-weight: 800; text-decoration: none; }
+.notice { color: #465965; font-size: .9rem; }
+.panel { background: white; border: 1px solid #d4dee2; border-radius: .7rem; padding: 1.25rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
+.grid a { color: #075b52; font-weight: 650; }
+.panel h1, .panel h2 { margin-top: 0; }
+.panel h2 { font-size: 1.2rem; }
+.btn { display: inline-block; border: 0; border-radius: .4rem; font: inherit; font-weight: 600; padding: .65rem 1rem; background: #09675b; color: white; cursor: pointer; }
+.btn:hover { background: #095248; }
+:focus-visible { outline: 3px solid #d97706; outline-offset: 3px; }
+.sign-in { max-width: 23rem; margin: 2rem auto; }
+.sign-in input { box-sizing: border-box; width: 100%; font: inherit; padding: .55rem; }
+.table-wrap { overflow-x: auto; }
+.badge { padding: .2rem .6rem; border-radius: 1rem; background: #e0f3eb; color: #095248; }
+.warning { background: #fff4d8; color: #774200; }
+.error, .errorlist { color: #9c2323; }
