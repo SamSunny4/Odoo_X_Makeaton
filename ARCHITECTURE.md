@@ -60,9 +60,9 @@ URL (urls.py) → View (views.py: auth/role/CSRF) → Form/Validator (forms.py, 
 | **Routing & config** | Global URLs, settings, `DEBUG = False`, per-checkout session/CSRF cookie names | `config/urls.py`, `config/settings.py`, `config/wsgi.py` |
 | **Auth & roles** | Single-group RBAC (`admin`, `instructor`, `learner`) via `@require_role(...)` | `core/roles.py` |
 | **Domain data** | Shared courses, money formatting, `Learner`, `Instructor`, `Vehicle` | `core/courses.py`, `core/models.py`, `core/templatetags/core_money.py` |
-| **Office & ledger** | Registration, OTP (`offline` / `firebase`), intake, atomic enrolment, exact integer-paise charges/payments (`confirmed` / `demo` / `reversed`), audited voids/reversals, licence date clamping, callbacks, landing-page chatbox endpoint (`/chat/`) | `office/models.py`, `office/services.py`, `office/forms.py`, `office/validators.py`, `office/otp.py`, `office/views.py` |
+| **Office & ledger** | Registration, OTP (`offline` / `firebase`), intake, atomic enrolment, exact integer-paise charges/payments (`confirmed` / `demo` / `reversed`), audited voids/reversals, `Installment` milestones with FIFO allocation & overdue alerts, optional inclusive GST breakup helper, licence date clamping, callbacks, landing-page chatbox endpoint (`/chat/`) | `office/models.py`, `office/services.py`, `office/forms.py`, `office/validators.py`, `office/otp.py`, `office/views.py` |
 | **Timetable & fleet** | Daily/week schedule, optional move proposals, conflict & pickup-buffer checks, optimistic-lock `version` checks, `InstructorBlock` emergency unavailability, overdue outcome review queue, `ContactAttempt` call tracking, 3-hour cancel rule, breakdown recovery, RTO test checklists & post-test odometer/issue reporting (with demo mode preview), vehicle and instructor onboarding checks, weighted equalisation, fleet economics | `timetable/models.py`, `timetable/services.py`, `timetable/recovery.py`, `timetable/leave_views.py`, `timetable/fleet.py`, `timetable/views.py`, `timetable/fleet_views.py` |
-| **Academy** | Learner bookings and account recovery, quizzes, family links, private files, tests, schedule updates, call import and reporting | `academy/booking.py`, `academy/learning.py`, `academy/mock.py`, `academy/alerts.py`, `academy/intake.py`, `academy/operations.py` |
+| **Academy** | Learner bookings and account recovery, quizzes, family links, private files, printable Digital Lesson Card & advisory test readiness gate, tests, schedule updates, call import and reporting | `academy/booking.py`, `academy/learning.py`, `academy/lesson_card.py`, `academy/mock.py`, `academy/alerts.py`, `academy/intake.py`, `academy/operations.py` |
 | **Learner portraits** | Bounded uploads, private portrait access, replacement and course closure | `core/uploads.py`, `academy/portraits.py`, `academy/learning.py`, `office/views.py`, `timetable/services.py` |
 | **Revenue** | Office-only totals, period comparison, chart intervals and CSV export | `core/views.py`, `office/services.py`, `office/revenue.py`, `core/templates/core/revenue.html`, `core/static/core/revenue.js` |
 | **UI & theming** | Shared layout, dark/light toggle, responsive mobile tab bar, shared public and dashboard themes | `templates/base.html`, `static/core/base.css`, `static/core/theme.js`, `office/static/office/landing.css` |
@@ -79,6 +79,7 @@ erDiagram
     Learner ||--o{ TestAttempt : attempts
     Learner ||--o{ Attendance : attends
     Learner ||--o{ Quiz : takes
+    Learner ||--o{ SkillMilestone : "tracks skills"
     Learner ||--o| Review : writes
     Learner ||--o| FamilyAccess : shares
     Learner ||--o{ EnrolmentFile : supplies
@@ -87,6 +88,7 @@ erDiagram
     Lesson |o--o{ Fine : attributed
     Learner ||--o{ Charge : "billed"
     Learner ||--o{ Payment : "pays"
+    Learner ||--o{ Installment : "milestones"
     Learner ||--o{ Callback : "follow-up"
     Learner ||--o{ Lesson : "books"
 
@@ -112,8 +114,10 @@ erDiagram
 ### Booking and ledger rules
 
 - SQLite uses `IMMEDIATE` transactions. Booking checks and writes run together so competing reservations see the latest committed schedule.
-- A paid lesson uses a credit. Free trials and test-car reservations occupy time without spending paid lesson credits. Slot checks cover shifts, leave, pickup time, learner availability, vehicle eligibility, outages and conflicting reservations. See [school operations](docs/operations.md) for cancellation and recovery rules.
-- Charge and payment amounts use integer paise. Unique request keys protect against duplicate submissions (including `Fuel` and `Fine`). Each learner can have one initial charge. Extra charges and additional credits are recorded together (and reopen `completed` courses). `Payment.status` keeps `demo` checkouts and `reversed` entries out of balances, collections, and revenue; voided charges are similarly excluded.
+- A paid lesson uses a credit. Free trials and test-car reservations occupy time without spending paid lesson credits. Slot checks cover shifts, leave, pickup time, learner availability, vehicle eligibility, outages and conflicting reservations. Lessons are booked individually; a recurring batch / course auto-scheduler is not yet implemented. See [school operations](docs/operations.md) for cancellation and recovery rules.
+- Charge, payment, and installment amounts use integer paise. Unique request keys protect against duplicate submissions (including `Fuel` and `Fine`). Each learner can have one initial charge. Extra charges and additional credits are recorded together (and reopen `completed` courses). `Payment.status` keeps `demo` checkouts and `reversed` entries out of balances, collections, revenue, and FIFO installment allocation; voided charges are similarly excluded.
+- `enrol_learner()` creates default `Installment` milestones once (50/50 split with a lesson-number trigger for Car/Two-Wheeler courses; 100% due on enrolment for Refresher). `gst_breakdown()` computes an optional, informational inclusive GST split (`5%`, `12%`, or `18%`) separating taxable school services from exempt `gov` fees using exact integer paise rounding without altering stored ledger totals.
+- `SkillMilestone` rows track per-course `CURRICULUM` progress (`core/courses.py`). `complete_lesson()` and `resolve_lesson_outcome(outcome="taught")` promote matching milestones monotonically. `/academy/lesson-card/<pk>/` renders the printable card and objective `RTO test readiness` summary; `/academy/slots/<pk>/?purpose=test` displays it as an advisory banner.
 - Office booking/outcome mutations validate `version` tokens under `select_for_update()` inside `transaction.atomic()`. Optional office moves populate `Lesson.proposed_*` fields so the original confirmed booking and official RTO `test_date` remain intact until acceptance.
 - Completed lessons snapshot `instructor_rate_paise` at completion for stable historical payroll. `AccountAccess` and `InstructorProfile` record onboarding error details and confirmed invitation delivery timestamps.
 - Licence reminders use calendar months and clamp the day to the final valid day of the target month.
