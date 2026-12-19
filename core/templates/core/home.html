@@ -1,15 +1,69 @@
 {% extends "base.html" %}
+{% load core_money %}
 {% block title %}Home{% endblock %}
 {% block content %}
-<h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
-<nav class="grid" aria-label="Workspace">
-  <a class="panel" href="{% url 'timetable:day' %}">{% if role == "admin" %}Daily timetable{% else %}My schedule{% endif %}</a>
-  {% if role == "admin" %}
-    <a class="panel" href="{% url 'office:index' %}">Learner search</a>
-    <a class="panel" href="{% url 'office:collections' %}">Collections</a>
-  {% elif role == "learner" and user.learner %}
-    <a class="panel" href="{% url 'office:detail' user.learner.pk %}">My record</a>
-    <a class="panel" href="{% url 'timetable:history' user.learner.pk %}">My progress</a>
+<div class="workspace">
+  <header class="workspace-heading">
+    <h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
+    <time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }} · Pune</time>
+  </header>
+  {% if missing_profile %}
+    <p class="panel warning">No {{ role }} record is linked to this account. Contact the school office.</p>
+  {% else %}
+    {% if schedule.unresolved %}
+      <aside class="panel warning" role="status">
+        <strong>{{ schedule.unresolved }} lesson{{ schedule.unresolved|pluralize }} awaiting rescheduling.</strong>
+        {% if role == "admin" %}<a href="{% url 'timetable:day' %}">Review affected lessons</a>
+        {% elif role == "learner" %}The office will arrange a replacement. Your credit stays reserved.
+        {% else %}Check with the office before pickup.{% endif %}
+      </aside>
+    {% endif %}
+    <section class="panel next-lesson">
+      <div>
+        <h2>Next confirmed lesson</h2>
+        <p>{{ schedule.next_lesson|default:"No upcoming lesson booked" }}</p>
+        {% if role == "instructor" %}
+          <small>Your shift runs from {{ user.instructor.shift_start|time:"H:i" }} to {{ user.instructor.shift_end|time:"H:i" }}.</small>
+        {% endif %}
+      </div>
+      <a class="btn" href="{% url 'timetable:day' %}">{% if role == "admin" %}Daily timetable{% else %}My schedule{% endif %} →</a>
+    </section>
+    {% if role == "admin" %}
+      <div class="grid">
+        <section class="panel">
+          <h2>Learner records</h2>
+          {% if alerts != None %}
+            <p>{{ alerts }} licence alert{{ alerts|pluralize }}</p>
+          {% else %}
+            <p>Licence alerts unavailable</p>
+          {% endif %}
+          <a href="{% url 'office:index' %}">Learner search →</a>
+        </section>
+        <section class="panel">
+          <h2>Payments</h2>
+          <p>Check payments and outstanding balances.</p>
+          <a href="{% url 'office:collections' %}">Collections →</a>
+        </section>
+      </div>
+    {% elif role == "learner" %}
+      <div class="grid">
+        <section class="panel">
+          <h2>{{ user.learner.get_course_code_display }}</h2>
+          {% if unused != None %}
+            <p><strong class="figure">{{ unused }}</strong> unused lesson{{ unused|pluralize }}</p>
+            <p>{{ schedule.available }} available · {{ schedule.reserved }} reserved · {{ schedule.used }} used</p>
+          {% else %}
+            <p>Lesson credits unavailable</p>
+          {% endif %}
+          <a href="{% url 'timetable:history' user.learner.pk %}">My progress →</a>
+        </section>
+        <section class="panel">
+          <h2>Balance due</h2>
+          <p>{% if balance != None %}<strong class="figure">{{ balance|rupees }}</strong>{% else %}Balance unavailable{% endif %}</p>
+          <a href="{% url 'office:detail' user.learner.pk %}">My record →</a>
+        </section>
+      </div>
+    {% endif %}
   {% endif %}
-</nav>
+</div>
 {% endblock %}

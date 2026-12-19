@@ -8,11 +8,30 @@
   <link rel="stylesheet" href="{% static 'core/base.css' %}">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <nav class="shell" aria-label="Main">
-      <a class="brand" href="{% url 'office:landing' %}">FirstGear</a>
+      <a class="brand" href="{% url 'office:landing' %}">
+        <svg width="31" height="28" viewBox="0 0 31 28" aria-hidden="true" fill="currentColor">
+          <path d="M8 2h23l-2 6H6zM5 11h17l-2 6H3zM2 20h7l-2 6H0z"/>
+        </svg>FirstGear
+      </a>
       {% if user.is_authenticated %}
-        {% if role %}<a href="{% url 'home' %}">Home</a>{% endif %}
+        {% if role %}
+          <div class="nav-links">
+            <a href="{% url 'home' %}" {% if request.resolver_match.view_name == 'home' %}aria-current="page"{% endif %}>Home</a>
+            {% if role != "instructor" or user.instructor %}
+              <a href="{% url 'timetable:day' %}" {% if request.resolver_match.view_name == 'timetable:day' %}aria-current="page"{% endif %}>{% if role == "admin" %}Timetable{% else %}My schedule{% endif %}</a>
+            {% endif %}
+            {% if role == "admin" %}
+              <a href="{% url 'office:index' %}">Learners</a>
+              <a href="{% url 'office:collections' %}">Collections</a>
+            {% elif role == "learner" and user.learner %}
+              <a href="{% url 'timetable:history' user.learner.pk %}">Progress</a>
+              <a href="{% url 'office:detail' user.learner.pk %}">My record</a>
+            {% endif %}
+          </div>
+        {% endif %}
         <form action="{% url 'logout' %}" method="post">
           {% csrf_token %}
           <button class="btn" type="submit">Sign out</button>
@@ -22,7 +41,7 @@
       {% endif %}
     </nav>
   </header>
-  <main class="shell">
+  <main class="shell" id="main">
     <p class="notice">Local demo · Use fictional data only.</p>
     {% for message in messages %}
       <p class="panel {{ message.tags }}" role="status">{{ message }}</p>

@@ -1,6 +1,34 @@
 # FirstGear
 
-Local driving school demo for Pune. Use fictional data only. The shared baseline includes sign-in, role navigation, the course list and the demo roster. Office and timetable workflows are placeholders at this checkpoint.
+Local driving school demo for Pune. Use fictional data only. The timetable includes bookings, credits, progress and breakdown recovery. Role dashboards use the timetable and office summaries. The office workflow lives on `fg/antigravity` until the developer merges it. A missing balance displays as unavailable.
+
+## Review both branches locally
+
+This workspace has linked worktrees in the main checkout's ignored `.local/FirstGear-Codex` and `.local/FirstGear-Antigravity`. From the Codex worktree use the following commands.
+
+```powershell
+.\.venv\Scripts\python.exe relay.py status
+.\.venv\Scripts\python.exe -m integration_tests.review
+```
+
+The review command exports the committed Codex project and Antigravity's committed `office/` to a new ignored folder named for both revisions. It runs checks, migrations, two seeds and the full suite, then prints a local start command. Open the review folder's own `.local/` for its temporary passwords. Reuse the same folder for the same revisions. The helper never overwrites an existing folder. This snapshot is for review only. Keep editing the feature worktrees.
+
+## Coordinate sessions
+
+Use [the Antigravity handoff](ANTIGRAVITY.md) for the office worktree. Run the same relay script from each session's own current directory. From Antigravity, use `..\FirstGear-Codex\relay.py` in place of `relay.py`.
+
+```powershell
+.\.venv\Scripts\python.exe relay.py status --after 3
+.\.venv\Scripts\python.exe relay.py send "Please verify the latest checkpoint."
+```
+
+Run `update TASK working|blocked|done "note"` with one state from the owning branch. Include paths, test results, visible changes and blockers. Messages and task updates share one local SQLite log in the main checkout at `.local/relay.sqlite3`. Git supplies the current branch and commit. This is a cooperative log for trusted local sessions. Check it at each checkpoint. It cannot wake a stopped agent, run commands or merge branches. Never post credentials or learner data.
+
+## Two-minute demo
+
+Use a freshly seeded combined review and three browser profiles. As office staff, find Demo Trial, enrol in Car Learner, record ₹3,750 and book tomorrow at 07:45 with I01 and CAR02. Confirm the ₹3,750 balance. This learner has no login.
+
+Switch to the instructor and open tomorrow's schedule. Report the 07:00 CAR07 breakdown. In the office timetable, confirm the suggested vehicle. Refresh the instructor and Demo Learner schedules and check that they agree. As instructor, complete yesterday's pending lesson with a short practice note. The learner now sees the note, 8 unused lessons (7 available and 1 reserved), and the seeded ₹3,750 balance.
 
 ## Start a checkout
 
@@ -46,4 +74,4 @@ Follow the [shared contract](plan/00_Shared_Contract.md). Generate migrations on
 
 ## Remove a disposable demo
 
-Stop the server with Ctrl+C. Verify the checkout and confirm its data can be discarded. Delete only the disposable `db.sqlite3` and its sidecars, the three demo password files and `.local/secret-key`. Check for any demo logs and screenshots separately. Repeat for each checkout after judging as described in the [privacy plan](plan/04_Privacy_and_Security.md). Recreate the demo with `migrate` and `seed_demo`. There is no automatic cleanup or public reset route.
+Stop the server with Ctrl+C. Verify the checkout and confirm its data can be discarded. Delete only the disposable `db.sqlite3` and its sidecars, the three demo password files and `.local/secret-key`. Check for any demo logs and screenshots separately. Repeat for each checkout and review copy after judging as described in the [privacy plan](plan/04_Privacy_and_Security.md). Keep the main `.local/` directory intact because it also holds linked worktrees and the relay. Recreate the demo with `migrate` and `seed_demo`. There is no automatic cleanup or public reset route.
