@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Callbacks{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'office/office.css' %}">
+<div class="office-stack">
+  <div class="office-header-row">
+    <div>
+      <h1>Manual follow-up callbacks</h1>
+      <p class="office-meta">Office reminders for enquiry and driving licence renewal calls. No automatic dialling, recording, or messaging. A learner's licence expiry is not a driving licence renewal date.</p>
+    </div>
+    <div class="office-actions">
+      <a class="btn office-btn-secondary" href="{% url 'office:index' %}">Learner search</a>
+      <a class="btn office-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="office-meta">Overdue</p>
+      <p class="office-kpi">{{ counts.overdue }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Due today ({{ today|date:"d M Y" }})</p>
+      <p class="office-kpi">{{ counts.due_today }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Upcoming</p>
+      <p class="office-kpi">{{ counts.upcoming }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Reached / Declined</p>
+      <p class="office-kpi">{{ counts.history }}</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="overdue-heading">
+    <h2 id="overdue-heading">Overdue callbacks ({{ counts.overdue }})</h2>
+    {% if overdue %}
+      <div class="table-wrap">
+        <table class="office-table">
+          <thead>
+            <tr>
+              <th scope="col">Learner</th>
+              <th scope="col">Phone</th>
+              <th scope="col">Reason</th>
+              <th scope="col">Due date</th>
+              <th scope="col">Status</th>
+              <th scope="col">Update outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cb in overdue %}
+              <tr>
+                <td>
+                  <a href="{% url 'office:detail' cb.learner_id %}"><strong>{{ cb.learner.name }}</strong></a>
+                  {% if cb.note %}<div class="office-meta">{{ cb.note }}</div>{% endif %}
+                </td>
+                <td>{{ cb.learner.phone }}</td>
+                <td>{{ cb.get_reason_display }}</td>
+                <td><span class="badge office-badge-danger">{{ cb.due_date|date:"d M Y" }}</span></td>
+                <td><span class="badge warning">{{ cb.get_outcome_display }}</span></td>
+                <td>
+                  <div class="office-cb-actions">
+                    <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="outcome" value="reached">
+                      <button class="btn office-btn-sm" type="submit">Reached</button>
+                    </form>
+                    <form class="office-cb-retry" action="{% url 'office:callback_update' cb.pk %}" method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="outcome" value="retry">
+                      <label class="sr-only" for="overdue-due-{{ cb.pk }}" style="position:absolute;left:-9999px;">New due date</label>
+                      <input id="overdue-due-{{ cb.pk }}" type="date" name="due_date" value="{{ today|date:'Y-m-d' }}">
+                      <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
+                    </form>
+                    <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="outcome" value="declined">
+                      <button class="btn office-btn-danger office-btn-sm" type="submit">Decline</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="office-meta">No overdue callbacks.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="due-today-heading">
+    <h2 id="due-today-heading">Due today ({{ counts.due_today }})</h2>
+    {% if due_today %}
+      <div class="table-wrap">
+        <table class="office-table">
+          <thead>
+            <tr>
+              <th scope="col">Learner</th>
+              <th scope="col">Phone</th>
+              <th scope="col">Reason</th>
+              <th scope="col">Due date</th>
+              <th scope="col">Status</th>
+              <th scope="col">Update outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cb in due_today %}
+              <tr>
+                <td>
+                  <a href="{% url 'office:detail' cb.learner_id %}"><strong>{{ cb.learner.name }}</strong></a>
+                  {% if cb.note %}<div class="office-meta">{{ cb.note }}</div>{% endif %}
+                </td>
+                <td>{{ cb.learner.phone }}</td>
+                <td>{{ cb.get_reason_display }}</td>
+                <td><span class="badge warning">{{ cb.due_date|date:"d M Y" }}</span></td>
+                <td><span class="badge office-badge-muted">{{ cb.get_outcome_display }}</span></td>
+                <td>
+                  <div class="office-cb-actions">
+                    <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="outcome" value="reached">
+                      <button class="btn office-btn-sm" type="submit">Reached</button>
+                    </form>
+                    <form class="office-cb-retry" action="{% url 'office:callback_update' cb.pk %}" method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="outcome" value="retry">
+                      <label class="sr-only" for="today-due-{{ cb.pk }}" style="position:absolute;left:-9999px;">New due date</label>
+                      <input id="today-due-{{ cb.pk }}" type="date" name="due_date" value="{{ cb.due_date|date:'Y-m-d' }}">
+                      <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
+                    </form>
+                    <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="outcome" value="declined">
+                      <button class="btn office-btn-danger office-btn-sm" type="submit">Decline</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="office-meta">No callbacks due today.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="new-callback-heading">
+    <h2 id="new-callback-heading">Schedule follow-up callback</h2>
+    <p class="office-meta">Set the due date manually using fictional contact tokens only.</p>
+    <form class="office-form" action="{% url 'office:callback_create' %}" method="post" novalidate>
+      {% csrf_token %}
+      {% if create_form.non_field_errors %}
+        <div class="office-danger-box" role="alert">{{ create_form.non_field_errors }}</div>
+      {% endif %}
+      <div class="office-split">
+        {% for field in create_form %}
+          {% if field.is_hidden %}
+            {{ field }}
+          {% else %}
+            <div class="office-field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="office-actions">
+        <button class="btn" type="submit">Schedule callback</button>
+      </div>
+    </form>
+  </section>
+
+  <div class="office-split">
+    <section class="panel" aria-labelledby="upcoming-heading">
+      <h2 id="upcoming-heading">Upcoming ({{ counts.upcoming }})</h2>
+      {% if upcoming %}
+        <div class="table-wrap">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">Learner</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Due</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for cb in upcoming %}
+                <tr>
+                  <td><a href="{% url 'office:detail' cb.learner_id %}"><strong>{{ cb.learner.name }}</strong></a></td>
+                  <td>{{ cb.get_reason_display }}</td>
+                  <td>{{ cb.due_date|date:"d M Y" }}</td>
+                  <td><span class="badge office-badge-muted">{{ cb.get_outcome_display }}</span></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta">No upcoming callbacks scheduled.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="history-heading">
+      <h2 id="history-heading">Reached &amp; declined ({{ counts.history }})</h2>
+      <p class="office-meta">Declined callbacks stop active reminders and stay here for reference only.</p>
+      {% if history %}
+        <div class="table-wrap">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">Learner</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Due</th>
+                <th scope="col">Outcome</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for cb in history %}
+                <tr>
+                  <td><a href="{% url 'office:detail' cb.learner_id %}"><strong>{{ cb.learner.name }}</strong></a></td>
+                  <td>{{ cb.get_reason_display }}</td>
+                  <td>{{ cb.due_date|date:"d M Y" }}</td>
+                  <td>
+                    <span class="badge{% if cb.outcome == 'declined' %} office-badge-danger{% endif %}">
+                      {{ cb.get_outcome_display }}
+                    </span>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta">No completed or declined callbacks yet.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

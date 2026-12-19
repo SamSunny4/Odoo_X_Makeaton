@@ -1,0 +1,401 @@
+{% extends "base.html" %}
+{% load core_money static %}
+{% block title %}{{ learner.name }}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'office/office.css' %}">
+<div class="office-stack">
+  <div class="office-header-row">
+    <div>
+      <h1>{{ learner.name }}</h1>
+      <p class="office-meta">
+        <span class="badge{% if learner.stage != 'enrolled' %} office-badge-muted{% endif %}">{{ learner.get_stage_display }}</span>
+        · {{ course.label }}
+        · Source: {{ learner.get_source_display }}
+        · Phone: {{ learner.phone }}
+      </p>
+    </div>
+    {% if is_admin %}
+      <div class="office-actions">
+        <a class="btn office-btn-secondary" href="{% url 'office:callbacks' %}">Callbacks</a>
+        <a class="btn office-btn-secondary" href="{% url 'office:index' %}">All learners</a>
+        <a class="btn office-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="office-meta">Total charged</p>
+      <p class="office-kpi">{{ totals.charged_paise|rupees }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Total collected</p>
+      <p class="office-kpi">{{ totals.collected_paise|rupees }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Balance due</p>
+      <p class="office-kpi">{{ totals.outstanding_paise|rupees }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Lesson entitlement</p>
+      <p class="office-kpi">{{ entitled_lessons }}</p>
+      {% if learner.stage == "enrolled" %}
+        <p class="office-meta">{{ included_lessons }} included + {{ learner.added_credits }} added</p>
+      {% else %}
+        <p class="office-meta">No credits until enrolled</p>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if licence_status.warnings %}
+    <div class="office-alert-box warning" role="alert">
+      <strong>Licence reminders</strong>
+      <ul>
+        {% for item in licence_status.warnings %}
+          <li>{{ item.message }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <div class="office-split">
+    <section class="panel" aria-labelledby="intake-heading">
+      <h2 id="intake-heading">Learner details</h2>
+      {% if is_admin %}
+        <form class="office-form" action="{% url 'office:intake_update' learner.pk %}" method="post" novalidate>
+          {% csrf_token %}
+          {% if intake_form.non_field_errors %}
+            <div class="office-danger-box" role="alert">{{ intake_form.non_field_errors }}</div>
+          {% endif %}
+          {% for field in intake_form %}
+            {% if field.field.widget.input_type == "checkbox" %}
+              <div class="office-field">
+                <label class="office-checkbox" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% else %}
+              <div class="office-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+          <div class="office-actions">
+            <button class="btn" type="submit">Update details</button>
+          </div>
+        </form>
+
+        {% if learner.stage != "enrolled" %}
+          <hr>
+          <h3>Conversion</h3>
+          <p class="office-meta">Trial requests create no charge or credit. Enrolling prices the course on the server ({{ course.price_paise|rupees }} for {{ course.label }}) once.</p>
+          <div class="office-actions">
+            {% if learner.stage == "enquiry" %}
+              <form action="{% url 'office:stage' learner.pk %}" method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="mark_trial">
+                <button class="btn office-btn-secondary" type="submit">Mark trial requested</button>
+              </form>
+            {% endif %}
+            <form action="{% url 'office:stage' learner.pk %}" method="post">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="enrol">
+              <input type="hidden" name="request_key" value="{{ enrol_request_key }}">
+              <button class="btn" type="submit">Enrol in {{ course.label }} ({{ course.price_paise|rupees }})</button>
+            </form>
+          </div>
+        {% else %}
+          <p class="office-note">Course and stage are locked after enrolment.</p>
+        {% endif %}
+      {% else %}
+        <dl class="office-dl">
+          <dt>Course</dt><dd>{{ course.label }}</dd>
+          <dt>Stage</dt><dd>{{ learner.get_stage_display }}</dd>
+          <dt>Preferred time</dt><dd>{{ learner.preferred_time|default:"—" }}</dd>
+          <dt>Pickup point</dt><dd>{{ learner.pickup|default:"—" }}</dd>
+          <dt>Instructor pref.</dt><dd>{{ learner.instructor_preference|default:"—" }}</dd>
+          <dt>Learner's licence</dt><dd>{% if learner.has_ll %}Yes{% else %}No / pending{% endif %}</dd>
+        </dl>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="licence-heading">
+      <h2 id="licence-heading">Documents &amp; learner's licence</h2>
+      <p class="office-meta">Checkboxes confirm staff workflow only. No document numbers, scans, or uploads are stored. Dates are brief-based reminders, not RTO approval.</p>
+      <dl class="office-dl">
+        <dt>Earliest test (+30 days)</dt>
+        <dd>{% if licence_status.pending %}Pending{% else %}{{ licence_status.earliest_test_date|date:"d M Y" }}{% endif %}</dd>
+        <dt>Demo expiry (+6 months)</dt>
+        <dd>{% if licence_status.pending %}Pending{% else %}{{ licence_status.expiry_date|date:"d M Y" }}{% endif %}</dd>
+        {% if licence and licence.checked_at %}
+          <dt>Last checked</dt>
+          <dd>{{ licence.checked_at|date:"d M Y H:i" }}{% if licence.checked_by %} by {{ licence.checked_by.username }}{% endif %}</dd>
+        {% endif %}
+      </dl>
+
+      {% if is_admin %}
+        <form class="office-form" action="{% url 'office:licence' learner.pk %}" method="post" novalidate style="margin-top: .9rem;">
+          {% csrf_token %}
+          {% if licence_form.non_field_errors %}
+            <div class="office-danger-box" role="alert">{{ licence_form.non_field_errors }}</div>
+          {% endif %}
+          {% for field in licence_form %}
+            {% if field.field.widget.input_type == "checkbox" %}
+              <div class="office-field">
+                <label class="office-checkbox" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% else %}
+              <div class="office-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+          <div class="office-actions">
+            <button class="btn" type="submit">Save checklist &amp; dates</button>
+          </div>
+        </form>
+      {% else %}
+        <dl class="office-dl" style="margin-top: .75rem;">
+          <dt>ID seen</dt><dd>{% if licence and licence.id_seen %}Checked{% else %}Pending{% endif %}</dd>
+          <dt>Address proof seen</dt><dd>{% if licence and licence.address_proof_seen %}Checked{% else %}Pending{% endif %}</dd>
+          <dt>Photo seen</dt><dd>{% if licence and licence.photo_seen %}Checked{% else %}Pending{% endif %}</dd>
+          <dt>LL issue date</dt><dd>{% if licence and licence.ll_issue_date %}{{ licence.ll_issue_date|date:"d M Y" }}{% else %}Pending{% endif %}</dd>
+          <dt>Test date</dt><dd>{% if licence and licence.test_date %}{{ licence.test_date|date:"d M Y" }}{% else %}Not scheduled{% endif %}</dd>
+          <dt>Test result</dt><dd>{% if licence %}{{ licence.get_test_result_display }}{% else %}Pending{% endif %}</dd>
+        </dl>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="office-split">
+    <section class="panel" aria-labelledby="charges-heading">
+      <h2 id="charges-heading">Charges</h2>
+      {% if charges %}
+        <div class="table-wrap">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Description</th>
+                <th scope="col" class="office-num">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for charge in charges %}
+                <tr>
+                  <td>{{ charge.charged_on|date:"d M Y" }}</td>
+                  <td>{{ charge.label }}</td>
+                  <td class="office-num">{{ charge.amount_paise|rupees }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta">No charges recorded yet.</p>
+      {% endif %}
+
+      {% if is_admin and learner.stage == "enrolled" %}
+        <hr>
+        <h3>Add extra or refresher lesson</h3>
+        <p class="office-meta">Atomically adds one charge and one lesson credit.</p>
+        <form class="office-form" action="{% url 'office:extra' learner.pk %}" method="post" novalidate>
+          {% csrf_token %}
+          {% if extra_form.non_field_errors %}
+            <div class="office-danger-box" role="alert">{{ extra_form.non_field_errors }}</div>
+          {% endif %}
+          {% for field in extra_form %}
+            {% if field.is_hidden %}
+              {{ field }}
+            {% else %}
+              <div class="office-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+          <div class="office-actions">
+            <button class="btn office-btn-secondary" type="submit">Add charge &amp; 1 credit</button>
+          </div>
+        </form>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="payments-heading">
+      <h2 id="payments-heading">Payments collected</h2>
+      {% if payments %}
+        <div class="table-wrap">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Mode</th>
+                <th scope="col" class="office-num">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for payment in payments %}
+                <tr>
+                  <td>{{ payment.paid_on|date:"d M Y" }}</td>
+                  <td>{{ payment.get_mode_display }}</td>
+                  <td class="office-num">{{ payment.amount_paise|rupees }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta">No payments recorded yet.</p>
+      {% endif %}
+
+      {% if is_admin and learner.stage == "enrolled" %}
+        <hr>
+        <h3>Record payment</h3>
+        <p class="office-meta">Amount, mode, and date only. No card, bank, or UPI identifiers.</p>
+        <form class="office-form" action="{% url 'office:payment' learner.pk %}" method="post" novalidate>
+          {% csrf_token %}
+          {% if payment_form.non_field_errors %}
+            <div class="office-danger-box" role="alert">{{ payment_form.non_field_errors }}</div>
+          {% endif %}
+          {% for field in payment_form %}
+            {% if field.is_hidden %}
+              {{ field }}
+            {% else %}
+              <div class="office-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+          <div class="office-actions">
+            <button class="btn" type="submit">Record payment</button>
+          </div>
+        </form>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if is_admin %}
+    <section class="panel" aria-labelledby="callbacks-heading">
+      <div class="office-header-row">
+        <div>
+          <h2 id="callbacks-heading" style="margin: 0;">Manual follow-up callbacks</h2>
+          <p class="office-meta">Admin-only reminders. Set renewal follow-up dates manually — learner's licence expiry is not a driving licence renewal date.</p>
+        </div>
+        <a class="btn office-btn-secondary office-btn-sm" href="{% url 'office:callbacks' %}">Open all callbacks</a>
+      </div>
+      {% if callbacks %}
+        <div class="table-wrap" style="margin-top: .75rem;">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">Reason</th>
+                <th scope="col">Due date</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Note</th>
+                <th scope="col">Update</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for cb in callbacks %}
+                <tr>
+                  <td>{{ cb.get_reason_display }}</td>
+                  <td>
+                    {% if cb.outcome == "pending" or cb.outcome == "retry" %}
+                      {% if cb.due_date < today %}
+                        <span class="badge office-badge-danger">{{ cb.due_date|date:"d M Y" }} (overdue)</span>
+                      {% elif cb.due_date == today %}
+                        <span class="badge warning">{{ cb.due_date|date:"d M Y" }} (today)</span>
+                      {% else %}
+                        {{ cb.due_date|date:"d M Y" }}
+                      {% endif %}
+                    {% else %}
+                      {{ cb.due_date|date:"d M Y" }}
+                    {% endif %}
+                  </td>
+                  <td>
+                    <span class="badge{% if cb.outcome == 'declined' %} office-badge-danger{% elif cb.outcome == 'pending' or cb.outcome == 'retry' %} office-badge-muted{% endif %}">
+                      {{ cb.get_outcome_display }}
+                    </span>
+                  </td>
+                  <td>{{ cb.note|default:"—" }}</td>
+                  <td>
+                    {% if cb.outcome == "declined" %}
+                      <span class="office-meta">Reminders stopped</span>
+                    {% else %}
+                      <div class="office-cb-actions">
+                        {% if cb.outcome != "reached" %}
+                          <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="detail">
+                            <input type="hidden" name="outcome" value="reached">
+                            <button class="btn office-btn-sm" type="submit">Reached</button>
+                          </form>
+                        {% endif %}
+                        {% if cb.outcome != "retry" %}
+                          <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="detail">
+                            <input type="hidden" name="outcome" value="retry">
+                            <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
+                          </form>
+                        {% endif %}
+                        <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                          {% csrf_token %}
+                          <input type="hidden" name="next" value="detail">
+                          <input type="hidden" name="outcome" value="declined">
+                          <button class="btn office-btn-danger office-btn-sm" type="submit">Decline</button>
+                        </form>
+                      </div>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta" style="margin-top: .5rem;">No callbacks scheduled for this learner.</p>
+      {% endif %}
+
+      <hr>
+      <h3>Schedule callback</h3>
+      <form class="office-form" action="{% url 'office:callback_create' %}" method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="detail">
+        <input type="hidden" name="learner" value="{{ learner.pk }}">
+        <input type="hidden" name="request_key" value="{{ callback_form.request_key.value }}">
+        {% if callback_form.non_field_errors %}
+          <div class="office-danger-box" role="alert">{{ callback_form.non_field_errors }}</div>
+        {% endif %}
+        <div class="office-split">
+          <div class="office-field">
+            <label for="{{ callback_form.reason.id_for_label }}">{{ callback_form.reason.label }}</label>
+            {{ callback_form.reason }}
+            {% if callback_form.reason.errors %}<div class="error">{{ callback_form.reason.errors }}</div>{% endif %}
+          </div>
+          <div class="office-field">
+            <label for="{{ callback_form.due_date.id_for_label }}">{{ callback_form.due_date.label }}</label>
+            {{ callback_form.due_date }}
+            {% if callback_form.due_date.errors %}<div class="error">{{ callback_form.due_date.errors }}</div>{% endif %}
+          </div>
+          <div class="office-field">
+            <label for="{{ callback_form.note.id_for_label }}">{{ callback_form.note.label }}</label>
+            {{ callback_form.note }}
+            {% if callback_form.note.errors %}<div class="error">{{ callback_form.note.errors }}</div>{% endif %}
+          </div>
+        </div>
+        <div class="office-actions">
+          <button class="btn office-btn-secondary" type="submit">Schedule callback</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

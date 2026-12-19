@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load core_money static %}
+{% block title %}Collections{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'office/office.css' %}">
+<div class="office-stack">
+  <div class="office-header-row">
+    <div>
+      <h1>Collections by course</h1>
+      <p class="office-meta">Labeled as collections only — vehicle costs, salaries, and taxes are outside this demo. Enrolment alone never counts as money received.</p>
+    </div>
+    <div class="office-actions">
+      <a class="btn office-btn-secondary" href="{% url 'office:callbacks' %}">
+        Callbacks{% if actionable_callbacks %}<span class="office-badge-count">{{ actionable_callbacks }}</span>{% endif %}
+      </a>
+      <a class="btn office-btn-secondary" href="{% url 'office:index' %}">Learner search</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="office-meta">Total charged</p>
+      <p class="office-kpi">{{ totals.charged_paise|rupees }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Total collected</p>
+      <p class="office-kpi">{{ totals.collected_paise|rupees }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Outstanding balance</p>
+      <p class="office-kpi">{{ totals.outstanding_paise|rupees }}</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="by-course-heading">
+    <h2 id="by-course-heading">Summary by course</h2>
+    <div class="table-wrap">
+      <table class="office-table">
+        <thead>
+          <tr>
+            <th scope="col">Course</th>
+            <th scope="col" class="office-num">Enrolled</th>
+            <th scope="col" class="office-num">Charged</th>
+            <th scope="col" class="office-num">Collected</th>
+            <th scope="col" class="office-num">Outstanding</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in course_rows %}
+            <tr>
+              <td>{{ row.label }}</td>
+              <td class="office-num">{{ row.enrolled_count }}</td>
+              <td class="office-num">{{ row.charged_paise|rupees }}</td>
+              <td class="office-num">{{ row.collected_paise|rupees }}</td>
+              <td class="office-num">{{ row.outstanding_paise|rupees }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="unpaid-heading">
+    <h2 id="unpaid-heading">Unpaid balances ({{ unpaid_learners|length }})</h2>
+    {% if unpaid_learners %}
+      <div class="table-wrap">
+        <table class="office-table">
+          <thead>
+            <tr>
+              <th scope="col">Learner</th>
+              <th scope="col">Course</th>
+              <th scope="col" class="office-num">Charged</th>
+              <th scope="col" class="office-num">Collected</th>
+              <th scope="col" class="office-num">Balance due</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in unpaid_learners %}
+              <tr>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td>{{ row.course_label }}</td>
+                <td class="office-num">{{ row.charged_paise|rupees }}</td>
+                <td class="office-num">{{ row.collected_paise|rupees }}</td>
+                <td class="office-num"><strong>{{ row.outstanding_paise|rupees }}</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="office-meta">No unpaid balances.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

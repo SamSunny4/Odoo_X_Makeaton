@@ -5,7 +5,21 @@ from . import views
 app_name = "office"
 urlpatterns = [
     path("", views.landing, name="landing"),
+    path("enquiry/", views.enquiry, name="enquiry"),
     path("office/", views.index, name="index"),
+    path("office/leads/new/", views.lead_create, name="lead_create"),
     path("office/learners/<int:learner_id>/", views.detail, name="detail"),
+    path("office/learners/<int:learner_id>/intake/", views.intake_update, name="intake_update"),
+    path("office/learners/<int:learner_id>/stage/", views.stage_action, name="stage"),
+    path("office/learners/<int:learner_id>/licence/", views.licence_update, name="licence"),
+    path("office/learners/<int:learner_id>/payments/", views.payment_create, name="payment"),
+    path("office/learners/<int:learner_id>/extras/", views.extra_create, name="extra"),
     path("office/collections/", views.collections, name="collections"),
+    path("office/callbacks/", views.callbacks, name="callbacks"),
+    path("office/callbacks/new/", views.callback_create, name="callback_create"),
+    path(
+        "office/callbacks/<int:callback_id>/update/",
+        views.callback_update,
+        name="callback_update",
+    ),
 ]

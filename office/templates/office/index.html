@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% load core_money static %}
+{% block title %}Learner search{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'office/office.css' %}">
+<div class="office-stack">
+  <div class="office-header-row">
+    <h1>Learner search &amp; intake</h1>
+    <div class="office-actions">
+      <a class="btn office-btn-secondary" href="{% url 'office:callbacks' %}">
+        Callbacks{% if index_stats.actionable_callbacks %}<span class="office-badge-count">{{ index_stats.actionable_callbacks }}</span>{% endif %}
+      </a>
+      <a class="btn office-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="office-meta">Total learners</p>
+      <p class="office-kpi">{{ index_stats.total }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Enquiries &amp; trials</p>
+      <p class="office-kpi">{{ index_stats.leads }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Enrolled</p>
+      <p class="office-kpi">{{ index_stats.enrolled }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Callbacks due / overdue</p>
+      <p class="office-kpi">{{ index_stats.actionable_callbacks }}</p>
+      <p class="office-meta"><a class="office-link-btn" href="{% url 'office:callbacks' %}">Open callback list →</a></p>
+    </div>
+  </div>
+
+  {% if url_search_ignored %}
+    <p class="panel warning" role="status">URL search queries are ignored to keep contact searches out of links and logs. Use the search box below.</p>
+  {% endif %}
+
+  <section class="panel" aria-labelledby="search-heading">
+    <h2 id="search-heading">Search learners</h2>
+    <p class="office-meta">Searches submit via POST so fictional names and phone tokens stay out of query strings.</p>
+    <form class="office-inline-search" action="{% url 'office:index' %}" method="post" novalidate>
+      {% csrf_token %}
+      <div class="office-field">
+        <label for="{{ search_form.q.id_for_label }}">{{ search_form.q.label }}</label>
+        {{ search_form.q }}
+        {% if search_form.q.errors %}<div class="error">{{ search_form.q.errors }}</div>{% endif %}
+      </div>
+      <button class="btn" type="submit">Search</button>
+      {% if search_active %}
+        <a class="btn office-btn-secondary" href="{% url 'office:index' %}">Clear</a>
+      {% endif %}
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="learners-heading">
+    <h2 id="learners-heading">Learners ({{ rows|length }})</h2>
+    {% if rows %}
+      <div class="table-wrap">
+        <table class="office-table">
+          <thead>
+            <tr>
+              <th scope="col">Learner</th>
+              <th scope="col">Phone</th>
+              <th scope="col">Source</th>
+              <th scope="col">Stage</th>
+              <th scope="col">Course</th>
+              <th scope="col" class="office-num">Balance due</th>
+              <th scope="col">Licence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td>{{ row.learner.phone }}</td>
+                <td>{{ row.learner.get_source_display }}</td>
+                <td>
+                  <span class="badge{% if row.learner.stage != 'enrolled' %} office-badge-muted{% endif %}">
+                    {{ row.learner.get_stage_display }}
+                  </span>
+                </td>
+                <td>{{ row.course_label }}</td>
+                <td class="office-num">{{ row.totals.outstanding_paise|rupees }}</td>
+                <td>
+                  {% if row.licence_status.pending %}
+                    <span class="badge office-badge-muted">Pending</span>
+                  {% elif row.licence_status.has_alert %}
+                    <span class="badge warning">Alert</span>
+                  {% else %}
+                    <span class="badge">OK</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="office-meta">No matching learners found.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="offline-lead-heading">
+    <h2 id="offline-lead-heading">Add offline enquiry</h2>
+    <p class="office-meta">Record call, walk-in, WhatsApp, or web leads using fictional adult details only.</p>
+    <form class="office-form" action="{% url 'office:lead_create' %}" method="post" novalidate>
+      {% csrf_token %}
+      {% if lead_form.non_field_errors %}
+        <div class="office-danger-box" role="alert">{{ lead_form.non_field_errors }}</div>
+      {% endif %}
+      <div class="office-split">
+        {% for field in lead_form %}
+          {% if field.field.widget.input_type == "checkbox" %}
+            <div class="office-field">
+              <label class="office-checkbox" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+              {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+            </div>
+          {% else %}
+            <div class="office-field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="office-actions">
+        <button class="btn" type="submit">Save enquiry</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
