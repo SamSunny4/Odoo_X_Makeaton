@@ -1,9 +1,12 @@
 import uuid
 
 from django.contrib import messages
+from django.contrib.auth.forms import SetPasswordForm
+from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.db.models import Q
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -179,6 +182,9 @@ def _detail_context(
 @never_cache
 @require_http_methods(["GET", "POST"])
 def register(request):
+    if request.user.is_authenticated:
+        messages.info(request, "Sign out before registering a new student.")
+        return redirect("home")
     initial = {"request_key": uuid.uuid4()}
     if request.GET.get("course") in COURSES:
         initial["course_code"] = request.GET["course"]
@@ -191,8 +197,19 @@ def register(request):
         if form.is_valid():
             data = form.cleaned_data
             with transaction.atomic():
-                if not SchoolRegistration.objects.filter(request_key=data["request_key"]).exists():
+                previous = SchoolRegistration.objects.filter(request_key=data["request_key"]).first()
+                if previous and request.session.get("setup_registration") == previous.pk:
+                    return redirect("office:set_password")
+                if (previous or User.objects.filter(username=data["phone"]).exists()
+                        or Learner.objects.filter(phone=data["phone"]).filter(
+                            Q(user__isnull=False) | Q(registration__isnull=False)
+                        ).exists()):
+                    form.add_error("phone", "Cannot register this number again. Sign in or contact the office.")
+                else:
+                    user = User.objects.create_user(username=data["phone"], password=None)
+                    user.groups.add(Group.objects.get_or_create(name="learner")[0])
                     learner = Learner.objects.create(
+                        user=user,
                         source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
                         has_ll=data["has_ll"] == "yes",
                         **{key: data[key] for key in (
@@ -200,12 +217,51 @@ def register(request):
                             "pickup", "instructor_preference",
                         )},
                     )
-                    SchoolRegistration.objects.create(
+                    registration = SchoolRegistration.objects.create(
                         learner=learner, state=data["state"], request_key=data["request_key"]
                     )
-            messages.success(request, "Registration received for office review. No payment or lesson has been booked.")
-            return redirect("office:landing")
+                    request.session.cycle_key()
+                    request.session["setup_registration"] = registration.pk
+                    request.session["setup_expires"] = timezone.now().timestamp() + 1800
+                    return redirect("office:set_password")
     return render(request, "office/register.html", {"form": form}, status=400 if form.is_bound else 200)
+
+
+@sensitive_post_parameters("new_password1", "new_password2")
+@never_cache
+@require_http_methods(["GET", "POST"])
+def set_password(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    registration_id = request.session.get("setup_registration")
+    if not registration_id or timezone.now().timestamp() >= request.session.get("setup_expires", 0):
+        request.session.pop("setup_registration", None)
+        request.session.pop("setup_expires", None)
+        messages.info(request, "Password setup is unavailable. Sign in or contact the office.")
+        return redirect("login")
+    registration = get_object_or_404(
+        SchoolRegistration.objects.select_related("learner__user"), pk=registration_id
+    )
+    user = registration.learner.user
+    if not user or user.has_usable_password() or role_of(user) != "learner":
+        return redirect("login")
+    form = SetPasswordForm(user, request.POST if request.method == "POST" else None)
+    if form.is_bound:
+        if request.POST.get("registration_key") != str(registration.request_key):
+            return HttpResponseBadRequest("Registration changed. Reload the password page.")
+        if form.is_valid():
+            with transaction.atomic():
+                user.refresh_from_db()
+                if user.has_usable_password() or role_of(user) != "learner":
+                    return redirect("login")
+                form.save()
+            request.session.pop("setup_registration", None)
+            request.session.pop("setup_expires", None)
+            messages.success(request, "Password saved. Sign in with your phone number to track registration.")
+            return redirect("login")
+    return render(request, "office/set_password.html", {
+        "form": form, "registration_key": registration.request_key, "last_four": user.username[-4:],
+    })
 
 
 @require_safe

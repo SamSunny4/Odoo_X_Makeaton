@@ -121,3 +121,139 @@ class VehicleOutage(models.Model):
 
     def __str__(self):
         return f"{self.vehicle.code} outage from {self.starts_at:%Y-%m-%d %H:%M}"
+
+
+class VehicleProfile(models.Model):
+    class Transmission(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        AUTOMATIC = "automatic", "Automatic"
+        GEARLESS = "gearless", "Gearless (scooter)"
+
+    class FuelType(models.TextChoices):
+        PETROL = "petrol", "Petrol"
+        CNG = "cng", "CNG"
+        DIESEL = "diesel", "Diesel"
+        ELECTRIC = "electric", "Electric"
+
+    vehicle = models.OneToOneField(
+        "core.Vehicle", on_delete=models.CASCADE, related_name="profile"
+    )
+    make_model = models.CharField(max_length=80, blank=True, default="")
+    transmission = models.CharField(
+        max_length=12, choices=Transmission, default=Transmission.MANUAL
+    )
+    fuel_type = models.CharField(
+        max_length=10, choices=FuelType, default=FuelType.PETROL
+    )
+    model_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    colour = models.CharField(max_length=30, blank=True, default="")
+    active = models.BooleanField(default=True)
+
+    # CMVR Rule 24 checks (checkbox-only; no RC number or document scans)
+    dual_control_fitted = models.BooleanField(default=False)
+    l_plate_displayed = models.BooleanField(default=False)
+    branding_displayed = models.BooleanField(default=False)
+    rc_verified = models.BooleanField(default=False)
+
+    # Statutory validity dates (no policy numbers or uploads)
+    insurance_provider = models.CharField(max_length=80, blank=True, default="")
+    insurance_valid_until = models.DateField(null=True, blank=True)
+    puc_valid_until = models.DateField(null=True, blank=True)
+    fitness_valid_until = models.DateField(null=True, blank=True)
+    road_tax_valid_until = models.DateField(null=True, blank=True)
+
+    # Mileage, fuel efficiency & periodic maintenance
+    odometer_km = models.PositiveIntegerField(default=0)
+    last_service_km = models.PositiveIntegerField(default=0)
+    service_interval_km = models.PositiveIntegerField(default=5000)
+    next_service_due = models.DateField(null=True, blank=True)
+    avg_kmpl = models.DecimalField(
+        max_digits=5, decimal_places=1, null=True, blank=True
+    )
+    daily_cost_paise = models.PositiveIntegerField(default=0)
+
+    notes = models.CharField(max_length=200, blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(service_interval_km__gt=0),
+                name="timetable_vehicle_positive_service_interval",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Profile · {self.vehicle.code}"
+
+
+class ServiceLog(models.Model):
+    class Kind(models.TextChoices):
+        PERIODIC = "periodic", "Periodic service"
+        BRAKE_CLUTCH = "brake_clutch", "Brake / clutch check"
+        TYRES = "tyres", "Tyres & alignment"
+        ELECTRICAL = "electrical", "Battery / electrical"
+        FITNESS_PREP = "fitness_prep", "RTO fitness prep"
+        REPAIR = "repair", "General repair"
+
+    vehicle = models.ForeignKey(
+        "core.Vehicle", on_delete=models.CASCADE, related_name="service_logs"
+    )
+    service_date = models.DateField()
+    odometer_km = models.PositiveIntegerField()
+    kind = models.CharField(max_length=16, choices=Kind, default=Kind.PERIODIC)
+    cost_paise = models.PositiveIntegerField(default=0)
+    summary = models.CharField(max_length=200)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-service_date", "-pk"]
+
+    def __str__(self):
+        return f"{self.vehicle.code} · {self.get_kind_display()} ({self.service_date})"
+
+
+class InstructorProfile(models.Model):
+    instructor = models.OneToOneField(
+        "core.Instructor", on_delete=models.CASCADE, related_name="profile"
+    )
+    phone = models.CharField(max_length=20, blank=True, default="")
+    teaches_car = models.BooleanField(default=True)
+    teaches_scooter = models.BooleanField(default=False)
+    languages = models.CharField(max_length=80, blank=True, default="English, Marathi, Hindi")
+    active = models.BooleanField(default=True)
+
+    # CMVR Rule 24 / 27 qualification & licence checks (no DL/badge/ID numbers)
+    experience_years = models.PositiveSmallIntegerField(default=0)
+    qualification_10th_seen = models.BooleanField(default=False)
+    mechanic_cert_seen = models.BooleanField(default=False)
+    instructor_licence_seen = models.BooleanField(default=False)
+    instructor_licence_valid_until = models.DateField(null=True, blank=True)
+    traffic_rules_assessed = models.BooleanField(default=False)
+
+    notes = models.CharField(max_length=200, blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Profile · {self.instructor.code}"

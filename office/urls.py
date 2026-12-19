@@ -6,6 +6,7 @@ app_name = "office"
 urlpatterns = [
     path("", views.landing, name="landing"),
     path("register/", views.register, name="register"),
+    path("register/password/", views.set_password, name="set_password"),
     path("enquiry/", views.enquiry, name="enquiry"),
     path("office/", views.index, name="index"),
     path("office/leads/new/", views.lead_create, name="lead_create"),

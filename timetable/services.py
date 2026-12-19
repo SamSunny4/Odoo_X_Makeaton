@@ -522,7 +522,14 @@ def suggest_vehicles_for_lesson(lesson):
     if not course:
         return []
     items = []
-    for vehicle in Vehicle.objects.filter(kind=course["kind"]).order_by("code"):
+    for vehicle in (
+        Vehicle.objects.filter(kind=course["kind"])
+        .select_related("profile")
+        .order_by("code")
+    ):
+        profile = getattr(vehicle, "profile", None)
+        if profile is not None and not profile.active:
+            continue
         if _vehicle_outage_exists(vehicle, lesson.start, lesson.end):
             continue
         conflict = (

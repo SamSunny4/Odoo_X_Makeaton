@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% load core_money static %}
+{% block title %}{{ vehicle.code }} · Vehicle{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/fleet.css' %}">{% endblock %}
+{% block content %}
+<div class="fleet-stack">
+  <div class="fleet-header">
+    <div>
+      <h1>{{ vehicle.code }} · {{ vehicle.get_kind_display }}{% if profile and profile.make_model %} — {{ profile.make_model }}{% endif %}</h1>
+      <p class="fleet-meta">
+        {% if compliance.readiness == 'inactive' %}<span class="badge fleet-badge-muted">Inactive</span>
+        {% elif compliance.readiness == 'alert' %}<span class="badge fleet-badge-danger">Alert</span>
+        {% elif compliance.readiness == 'attention' %}<span class="badge warning">Attention</span>
+        {% else %}<span class="badge">Ready</span>{% endif %}
+        {% if profile %} · {{ profile.odometer_km }} km odometer · {% if profile.avg_kmpl %}{{ profile.avg_kmpl }} km/L{% else %}Mileage pending{% endif %}{% if profile.daily_cost_paise %} · Est. {{ profile.daily_cost_paise|rupees }}/day{% endif %}{% endif %}
+      </p>
+    </div>
+    <div class="fleet-actions">
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:fleet' %}">All vehicles</a>
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}">Daily timetable</a>
+    </div>
+  </div>
+
+  <section class="panel" aria-label="Switch vehicle">
+    <form class="fleet-chooser" method="get" action="{% url 'timetable:fleet' %}">
+      <div class="fleet-field">
+        <label for="switch-vehicle">Choose another vehicle</label>
+        <select id="switch-vehicle" name="vehicle">
+          {% for v in all_vehicles %}
+            <option value="{{ v.pk }}" {% if v.pk == vehicle.pk %}selected{% endif %}>{{ v.code }} · {{ v.get_kind_display }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn fleet-btn-secondary fleet-btn-sm" type="submit">Switch</button>
+    </form>
+  </section>
+
+  {% if compliance.warnings %}
+    <div class="fleet-alert-box warning" role="alert">
+      <strong>Compliance &amp; maintenance reminders</strong>
+      <ul style="margin: .35rem 0 0; padding-left: 1.2rem;">
+        {% for item in compliance.warnings %}
+          <li>{{ item.message }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <div class="grid">
+    <div class="panel">
+      <p class="fleet-meta">Since last service</p>
+      <p class="fleet-kpi">{{ compliance.km_since_service }} km</p>
+      <p class="fleet-meta">{% if compliance.km_to_service <= 0 %}Overdue by {% widthratio compliance.km_to_service 1 -1 %} km{% else %}{{ compliance.km_to_service }} km remaining{% endif %}</p>
+    </div>
+    <div class="panel">
+      <p class="fleet-meta">Outages (last 30 days)</p>
+      <p class="fleet-kpi">{{ compliance.recent_outage_count }}</p>
+    </div>
+    {% for doc in compliance.doc_checks %}
+      <div class="panel">
+        <p class="fleet-meta">{{ doc.label }}</p>
+        <p style="margin: .15rem 0 0;">
+          {% if doc.status == 'expired' %}<span class="badge fleet-badge-danger">Expired {{ doc.valid_until|date:"d M Y" }}</span>
+          {% elif doc.status == 'expiring_soon' %}<span class="badge warning">{{ doc.valid_until|date:"d M Y" }} ({{ doc.days_left }}d)</span>
+          {% elif doc.status == 'ok' %}<span class="badge">{{ doc.valid_until|date:"d M Y" }}</span>
+          {% else %}<span class="badge fleet-badge-muted">Pending</span>{% endif %}
+        </p>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="fleet-split">
+    <section class="panel" aria-labelledby="vehicle-edit-heading">
+      <h2 id="vehicle-edit-heading">Vehicle details, mileage &amp; insurance</h2>
+      <p class="fleet-meta">Dates and checkboxes only — do not enter RC numbers, policy numbers, or upload documents.</p>
+      <form class="fleet-form" method="post" action="{% url 'timetable:vehicle_detail' vehicle.pk %}" novalidate style="margin-top: .75rem;">
+        {% csrf_token %}
+        {% if profile_form.non_field_errors %}
+          <div class="fleet-danger-box" role="alert">{{ profile_form.non_field_errors }}</div>
+        {% endif %}
+
+        <h3 class="fleet-section-title">Specifications</h3>
+        <div class="fleet-form-grid">
+          {% for field in profile_form %}
+            {% if field.name in 'make_model transmission fuel_type model_year colour' %}
+              <div class="fleet-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <label class="fleet-checkbox" for="{{ profile_form.active.id_for_label }}">{{ profile_form.active }} {{ profile_form.active.label }}</label>
+
+        <hr class="fleet-hr">
+        <h3 class="fleet-section-title">CMVR Rule 24 safety checklist</h3>
+        {% if vehicle.kind == 'car' %}
+          <label class="fleet-checkbox" for="{{ profile_form.dual_control_fitted.id_for_label }}">{{ profile_form.dual_control_fitted }} {{ profile_form.dual_control_fitted.label }}</label>
+        {% endif %}
+        <label class="fleet-checkbox" for="{{ profile_form.l_plate_displayed.id_for_label }}">{{ profile_form.l_plate_displayed }} {{ profile_form.l_plate_displayed.label }}</label>
+        <label class="fleet-checkbox" for="{{ profile_form.branding_displayed.id_for_label }}">{{ profile_form.branding_displayed }} {{ profile_form.branding_displayed.label }}</label>
+        <label class="fleet-checkbox" for="{{ profile_form.rc_verified.id_for_label }}">{{ profile_form.rc_verified }} {{ profile_form.rc_verified.label }}</label>
+
+        <hr class="fleet-hr">
+        <h3 class="fleet-section-title">Insurance, PUC, fitness &amp; road tax</h3>
+        <div class="fleet-form-grid">
+          {% for field in profile_form %}
+            {% if field.name in 'insurance_provider insurance_valid_until puc_valid_until fitness_valid_until road_tax_valid_until' %}
+              <div class="fleet-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+
+        <hr class="fleet-hr">
+        <h3 class="fleet-section-title">Mileage, cost &amp; maintenance</h3>
+        <div class="fleet-form-grid">
+          {% for field in profile_form %}
+            {% if field.name in 'odometer_km last_service_km service_interval_km next_service_due avg_kmpl daily_cost' %}
+              <div class="fleet-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div class="fleet-field">
+          <label for="{{ profile_form.notes.id_for_label }}">{{ profile_form.notes.label }}</label>
+          {{ profile_form.notes }}
+          {% if profile_form.notes.errors %}<div class="error">{{ profile_form.notes.errors }}</div>{% endif %}
+        </div>
+
+        <div class="fleet-actions">
+          <button class="btn" type="submit">Save vehicle details</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="fleet-stack">
+      <section class="panel" aria-labelledby="cmvr-status-heading">
+        <h2 id="cmvr-status-heading">CMVR Rule 24 checklist</h2>
+        <ul class="fleet-check-list">
+          {% for label, ok in compliance.cmvr_checks %}
+            <li>
+              <span>{{ label }}</span>
+              {% if ok %}<span class="badge">Checked</span>{% else %}<span class="badge warning">Pending</span>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <section class="panel" aria-labelledby="service-form-heading">
+        <h2 id="service-form-heading">Log service / maintenance</h2>
+        <p class="fleet-meta">Periodic service and RTO fitness prep automatically advance the last-service odometer.</p>
+        <form class="fleet-form" method="post" action="{% url 'timetable:vehicle_service' vehicle.pk %}" novalidate style="margin-top: .65rem;">
+          {% csrf_token %}
+          {% if service_form.non_field_errors %}
+            <div class="fleet-danger-box" role="alert">{{ service_form.non_field_errors }}</div>
+          {% endif %}
+          <div class="fleet-form-grid">
+            {% for field in service_form %}
+              <div class="fleet-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endfor %}
+          </div>
+          <div class="fleet-actions">
+            <button class="btn fleet-btn-secondary" type="submit">Log maintenance</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="service-history-heading">
+        <h2 id="service-history-heading">Maintenance history ({{ service_logs|length }})</h2>
+        {% if service_logs %}
+          <div class="table-wrap">
+            <table class="fleet-table">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Work</th>
+                  <th scope="col" class="fleet-num">Odometer</th>
+                  <th scope="col" class="fleet-num">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for log in service_logs %}
+                  <tr>
+                    <td>{{ log.service_date|date:"d M Y" }}</td>
+                    <td><strong>{{ log.get_kind_display }}</strong><div class="fleet-meta">{{ log.summary }}</div></td>
+                    <td class="fleet-num">{{ log.odometer_km }} km</td>
+                    <td class="fleet-num">{% if log.cost_paise %}{{ log.cost_paise|rupees }}{% else %}—{% endif %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="fleet-meta">No maintenance entries recorded yet.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+
+  <div class="fleet-split">
+    <section class="panel" aria-labelledby="upcoming-lessons-heading">
+      <h2 id="upcoming-lessons-heading">Upcoming lessons ({{ upcoming|length }})</h2>
+      {% if upcoming %}
+        <div class="table-wrap">
+          <table class="fleet-table">
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Learner</th>
+                <th scope="col">Instructor</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for lesson in upcoming %}
+                <tr>
+                  <td>{{ lesson.start|date:"d M, H:i" }}</td>
+                  <td>{{ lesson.learner.name }}</td>
+                  <td><a href="{% url 'timetable:instructor_detail' lesson.instructor_id %}">{{ lesson.instructor.code }}</a></td>
+                  <td><span class="badge{% if lesson.status == 'needs_reschedule' %} warning{% endif %}">{{ lesson.get_status_display }}</span></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="fleet-meta">No upcoming lessons assigned to {{ vehicle.code }}.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="outage-history-heading">
+      <h2 id="outage-history-heading">Recent outages ({{ outages|length }})</h2>
+      {% if outages %}
+        <div class="table-wrap">
+          <table class="fleet-table">
+            <thead>
+              <tr>
+                <th scope="col">Start</th>
+                <th scope="col">End</th>
+                <th scope="col">Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for outage in outages %}
+                <tr>
+                  <td>{{ outage.starts_at|date:"d M, H:i" }}</td>
+                  <td>{% if outage.ends_at %}{{ outage.ends_at|date:"d M, H:i" }}{% else %}<span class="badge fleet-badge-danger">Open</span>{% endif %}</td>
+                  <td>{{ outage.reason }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="fleet-meta">No outages logged for {{ vehicle.code }}.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -28,7 +28,12 @@ main.shell { padding-bottom: 3rem; }
 .btn { display: inline-block; border: 0; border-radius: .4rem; font: inherit; font-weight: 600; padding: .65rem 1rem; background: #09675b; color: white; cursor: pointer; }
 .btn:hover { background: #095248; }
 :focus-visible { outline: 3px solid #d97706; outline-offset: 3px; }
-.sign-in { max-width: 23rem; margin: 2rem auto; }
+.sign-in { max-width: 26rem; margin: 2rem auto; }
+.sign-in h1 { margin-block: .5rem; font-size: 1.8rem; letter-spacing: -.04em; }
+.sign-in label { display: block; margin-bottom: .4rem; font-weight: 600; }
+.sign-in input { color: inherit; border: 1px solid #9aafac; border-radius: .5rem; }
+.sign-in ul { font-size: .9rem; padding-left: 1.25rem; }
+.sign-in .btn { width: 100%; }
 .sign-in input { box-sizing: border-box; width: 100%; font: inherit; padding: .55rem; }
 .table-wrap { overflow-x: auto; }
 .table-wrap table { border-collapse: collapse; width: 100%; text-align: left; }
@@ -38,6 +43,9 @@ main.shell { padding-bottom: 3rem; }
 .warning { background: #fff4d8; color: #774200; }
 .error, .errorlist { color: #9c2323; }
 .workspace { display: grid; gap: 1.25rem; overflow-wrap: anywhere; }
+.registration-status { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: 1rem; border-left: .35rem solid #09675b; }
+.registration-status p { margin: .6rem 0; color: #465965; }
+.registration-status .badge, .registration-status a { font-weight: 650; }
 .workspace-heading, .next-lesson { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
 .workspace-heading h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.3rem); letter-spacing: -.03em; }
 .workspace-heading time, .workspace .grid p { color: #465965; }

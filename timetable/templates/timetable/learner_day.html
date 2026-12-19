@@ -6,6 +6,8 @@
 <h1>My schedule</h1>
 {% if not has_learner %}
   <p class="panel">No learner record is linked to this account yet.</p>
+{% elif learner.stage != "enrolled" %}
+  <p class="panel">Your schedule and lesson credits will be available after enrolment. <a href="{% url 'home' %}">Check registration status</a></p>
 {% else %}
 <p class="muted">Unresolved lessons: {{ summary.unresolved }}</p>
 <section class="panel">

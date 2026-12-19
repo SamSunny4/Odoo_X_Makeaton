@@ -1,10 +1,11 @@
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from django.utils import timezone
 
 from core.models import Instructor, Learner, Vehicle
 
-from .models import Lesson
+from .models import InstructorProfile, Lesson, ServiceLog, VehicleProfile
 
 SKILLS = [
     ("Cockpit drill", 4, "Mirrors and seat set correctly before starting."),
@@ -81,3 +82,108 @@ def seed(today):
             "status": Lesson.Status.BOOKED,
         },
     )
+
+    _seed_profiles(today)
+
+
+CAR_MODELS = (
+    ("Maruti Swift LXi", "petrol", "18.4", 32000),
+    ("Hyundai Grand i10", "petrol", "17.2", 34000),
+    ("Maruti WagonR CNG", "cng", "26.5", 26000),
+    ("Tata Tiago XT", "petrol", "19.0", 31000),
+)
+SCOOTER_MODELS = (
+    ("Honda Activa 6G", "petrol", "46.0", 11000),
+    ("TVS Jupiter 110", "petrol", "48.5", 10500),
+)
+
+
+def _seed_profiles(today):
+    for index, vehicle in enumerate(Vehicle.objects.order_by("kind", "code")):
+        if vehicle.kind == Vehicle.Kind.CAR:
+            model_name, fuel, kmpl, daily_cost = CAR_MODELS[index % len(CAR_MODELS)]
+            is_car07 = vehicle.code == "CAR07"
+            is_car02 = vehicle.code == "CAR02"
+            odometer = 24800 if is_car07 else 12000 + (index * 1100)
+            last_service = 20000 if is_car07 else odometer - 1500
+            defaults = {
+                "make_model": model_name,
+                "transmission": VehicleProfile.Transmission.MANUAL,
+                "fuel_type": fuel,
+                "model_year": 2022 + (index % 3),
+                "colour": "White" if index % 2 == 0 else "Silver",
+                "active": True,
+                "dual_control_fitted": True,
+                "l_plate_displayed": True,
+                "branding_displayed": True,
+                "rc_verified": True,
+                "insurance_provider": "Demo General Insurance",
+                "insurance_valid_until": today + timedelta(days=18 if is_car02 else 180),
+                "puc_valid_until": today + timedelta(days=12 if is_car07 else 120),
+                "fitness_valid_until": today + timedelta(days=260),
+                "road_tax_valid_until": today + timedelta(days=365),
+                "odometer_km": odometer,
+                "last_service_km": last_service,
+                "service_interval_km": 5000,
+                "next_service_due": today + timedelta(days=10 if is_car07 else 75),
+                "avg_kmpl": Decimal(kmpl),
+                "daily_cost_paise": daily_cost,
+            }
+        else:
+            model_name, fuel, kmpl, daily_cost = SCOOTER_MODELS[index % len(SCOOTER_MODELS)]
+            odometer = 6200 + (index * 400)
+            defaults = {
+                "make_model": model_name,
+                "transmission": VehicleProfile.Transmission.GEARLESS,
+                "fuel_type": fuel,
+                "model_year": 2023,
+                "colour": "Grey" if index % 2 == 0 else "Blue",
+                "active": True,
+                "dual_control_fitted": False,
+                "l_plate_displayed": True,
+                "branding_displayed": True,
+                "rc_verified": True,
+                "insurance_provider": "Demo General Insurance",
+                "insurance_valid_until": today + timedelta(days=210),
+                "puc_valid_until": today + timedelta(days=140),
+                "fitness_valid_until": today + timedelta(days=300),
+                "road_tax_valid_until": today + timedelta(days=365),
+                "odometer_km": odometer,
+                "last_service_km": odometer - 800,
+                "service_interval_km": 3000,
+                "next_service_due": today + timedelta(days=90),
+                "avg_kmpl": Decimal(kmpl),
+                "daily_cost_paise": daily_cost,
+            }
+        VehicleProfile.objects.get_or_create(vehicle=vehicle, defaults=defaults)
+
+    car07 = Vehicle.objects.filter(code="CAR07").first()
+    if car07 is not None and not ServiceLog.objects.filter(vehicle=car07).exists():
+        ServiceLog.objects.create(
+            vehicle=car07,
+            service_date=today - timedelta(days=60),
+            odometer_km=20000,
+            kind=ServiceLog.Kind.PERIODIC,
+            cost_paise=325000,
+            summary="Periodic oil, filter and dual-control brake check.",
+        )
+
+    for number, instructor in enumerate(Instructor.objects.order_by("code"), 1):
+        exp = 4 if instructor.code == "I09" else 5 + (number % 6)
+        lic_days = 20 if instructor.code == "I03" else 240 + number * 10
+        InstructorProfile.objects.get_or_create(
+            instructor=instructor,
+            defaults={
+                "phone": f"00000010{number:02}",
+                "teaches_car": True,
+                "teaches_scooter": number % 2 == 0,
+                "languages": "English, Marathi, Hindi",
+                "active": True,
+                "experience_years": exp,
+                "qualification_10th_seen": True,
+                "mechanic_cert_seen": True,
+                "instructor_licence_seen": True,
+                "instructor_licence_valid_until": today + timedelta(days=lic_days),
+                "traffic_rules_assessed": True,
+            },
+        )

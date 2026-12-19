@@ -1,8 +1,36 @@
 # FirstGear
 
-Local driving school demo for Pune. Use fictional data only. The timetable includes bookings, credits, progress and breakdown recovery. Role dashboards use the timetable and office summaries. The office workflow lives on `fg/antigravity` until the developer merges it. A missing balance displays as unavailable.
+Local driving school demo for Pune. Use fictional data only. Main includes the public course page, registration, office records, payments, callbacks, scheduling and breakdown recovery. Start with [the checkout instructions](#start-a-checkout).
 
-## Review both branches locally
+## Student registration and sign-in
+
+1. Open [Register](http://127.0.0.1:8000/register/) while signed out. Choose a state and indicate whether you have a learner’s licence. The same Form 2 is available for all listed locations.
+2. If you choose **No**, download the blank PDF or fill in the optional digital section and download an editable draft before submitting. Use English letters for PDF entries. PDF-only details stay in the browser. Keep the downloaded document private. Registration does not submit a government application.
+3. Enter a fictional name, a unique 10-digit demo phone such as `0000000817`, course and optional preferences. Select **Register and set password**. This creates a pending student record without a charge or booking. A callback enquiry alone does not create a login.
+4. Set and confirm your password in the same browser within 30 minutes. If you close the tab, use **Finish password setup** on the sign-in page in that session. Passwords must satisfy Django’s configured validators. Never reuse a real password.
+5. [Sign in](http://127.0.0.1:8000/login/) with the registered phone and password. The phone accepts spaces, parentheses, hyphens and an optional Indian country code. The normalized ten digits, including leading zeros, are the account username. Existing staff and seeded accounts keep their original usernames.
+
+### Tracking a registration
+
+Open [Home](http://127.0.0.1:8000/home/) and refresh after the office updates the record. Use **View my record** to see your own details. For a walkthrough, sign into a second browser profile as `office_demo`, open **Learners**, search for the student and use the stage actions on their record.
+
+| Student dashboard | Office action |
+| --- | --- |
+| Awaiting office review | Registration received |
+| Trial requested | Staff recorded an optional trial request |
+| Enrolled | Staff confirmed enrolment. The dashboard shows credits, balance and the next confirmed lesson when booked. |
+
+These stages describe school enrolment. Licence status is displayed separately. Staff can enrol directly without a trial.
+
+### Account limits and recovery
+
+The demo does not verify phone ownership by SMS. Use only fictional numbers. There is no public phone-only reset or automatic linking to older records. A repeated registration cannot change an existing password. If setup expires or a student forgets their password, contact the office. For a verified demo account, the local operator can use Django’s `changepassword` command with the ten-digit username. Earlier unlinked registrations need separate office review. Before a public rollout, add phone verification, login throttling and verified recovery.
+
+Run the registration checks with `.\.venv\Scripts\python.exe manage.py test office.tests.PublicAndIntakeTests`.
+
+## Historical branch reviews
+
+These snapshots predate the current registration flow. Use main on port 8000 for student login testing.
 
 This workspace has linked worktrees in the main checkout's ignored `.local/FirstGear-Codex` and `.local/FirstGear-Antigravity`. From the Codex worktree use the following commands.
 

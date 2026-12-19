@@ -10,6 +10,29 @@
   {% if missing_profile %}
     <p class="panel warning">No {{ role }} record is linked to this account. Contact the school office.</p>
   {% else %}
+    {% if role == "learner" %}
+      <section class="panel registration-status" aria-labelledby="registration-title">
+        <div>
+          <h2 id="registration-title">Registration status</h2>
+          <strong>{{ user.learner.name }}</strong> · {{ user.learner.get_course_code_display }}
+          <p>Submitted {{ user.learner.created_at|date:"j M Y" }} · Learner’s licence {{ user.learner.has_ll|yesno:"held,pending" }}</p>
+        </div>
+        <div>
+          {% if user.learner.stage == "enquiry" %}
+            <span class="badge warning">Awaiting office review</span>
+            <p>The office will review your details before confirming enrolment.</p>
+          {% elif user.learner.stage == "trial" %}
+            <span class="badge warning">Trial requested</span>
+            <p>Contact the office to confirm your trial time.</p>
+          {% else %}
+            <span class="badge">Enrolled</span>
+            <p>Your course is active. Check your schedule for confirmed lessons.</p>
+          {% endif %}
+          <a href="{% url 'office:detail' user.learner.pk %}">View my record →</a>
+        </div>
+      </section>
+    {% endif %}
+    {% if role != "learner" or user.learner.stage == "enrolled" %}
     {% if schedule.unresolved %}
       <aside class="panel warning" role="status">
         <strong>{{ schedule.unresolved }} lesson{{ schedule.unresolved|pluralize }} awaiting rescheduling.</strong>
@@ -52,6 +75,16 @@
           <p>Check payments and outstanding balances.</p>
           <a href="{% url 'office:collections' %}">Collections →</a>
         </section>
+        <section class="panel">
+          <h2>Fleet &amp; compliance</h2>
+          <p>Choose a vehicle for mileage, insurance, PUC, fitness &amp; service logs.</p>
+          <a href="{% url 'timetable:fleet' %}">Manage fleet →</a>
+        </section>
+        <section class="panel">
+          <h2>Instructors</h2>
+          <p>Shifts, vehicle skills, licence dates &amp; CMVR Rule 24 checklists.</p>
+          <a href="{% url 'timetable:instructors' %}">Manage instructors →</a>
+        </section>
       </div>
     {% elif role == "learner" %}
       <div class="grid">
@@ -71,6 +104,7 @@
           <a href="{% url 'office:detail' user.learner.pk %}">My record →</a>
         </section>
       </div>
+    {% endif %}
     {% endif %}
   {% endif %}
 </div>

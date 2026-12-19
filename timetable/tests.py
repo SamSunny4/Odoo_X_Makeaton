@@ -11,9 +11,17 @@ from django.utils import timezone
 
 from core.models import Instructor, Learner, Vehicle
 
+from . import fleet
 from . import seed as timetable_seed
 from . import services
-from .models import InstructorLeave, Lesson, VehicleOutage
+from .models import (
+    InstructorLeave,
+    InstructorProfile,
+    Lesson,
+    ServiceLog,
+    VehicleOutage,
+    VehicleProfile,
+)
 
 
 def aware(day, clock):
@@ -1092,3 +1100,296 @@ class ConcurrentBookingTests(TransactionTestCase):
         self.assertEqual(Lesson.objects.count(), 1)
         self.assertEqual(len(successes), 1)
         self.assertEqual(len(conflicts), 1)
+
+
+class FleetAndInstructorPanelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.day = timezone.localdate()
+        cls.admin = role_user("fleet_admin", "admin")
+        cls.coach_user = role_user("fleet_coach", "instructor")
+        cls.learner_user = role_user("fleet_learner", "learner")
+        cls.i01 = Instructor.objects.create(
+            code="I01",
+            name="Demo Coach 1",
+            shift_start=time(6, 0),
+            shift_end=time(13, 0),
+            user=cls.coach_user,
+        )
+        cls.car01 = Vehicle.objects.create(code="CAR01", kind="car")
+        cls.car07 = Vehicle.objects.create(code="CAR07", kind="car")
+        cls.scoot01 = Vehicle.objects.create(code="SCOOT01", kind="scooter")
+        cls.learner = Learner.objects.create(
+            name="Demo Fleet Learner",
+            phone="0000000001",
+            stage="enrolled",
+            course_code="car",
+            user=cls.learner_user,
+        )
+
+    def test_fleet_and_instructor_routes_are_admin_only(self):
+        urls = [
+            reverse("timetable:fleet"),
+            reverse("timetable:vehicle_detail", args=[self.car07.pk]),
+            reverse("timetable:instructors"),
+            reverse("timetable:instructor_detail", args=[self.i01.pk]),
+        ]
+        for url in urls:
+            self.assertRedirects(
+                self.client.get(url), f"{reverse('login')}?next={url}"
+            )
+        for user in (self.learner_user, self.coach_user):
+            self.client.force_login(user)
+            for url in urls:
+                with self.subTest(user=user.username, url=url):
+                    self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(
+                self.client.post(
+                    reverse("timetable:vehicle_create"), {"code": "CAR99", "kind": "car"}
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(
+                    reverse("timetable:instructor_create"),
+                    {
+                        "code": "I99",
+                        "name": "Bad Coach",
+                        "shift_start": "06:00",
+                        "shift_end": "13:00",
+                    },
+                ).status_code,
+                403,
+            )
+
+    def test_choose_create_update_vehicle_and_service_log(self):
+        self.client.force_login(self.admin)
+
+        # Choose vehicle dropdown redirects directly to detail page
+        chosen = self.client.get(
+            reverse("timetable:fleet"), {"vehicle": self.car07.pk}
+        )
+        self.assertRedirects(
+            chosen, reverse("timetable:vehicle_detail", args=[self.car07.pk])
+        )
+
+        # Create a new car
+        created_resp = self.client.post(
+            reverse("timetable:vehicle_create"),
+            {
+                "code": "car13",
+                "kind": "car",
+                "make_model": "Tata Altroz XM",
+                "transmission": "manual",
+                "fuel_type": "petrol",
+                "model_year": "2024",
+                "odometer_km": "10000",
+            },
+        )
+        car13 = Vehicle.objects.get(code="CAR13")
+        self.assertRedirects(
+            created_resp, reverse("timetable:vehicle_detail", args=[car13.pk])
+        )
+        # Duplicate code rejected
+        dup = self.client.post(
+            reverse("timetable:vehicle_create"), {"code": "CAR13", "kind": "car"}
+        )
+        self.assertEqual(dup.status_code, 400)
+
+        # Update compliance, insurance, PUC, mileage, and cost
+        update_resp = self.client.post(
+            reverse("timetable:vehicle_detail", args=[car13.pk]),
+            {
+                "make_model": "Tata Altroz XM",
+                "transmission": "manual",
+                "fuel_type": "petrol",
+                "model_year": "2024",
+                "colour": "White",
+                "active": "on",
+                "dual_control_fitted": "on",
+                "l_plate_displayed": "on",
+                "branding_displayed": "on",
+                "rc_verified": "on",
+                "insurance_provider": "Demo Insurer",
+                "insurance_valid_until": (self.day - timedelta(days=2)).isoformat(),
+                "puc_valid_until": (self.day + timedelta(days=10)).isoformat(),
+                "fitness_valid_until": (self.day + timedelta(days=120)).isoformat(),
+                "road_tax_valid_until": (self.day + timedelta(days=365)).isoformat(),
+                "odometer_km": "15200",
+                "last_service_km": "10000",
+                "service_interval_km": "5000",
+                "avg_kmpl": "19.5",
+                "daily_cost": "350.50",
+                "notes": "Clutch inspection scheduled",
+            },
+        )
+        self.assertRedirects(
+            update_resp, reverse("timetable:vehicle_detail", args=[car13.pk])
+        )
+        profile = VehicleProfile.objects.get(vehicle=car13)
+        self.assertEqual(profile.daily_cost_paise, 35050)
+        self.assertEqual(profile.odometer_km, 15200)
+
+        detail_page = self.client.get(
+            reverse("timetable:vehicle_detail", args=[car13.pk])
+        )
+        self.assertContains(detail_page, "Insurance expired")
+        self.assertContains(detail_page, "PUC expires in 10 days")
+        self.assertContains(detail_page, "Periodic service overdue by 200 km")
+
+        # Log periodic service advances odometer & last_service_km
+        svc_resp = self.client.post(
+            reverse("timetable:vehicle_service", args=[car13.pk]),
+            {
+                "service_date": self.day.isoformat(),
+                "odometer_km": "15500",
+                "kind": "periodic",
+                "cost": "4200.25",
+                "summary": "Oil change and brake pads",
+            },
+        )
+        self.assertRedirects(
+            svc_resp, reverse("timetable:vehicle_detail", args=[car13.pk])
+        )
+        profile.refresh_from_db()
+        self.assertEqual(profile.odometer_km, 15500)
+        self.assertEqual(profile.last_service_km, 15500)
+        self.assertEqual(ServiceLog.objects.get(vehicle=car13).cost_paise, 420025)
+
+    def test_inactive_vehicle_excluded_from_suggestions(self):
+        VehicleProfile.objects.create(vehicle=self.car01, active=False)
+        tomorrow = self.day + timedelta(days=1)
+        lesson = services.create_lesson(
+            learner_id=self.learner.pk,
+            instructor_id=self.i01.pk,
+            vehicle_id=self.car07.pk,
+            date=tomorrow,
+            start_time=time(7, 0),
+            now=aware(self.day, time(5, 0)),
+        )
+        suggestions = services.suggest_vehicles_for_lesson(lesson)
+        codes = [item["vehicle"].code for item in suggestions]
+        self.assertNotIn("CAR01", codes)
+
+    def test_instructor_crud_cmvr_warnings_and_shift_guard(self):
+        self.client.force_login(self.admin)
+
+        # Jump via chooser
+        jump = self.client.get(
+            reverse("timetable:instructors"), {"instructor": self.i01.pk}
+        )
+        self.assertRedirects(
+            jump, reverse("timetable:instructor_detail", args=[self.i01.pk])
+        )
+
+        # Create instructor outside school hours fails
+        bad_shift = self.client.post(
+            reverse("timetable:instructor_create"),
+            {
+                "code": "I11",
+                "name": "Early Coach",
+                "shift_start": "05:00",
+                "shift_end": "12:00",
+            },
+        )
+        self.assertEqual(bad_shift.status_code, 400)
+
+        # Valid create
+        ok_resp = self.client.post(
+            reverse("timetable:instructor_create"),
+            {
+                "code": "I11",
+                "name": "Demo Coach 11",
+                "shift_start": "13:00",
+                "shift_end": "20:00",
+                "phone": "0000001011",
+                "experience_years": "3",
+                "teaches_car": "on",
+                "teaches_scooter": "on",
+            },
+        )
+        inst = Instructor.objects.get(code="I11")
+        self.assertRedirects(
+            ok_resp, reverse("timetable:instructor_detail", args=[inst.pk])
+        )
+        detail = self.client.get(reverse("timetable:instructor_detail", args=[inst.pk]))
+        self.assertContains(detail, "5+ years driving experience")
+
+        # Cannot shrink I01 shift across an upcoming booked lesson
+        tomorrow = self.day + timedelta(days=1)
+        services.create_lesson(
+            learner_id=self.learner.pk,
+            instructor_id=self.i01.pk,
+            vehicle_id=self.car07.pk,
+            date=tomorrow,
+            start_time=time(7, 0),
+            now=aware(self.day, time(5, 0)),
+        )
+        shrink = self.client.post(
+            reverse("timetable:instructor_detail", args=[self.i01.pk]),
+            {
+                "name": "Demo Coach 1",
+                "shift_start": "09:00",
+                "shift_end": "13:00",
+                "experience_years": "6",
+                "active": "on",
+                "teaches_car": "on",
+            },
+        )
+        self.assertEqual(shrink.status_code, 400)
+        self.assertContains(shrink, "Cannot shrink shift", status_code=400)
+
+    def test_rejects_sensitive_fields_and_uploads_on_fleet_panel(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.client.force_login(self.admin)
+        for payload in (
+            {"code": "CAR20", "kind": "car", "rc_number": "MH12AB1234"},
+            {"code": "CAR21", "kind": "car", "policy_number": "POL99999"},
+            {
+                "code": "CAR22",
+                "kind": "car",
+                "file": SimpleUploadedFile("rc.pdf", b"fake"),
+            },
+        ):
+            with self.subTest(keys=list(payload.keys())):
+                self.assertEqual(
+                    self.client.post(reverse("timetable:vehicle_create"), payload).status_code,
+                    400,
+                )
+        self.assertEqual(
+            self.client.post(
+                reverse("timetable:instructor_detail", args=[self.i01.pk]),
+                {
+                    "name": "Demo Coach 1",
+                    "shift_start": "06:00",
+                    "shift_end": "13:00",
+                    "experience_years": "6",
+                    "dl_number": "MH1220201234567",
+                },
+            ).status_code,
+            400,
+        )
+
+    def test_repeated_outages_warning_and_seed_profiles_repeatable(self):
+        now = timezone.now()
+        for idx in (1, 2):
+            VehicleOutage.objects.create(
+                vehicle=self.car07,
+                starts_at=now - timedelta(days=idx * 2),
+                ends_at=now - timedelta(days=idx * 2 - 1),
+                reason=f"Fault {idx}",
+            )
+        comp = fleet.vehicle_compliance(
+            self.car07, None, today=self.day, recent_outage_count=2
+        )
+        self.assertIn("repeated_breakdowns", [w["code"] for w in comp["warnings"]])
+
+        timetable_seed.seed(self.day)
+        v_count = VehicleProfile.objects.count()
+        i_count = InstructorProfile.objects.count()
+        s_count = ServiceLog.objects.count()
+        timetable_seed.seed(self.day)
+        self.assertEqual(VehicleProfile.objects.count(), v_count)
+        self.assertEqual(InstructorProfile.objects.count(), i_count)
+        self.assertEqual(ServiceLog.objects.count(), s_count)

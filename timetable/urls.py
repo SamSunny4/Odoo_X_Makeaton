@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import fleet_views, views
 
 app_name = "timetable"
 urlpatterns = [
@@ -16,4 +16,23 @@ urlpatterns = [
     path("leave/", views.leave, name="leave"),
     path("outages/", views.outage, name="outage"),
     path("outages/<int:outage_id>/close/", views.close_outage, name="close_outage"),
+    path("fleet/", fleet_views.fleet, name="fleet"),
+    path("fleet/new/", fleet_views.vehicle_create, name="vehicle_create"),
+    path("fleet/<int:vehicle_id>/", fleet_views.vehicle_detail, name="vehicle_detail"),
+    path(
+        "fleet/<int:vehicle_id>/service/",
+        fleet_views.vehicle_service,
+        name="vehicle_service",
+    ),
+    path("instructors/", fleet_views.instructors, name="instructors"),
+    path(
+        "instructors/new/",
+        fleet_views.instructor_create,
+        name="instructor_create",
+    ),
+    path(
+        "instructors/<int:instructor_id>/",
+        fleet_views.instructor_detail,
+        name="instructor_detail",
+    ),
 ]

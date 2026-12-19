@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ instructor.code }} · Instructor{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/fleet.css' %}">{% endblock %}
+{% block content %}
+<div class="fleet-stack">
+  <div class="fleet-header">
+    <div>
+      <h1>{{ instructor.code }} · {{ instructor.name }}</h1>
+      <p class="fleet-meta">
+        {% if compliance.readiness == 'inactive' %}<span class="badge fleet-badge-muted">Inactive</span>
+        {% elif compliance.readiness == 'on_leave' %}<span class="badge warning">On leave today</span>
+        {% elif compliance.readiness == 'alert' %}<span class="badge fleet-badge-danger">Alert</span>
+        {% elif compliance.readiness == 'attention' %}<span class="badge warning">Attention</span>
+        {% else %}<span class="badge">Ready</span>{% endif %}
+        · Shift {{ instructor.shift_start|time:"H:i" }}–{{ instructor.shift_end|time:"H:i" }}
+      </p>
+    </div>
+    <div class="fleet-actions">
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:instructors' %}">All instructors</a>
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}">Daily timetable</a>
+    </div>
+  </div>
+
+  <section class="panel" aria-label="Switch instructor">
+    <form class="fleet-chooser" method="get" action="{% url 'timetable:instructors' %}">
+      <div class="fleet-field">
+        <label for="switch-instructor">Choose another instructor</label>
+        <select id="switch-instructor" name="instructor">
+          {% for inst in all_instructors %}
+            <option value="{{ inst.pk }}" {% if inst.pk == instructor.pk %}selected{% endif %}>{{ inst.code }} · {{ inst.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn fleet-btn-secondary fleet-btn-sm" type="submit">Switch</button>
+    </form>
+  </section>
+
+  {% if compliance.warnings %}
+    <div class="fleet-alert-box warning" role="alert">
+      <strong>CMVR Rule 24 &amp; licence reminders</strong>
+      <ul style="margin: .35rem 0 0; padding-left: 1.2rem;">
+        {% for item in compliance.warnings %}
+          <li>{{ item.message }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <div class="fleet-split">
+    <section class="panel" aria-labelledby="inst-edit-heading">
+      <h2 id="inst-edit-heading">Instructor details &amp; qualification checklist</h2>
+      <p class="fleet-meta">Checkboxes confirm verification only — do not store DL numbers, badge numbers, Aadhaar numbers, or uploads.</p>
+      <form class="fleet-form" method="post" action="{% url 'timetable:instructor_detail' instructor.pk %}" novalidate style="margin-top: .75rem;">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div class="fleet-danger-box" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <h3 class="fleet-section-title">Shift &amp; contact</h3>
+        <div class="fleet-form-grid">
+          {% for field in form %}
+            {% if field.name in 'name shift_start shift_end phone languages' %}
+              <div class="fleet-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <label class="fleet-checkbox" for="{{ form.teaches_car.id_for_label }}">{{ form.teaches_car }} {{ form.teaches_car.label }}</label>
+        <label class="fleet-checkbox" for="{{ form.teaches_scooter.id_for_label }}">{{ form.teaches_scooter }} {{ form.teaches_scooter.label }}</label>
+        <label class="fleet-checkbox" for="{{ form.active.id_for_label }}">{{ form.active }} {{ form.active.label }}</label>
+
+        <hr class="fleet-hr">
+        <h3 class="fleet-section-title">CMVR Rule 24 / 27 qualifications</h3>
+        <div class="fleet-form-grid">
+          <div class="fleet-field">
+            <label for="{{ form.experience_years.id_for_label }}">{{ form.experience_years.label }}</label>
+            {{ form.experience_years }}
+            {% if form.experience_years.errors %}<div class="error">{{ form.experience_years.errors }}</div>{% endif %}
+          </div>
+          <div class="fleet-field">
+            <label for="{{ form.instructor_licence_valid_until.id_for_label }}">{{ form.instructor_licence_valid_until.label }}</label>
+            {{ form.instructor_licence_valid_until }}
+            {% if form.instructor_licence_valid_until.errors %}<div class="error">{{ form.instructor_licence_valid_until.errors }}</div>{% endif %}
+          </div>
+        </div>
+        <label class="fleet-checkbox" for="{{ form.qualification_10th_seen.id_for_label }}">{{ form.qualification_10th_seen }} {{ form.qualification_10th_seen.label }}</label>
+        <label class="fleet-checkbox" for="{{ form.mechanic_cert_seen.id_for_label }}">{{ form.mechanic_cert_seen }} {{ form.mechanic_cert_seen.label }}</label>
+        <label class="fleet-checkbox" for="{{ form.instructor_licence_seen.id_for_label }}">{{ form.instructor_licence_seen }} {{ form.instructor_licence_seen.label }}</label>
+        <label class="fleet-checkbox" for="{{ form.traffic_rules_assessed.id_for_label }}">{{ form.traffic_rules_assessed }} {{ form.traffic_rules_assessed.label }}</label>
+
+        <div class="fleet-field">
+          <label for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
+          {{ form.notes }}
+          {% if form.notes.errors %}<div class="error">{{ form.notes.errors }}</div>{% endif %}
+        </div>
+
+        <div class="fleet-actions">
+          <button class="btn" type="submit">Save instructor details</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="fleet-stack">
+      <section class="panel" aria-labelledby="inst-cmvr-heading">
+        <h2 id="inst-cmvr-heading">CMVR checklist status</h2>
+        <ul class="fleet-check-list">
+          {% for label, ok in compliance.cmvr_checks %}
+            <li>
+              <span>{{ label }}</span>
+              {% if ok %}<span class="badge">Met</span>{% else %}<span class="badge warning">Pending</span>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <section class="panel" aria-labelledby="inst-leave-heading">
+        <h2 id="inst-leave-heading">Upcoming leave ({{ leaves|length }})</h2>
+        {% if leaves %}
+          <ul class="fleet-check-list">
+            {% for leave in leaves %}
+              <li>
+                <span><strong>{{ leave.date|date:"d M Y" }}</strong></span>
+                <span class="fleet-meta">{{ leave.reason|default:"On leave" }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="fleet-meta">No upcoming leave days marked.</p>
+        {% endif %}
+        <p class="fleet-meta" style="margin-top: .65rem;">To mark or review leave affecting lessons, use the <a href="{% url 'timetable:day' %}">Daily timetable</a>.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="inst-upcoming-heading">
+        <h2 id="inst-upcoming-heading">Upcoming lessons ({{ upcoming|length }})</h2>
+        {% if upcoming %}
+          <div class="table-wrap">
+            <table class="fleet-table">
+              <thead>
+                <tr>
+                  <th scope="col">When</th>
+                  <th scope="col">Learner</th>
+                  <th scope="col">Vehicle</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for lesson in upcoming %}
+                  <tr>
+                    <td>{{ lesson.start|date:"d M, H:i" }}</td>
+                    <td>{{ lesson.learner.name }}</td>
+                    <td><a href="{% url 'timetable:vehicle_detail' lesson.vehicle_id %}">{{ lesson.vehicle.code }}</a></td>
+                    <td><span class="badge{% if lesson.status == 'needs_reschedule' %} warning{% endif %}">{{ lesson.get_status_display }}</span></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="fleet-meta">No upcoming lessons assigned.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

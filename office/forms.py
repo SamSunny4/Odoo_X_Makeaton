@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.courses import COURSES
+from core.forms import student_phone
 from core.models import Learner
 
 from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration
@@ -97,9 +98,9 @@ class RegistrationForm(PublicEnquiryForm):
                                             validators=[reject_id_like_text])
 
     def clean_phone(self):
-        value = super().clean_phone()
-        if sum(ch.isdigit() for ch in value) < 7:
-            raise ValidationError("Enter at least seven digits.")
+        value = student_phone(self.cleaned_data["phone"])
+        if not value:
+            raise ValidationError("Enter a 10-digit phone number, optionally starting with +91.")
         return value
 
 

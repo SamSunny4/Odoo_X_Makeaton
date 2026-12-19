@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Instructors{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/fleet.css' %}">{% endblock %}
+{% block content %}
+<div class="fleet-stack">
+  <div class="fleet-header">
+    <div>
+      <h1>Instructors &amp; CMVR compliance</h1>
+      <p class="fleet-meta">Manage shifts (06:00–20:00), vehicle skills, synthetic contacts &amp; CMVR Rule 24 qualifications. Checkboxes and expiry dates only — no DL/badge/Aadhaar numbers.</p>
+    </div>
+    <div class="fleet-actions">
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:fleet' %}">Fleet</a>
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}">Daily timetable</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="fleet-meta">Total instructors</p>
+      <p class="fleet-kpi">{{ stats.total }}</p>
+      <p class="fleet-meta">{{ stats.morning }} morning · {{ stats.evening }} evening</p>
+    </div>
+    <div class="panel">
+      <p class="fleet-meta">On leave today</p>
+      <p class="fleet-kpi">{{ stats.on_leave }}</p>
+    </div>
+    <div class="panel">
+      <p class="fleet-meta">Compliance reminders</p>
+      <p class="fleet-kpi">{{ stats.alerts }}</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="choose-instructor-heading">
+    <h2 id="choose-instructor-heading">Choose an instructor</h2>
+    <form class="fleet-chooser" method="get" action="{% url 'timetable:instructors' %}">
+      <div class="fleet-field">
+        <label for="instructor-picker">Jump directly to instructor details</label>
+        <select id="instructor-picker" name="instructor" required>
+          <option value="">Select an instructor…</option>
+          {% for inst in all_instructors %}
+            <option value="{{ inst.pk }}">{{ inst.code }} · {{ inst.name }} ({{ inst.shift_start|time:"H:i" }}–{{ inst.shift_end|time:"H:i" }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn" type="submit">Open instructor</button>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="instructors-list-heading">
+    <div class="fleet-header" style="margin-bottom: .75rem;">
+      <h2 id="instructors-list-heading" style="margin: 0;">Instructors ({{ rows|length }})</h2>
+      <div class="fleet-pill-tabs" role="navigation" aria-label="Filter by shift">
+        <a href="{% url 'timetable:instructors' %}" {% if shift_filter == 'all' %}aria-current="true"{% endif %}>All</a>
+        <a href="{% url 'timetable:instructors' %}?shift=morning" {% if shift_filter == 'morning' %}aria-current="true"{% endif %}>Morning</a>
+        <a href="{% url 'timetable:instructors' %}?shift=evening" {% if shift_filter == 'evening' %}aria-current="true"{% endif %}>Evening</a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="fleet-table">
+        <thead>
+          <tr>
+            <th scope="col">Code</th>
+            <th scope="col">Name</th>
+            <th scope="col">Shift</th>
+            <th scope="col">Teaches</th>
+            <th scope="col" class="fleet-num">Exp.</th>
+            <th scope="col">Licence valid</th>
+            <th scope="col" class="fleet-num">Today</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td><a href="{% url 'timetable:instructor_detail' row.instructor.pk %}"><strong>{{ row.instructor.code }}</strong></a></td>
+              <td>
+                {{ row.instructor.name }}
+                {% if row.profile and row.profile.phone %}<div class="fleet-meta">{{ row.profile.phone }}</div>{% endif %}
+              </td>
+              <td>{{ row.instructor.shift_start|time:"H:i" }}–{{ row.instructor.shift_end|time:"H:i" }}</td>
+              <td>
+                {% if row.profile %}
+                  {% if row.profile.teaches_car %}Car{% endif %}{% if row.profile.teaches_car and row.profile.teaches_scooter %}, {% endif %}{% if row.profile.teaches_scooter %}Scooter{% endif %}{% if not row.profile.teaches_car and not row.profile.teaches_scooter %}—{% endif %}
+                {% else %}Car{% endif %}
+              </td>
+              <td class="fleet-num">{% if row.profile %}{{ row.profile.experience_years }} yrs{% else %}—{% endif %}</td>
+              <td>
+                {% if row.compliance.licence_status == 'expired' %}<span class="badge fleet-badge-danger">Expired</span>
+                {% elif row.compliance.licence_status == 'expiring_soon' %}<span class="badge warning">{{ row.compliance.days_left }}d left</span>
+                {% elif row.compliance.licence_status == 'ok' %}<span class="badge">{{ row.profile.instructor_licence_valid_until|date:"d M y" }}</span>
+                {% else %}<span class="badge fleet-badge-muted">Pending</span>{% endif %}
+              </td>
+              <td class="fleet-num">{{ row.today_lessons }} ({{ row.today_minutes }}m)</td>
+              <td>
+                {% if row.compliance.readiness == 'inactive' %}<span class="badge fleet-badge-muted">Inactive</span>
+                {% elif row.compliance.readiness == 'on_leave' %}<span class="badge warning">On leave</span>
+                {% elif row.compliance.readiness == 'alert' %}<span class="badge fleet-badge-danger">Alert</span>
+                {% elif row.compliance.readiness == 'attention' %}<span class="badge warning">Attention</span>
+                {% else %}<span class="badge">Ready</span>{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="8" class="fleet-meta">No instructors match this filter.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="add-instructor-heading">
+    <h2 id="add-instructor-heading">Add instructor</h2>
+    <p class="fleet-meta">Use fictional names and synthetic contact tokens only. Shift must fall inside 06:00–20:00.</p>
+    <form class="fleet-form" method="post" action="{% url 'timetable:instructor_create' %}" novalidate>
+      {% csrf_token %}
+      {% if create_form.non_field_errors %}
+        <div class="fleet-danger-box" role="alert">{{ create_form.non_field_errors }}</div>
+      {% endif %}
+      <div class="fleet-form-grid">
+        {% for field in create_form %}
+          {% if field.field.widget.input_type == 'checkbox' %}
+            <label class="fleet-checkbox" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+          {% else %}
+            <div class="fleet-field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="fleet-actions">
+        <button class="btn" type="submit">Add instructor</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

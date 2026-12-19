@@ -1,0 +1,718 @@
+import re
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from core.models import Instructor, Vehicle
+
+from .models import InstructorLeave, InstructorProfile, Lesson, ServiceLog, VehicleOutage, VehicleProfile
+from .services import SCHOOL_CLOSE, SCHOOL_OPEN, ScheduleError, _local_bounds
+from .validators import FreeTextError, clean_free_text
+
+DOC_WARNING_DAYS = 30
+SERVICE_DUE_SOON_KM = 500
+SERVICE_DUE_SOON_DAYS = 14
+REPEATED_OUTAGE_THRESHOLD = 2
+REPEATED_OUTAGE_DAYS = 30
+MIN_INSTRUCTOR_EXPERIENCE_YEARS = 5
+MAX_COST_PAISE = 100_000_000  # ₹10,00,000 demo ceiling
+
+CODE_PATTERN = re.compile(r"^[A-Z0-9_-]{2,12}$", re.ASCII)
+AMOUNT_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$", re.ASCII)
+PHONE_PATTERN = re.compile(r"^[0-9+\-\s()]{7,20}$", re.ASCII)
+AADHAAR_OR_CARD_PATTERN = re.compile(
+    r"(?:\b[0-9]{4}[\s-]?[0-9]{4}[\s-]?[0-9]{4}\b|(?<![0-9])(?:[0-9][\s-]?){12,18}[0-9](?![0-9]))",
+    re.ASCII,
+)
+
+
+def clean_code(raw_value, *, label="code"):
+    code = (raw_value or "").strip().upper()
+    if not CODE_PATTERN.match(code):
+        raise ScheduleError(f"Use 2–12 letters, digits, hyphens, or underscores for the {label}.")
+    return code
+
+
+def parse_optional_rupees_to_paise(raw_value):
+    text = (raw_value or "").strip()
+    if not text:
+        return 0
+    if not AMOUNT_PATTERN.match(text):
+        raise ScheduleError("Enter a non-negative amount in rupees with at most 2 decimals.")
+    try:
+        amount = Decimal(text)
+    except InvalidOperation as exc:
+        raise ScheduleError("Enter a valid amount in rupees.") from exc
+    paise = int((amount * 100).to_integral_exact())
+    if paise > MAX_COST_PAISE:
+        raise ScheduleError("Amount exceeds the demo limit.")
+    return paise
+
+
+def validate_synthetic_phone(raw_value):
+    text = (raw_value or "").strip()
+    if not text:
+        return ""
+    if AADHAAR_OR_CARD_PATTERN.search(text):
+        raise ScheduleError("Do not enter government ID numbers or card numbers.")
+    if not PHONE_PATTERN.match(text):
+        raise ScheduleError("Enter a fictional phone token with 7 to 20 digits or phone symbols.")
+    return text
+
+
+def _safe_text(value, *, field_name, max_length, required=False):
+    try:
+        return clean_free_text(
+            value, field_name=field_name, max_length=max_length, required=required
+        )
+    except FreeTextError as exc:
+        raise ScheduleError(str(exc)) from exc
+
+
+def _date_status(valid_until, today, warning_days=DOC_WARNING_DAYS):
+    if valid_until is None:
+        return "pending", None
+    days_left = (valid_until - today).days
+    if days_left < 0:
+        return "expired", days_left
+    if days_left <= warning_days:
+        return "expiring_soon", days_left
+    return "ok", days_left
+
+
+def vehicle_compliance(
+    vehicle,
+    profile,
+    *,
+    today=None,
+    active_outage=None,
+    recent_outage_count=0,
+):
+    today = today or timezone.localdate()
+    doc_defs = (
+        ("Insurance", getattr(profile, "insurance_valid_until", None)),
+        ("PUC", getattr(profile, "puc_valid_until", None)),
+        ("Fitness cert.", getattr(profile, "fitness_valid_until", None)),
+        ("Road tax", getattr(profile, "road_tax_valid_until", None)),
+    )
+    doc_checks = []
+    warnings = []
+    has_alert = False
+    has_attention = False
+
+    if active_outage is not None:
+        has_alert = True
+        warnings.append(
+            {
+                "code": "out_of_service",
+                "level": "alert",
+                "message": f"Currently out of service: {active_outage.reason}",
+            }
+        )
+
+    for label, valid_until in doc_defs:
+        status, days_left = _date_status(valid_until, today)
+        doc_checks.append(
+            {
+                "label": label,
+                "valid_until": valid_until,
+                "status": status,
+                "days_left": days_left,
+            }
+        )
+        if status == "expired":
+            has_alert = True
+            warnings.append(
+                {
+                    "code": "doc_expired",
+                    "level": "alert",
+                    "message": f"{label} expired on {valid_until:%d %b %Y}.",
+                }
+            )
+        elif status == "expiring_soon":
+            has_attention = True
+            warnings.append(
+                {
+                    "code": "doc_expiring",
+                    "level": "warning",
+                    "message": (
+                        f"{label} expires in {days_left} day"
+                        f"{'s' if days_left != 1 else ''} ({valid_until:%d %b %Y})."
+                    ),
+                }
+            )
+        elif status == "pending":
+            has_attention = True
+
+    cmvr_checks = []
+    if vehicle.kind == Vehicle.Kind.CAR:
+        cmvr_checks.append(
+            ("Dual-control pedals", bool(getattr(profile, "dual_control_fitted", False)))
+        )
+    cmvr_checks.extend(
+        [
+            ("Red 'L' plates (front & rear)", bool(getattr(profile, "l_plate_displayed", False))),
+            ("School name/address/phone", bool(getattr(profile, "branding_displayed", False))),
+            ("RC verified (checkbox only)", bool(getattr(profile, "rc_verified", False))),
+        ]
+    )
+    missing_cmvr = [label for label, ok in cmvr_checks if not ok]
+    if missing_cmvr:
+        has_attention = True
+        warnings.append(
+            {
+                "code": "cmvr_pending",
+                "level": "warning",
+                "message": f"CMVR Rule 24 checklist pending: {', '.join(missing_cmvr)}.",
+            }
+        )
+
+    odometer = getattr(profile, "odometer_km", 0) or 0
+    last_service = getattr(profile, "last_service_km", 0) or 0
+    interval = getattr(profile, "service_interval_km", 5000) or 5000
+    next_service_due = getattr(profile, "next_service_due", None)
+
+    km_since_service = max(0, odometer - last_service)
+    km_to_service = interval - km_since_service
+    service_status = "ok"
+    if profile is None:
+        service_status = "pending"
+    elif km_to_service <= 0:
+        service_status = "overdue"
+        has_alert = True
+        warnings.append(
+            {
+                "code": "service_overdue_km",
+                "level": "alert",
+                "message": f"Periodic service overdue by {-km_to_service:,} km.",
+            }
+        )
+    elif km_to_service <= SERVICE_DUE_SOON_KM:
+        service_status = "due_soon"
+        has_attention = True
+        warnings.append(
+            {
+                "code": "service_due_soon_km",
+                "level": "warning",
+                "message": f"Periodic service due in {km_to_service:,} km.",
+            }
+        )
+
+    if next_service_due is not None:
+        due_status, days_left = _date_status(
+            next_service_due, today, warning_days=SERVICE_DUE_SOON_DAYS
+        )
+        if due_status == "expired":
+            service_status = "overdue"
+            has_alert = True
+            warnings.append(
+                {
+                    "code": "service_overdue_date",
+                    "level": "alert",
+                    "message": f"Scheduled service date passed ({next_service_due:%d %b %Y}).",
+                }
+            )
+        elif due_status == "expiring_soon":
+            if service_status != "overdue":
+                service_status = "due_soon"
+            has_attention = True
+            warnings.append(
+                {
+                    "code": "service_due_soon_date",
+                    "level": "warning",
+                    "message": (
+                        f"Scheduled service due in {days_left} day"
+                        f"{'s' if days_left != 1 else ''} ({next_service_due:%d %b %Y})."
+                    ),
+                }
+            )
+
+    if recent_outage_count >= REPEATED_OUTAGE_THRESHOLD:
+        has_attention = True
+        warnings.append(
+            {
+                "code": "repeated_breakdowns",
+                "level": "warning",
+                "message": (
+                    f"{recent_outage_count} outages logged in the past "
+                    f"{REPEATED_OUTAGE_DAYS} days — inspect mechanical health."
+                ),
+            }
+        )
+
+    if profile is not None and not profile.active:
+        readiness = "inactive"
+    elif has_alert:
+        readiness = "alert"
+    elif has_attention:
+        readiness = "attention"
+    else:
+        readiness = "ready"
+
+    return {
+        "doc_checks": doc_checks,
+        "cmvr_checks": cmvr_checks,
+        "km_since_service": km_since_service,
+        "km_to_service": km_to_service,
+        "service_status": service_status,
+        "recent_outage_count": recent_outage_count,
+        "warnings": warnings,
+        "readiness": readiness,
+        "has_alert": has_alert,
+        "has_attention": has_attention,
+    }
+
+
+def instructor_compliance(instructor, profile, *, today=None, on_leave_today=False):
+    today = today or timezone.localdate()
+    warnings = []
+    has_alert = False
+    has_attention = False
+
+    exp = getattr(profile, "experience_years", 0) or 0
+    if profile is not None and exp < MIN_INSTRUCTOR_EXPERIENCE_YEARS:
+        has_attention = True
+        warnings.append(
+            {
+                "code": "low_experience",
+                "level": "warning",
+                "message": (
+                    f"CMVR Rule 24 specifies {MIN_INSTRUCTOR_EXPERIENCE_YEARS}+ years "
+                    f"driving experience (recorded: {exp})."
+                ),
+            }
+        )
+
+    lic_date = getattr(profile, "instructor_licence_valid_until", None)
+    licence_status, days_left = _date_status(lic_date, today)
+    if licence_status == "expired":
+        has_alert = True
+        warnings.append(
+            {
+                "code": "licence_expired",
+                "level": "alert",
+                "message": f"Instructor licence expired on {lic_date:%d %b %Y}.",
+            }
+        )
+    elif licence_status == "expiring_soon":
+        has_attention = True
+        warnings.append(
+            {
+                "code": "licence_expiring",
+                "level": "warning",
+                "message": (
+                    f"Instructor licence expires in {days_left} day"
+                    f"{'s' if days_left != 1 else ''} ({lic_date:%d %b %Y})."
+                ),
+            }
+        )
+
+    cmvr_checks = [
+        ("5+ yrs driving experience", exp >= MIN_INSTRUCTOR_EXPERIENCE_YEARS),
+        ("10th pass certificate seen", bool(getattr(profile, "qualification_10th_seen", False))),
+        ("Motor mechanic cert. seen", bool(getattr(profile, "mechanic_cert_seen", False))),
+        ("Instructor licence seen (checkbox)", bool(getattr(profile, "instructor_licence_seen", False))),
+        ("Traffic rules & signs assessed", bool(getattr(profile, "traffic_rules_assessed", False))),
+    ]
+    missing = [label for label, ok in cmvr_checks if not ok]
+    if missing:
+        has_attention = True
+        warnings.append(
+            {
+                "code": "cmvr_pending",
+                "level": "warning",
+                "message": f"CMVR checklist pending: {', '.join(missing)}.",
+            }
+        )
+
+    if profile is not None and not profile.active:
+        readiness = "inactive"
+    elif on_leave_today:
+        readiness = "on_leave"
+    elif has_alert:
+        readiness = "alert"
+    elif has_attention:
+        readiness = "attention"
+    else:
+        readiness = "ready"
+
+    return {
+        "licence_status": licence_status,
+        "days_left": days_left,
+        "cmvr_checks": cmvr_checks,
+        "warnings": warnings,
+        "readiness": readiness,
+        "has_alert": has_alert,
+        "has_attention": has_attention,
+    }
+
+
+def _today_vehicle_minutes(today):
+    day_start, day_end = _local_bounds(today)
+    totals = {}
+    lessons = Lesson.objects.filter(
+        start__gte=day_start,
+        start__lt=day_end,
+        status__in=(Lesson.Status.BOOKED, Lesson.Status.COMPLETED),
+    ).values_list("vehicle_id", "start", "end")
+    for vehicle_id, start, end in lessons:
+        minutes = int((end - start).total_seconds() // 60)
+        totals[vehicle_id] = totals.get(vehicle_id, 0) + minutes
+    return totals
+
+
+def _today_instructor_stats(today):
+    day_start, day_end = _local_bounds(today)
+    stats = {}
+    lessons = Lesson.objects.filter(
+        start__gte=day_start,
+        start__lt=day_end,
+        status__in=(Lesson.Status.BOOKED, Lesson.Status.COMPLETED),
+    ).values_list("instructor_id", "start", "end")
+    for instructor_id, start, end in lessons:
+        entry = stats.setdefault(instructor_id, {"count": 0, "minutes": 0})
+        entry["count"] += 1
+        entry["minutes"] += int((end - start).total_seconds() // 60)
+    return stats
+
+
+def fleet_overview(*, kind_filter="all", today=None, now=None):
+    today = today or timezone.localdate()
+    now = now or timezone.now()
+    all_vehicles = list(Vehicle.objects.select_related("profile").order_by("kind", "code"))
+    active_outages = {}
+    for outage in (
+        VehicleOutage.objects.filter(starts_at__lte=now)
+        .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
+        .order_by("starts_at", "pk")
+    ):
+        active_outages.setdefault(outage.vehicle_id, outage)
+
+    since = now - timedelta(days=REPEATED_OUTAGE_DAYS)
+    recent_counts = {}
+    for vehicle_id in VehicleOutage.objects.filter(starts_at__gte=since).values_list(
+        "vehicle_id", flat=True
+    ):
+        recent_counts[vehicle_id] = recent_counts.get(vehicle_id, 0) + 1
+
+    day_minutes = _today_vehicle_minutes(today)
+    rows = []
+    stats = {
+        "total": len(all_vehicles),
+        "cars": sum(1 for v in all_vehicles if v.kind == Vehicle.Kind.CAR),
+        "scooters": sum(1 for v in all_vehicles if v.kind == Vehicle.Kind.SCOOTER),
+        "out_of_service": 0,
+        "doc_alerts": 0,
+        "service_alerts": 0,
+    }
+
+    for vehicle in all_vehicles:
+        profile = getattr(vehicle, "profile", None)
+        outage = active_outages.get(vehicle.pk)
+        comp = vehicle_compliance(
+            vehicle,
+            profile,
+            today=today,
+            active_outage=outage,
+            recent_outage_count=recent_counts.get(vehicle.pk, 0),
+        )
+        if outage is not None:
+            stats["out_of_service"] += 1
+        if any(w["code"] in ("doc_expired", "doc_expiring") for w in comp["warnings"]):
+            stats["doc_alerts"] += 1
+        if comp["service_status"] in ("overdue", "due_soon"):
+            stats["service_alerts"] += 1
+
+        if kind_filter in (Vehicle.Kind.CAR, Vehicle.Kind.SCOOTER) and vehicle.kind != kind_filter:
+            continue
+        rows.append(
+            {
+                "vehicle": vehicle,
+                "profile": profile,
+                "active_outage": outage,
+                "compliance": comp,
+                "today_minutes": day_minutes.get(vehicle.pk, 0),
+            }
+        )
+
+    return {
+        "all_vehicles": all_vehicles,
+        "rows": rows,
+        "stats": stats,
+        "kind_filter": kind_filter,
+        "today": today,
+    }
+
+
+def instructors_overview(*, shift_filter="all", today=None):
+    today = today or timezone.localdate()
+    all_instructors = list(Instructor.objects.select_related("profile").order_by("code"))
+    leave_ids = set(
+        InstructorLeave.objects.filter(date=today).values_list("instructor_id", flat=True)
+    )
+    day_stats = _today_instructor_stats(today)
+
+    rows = []
+    stats = {
+        "total": len(all_instructors),
+        "on_leave": 0,
+        "alerts": 0,
+        "morning": 0,
+        "evening": 0,
+    }
+
+    for instructor in all_instructors:
+        profile = getattr(instructor, "profile", None)
+        on_leave = instructor.pk in leave_ids
+        comp = instructor_compliance(
+            instructor, profile, today=today, on_leave_today=on_leave
+        )
+        if on_leave:
+            stats["on_leave"] += 1
+        if comp["has_alert"] or comp["has_attention"]:
+            stats["alerts"] += 1
+        if instructor.shift_start.hour < 12:
+            stats["morning"] += 1
+            shift_group = "morning"
+        else:
+            stats["evening"] += 1
+            shift_group = "evening"
+
+        if shift_filter in ("morning", "evening") and shift_group != shift_filter:
+            continue
+        entry = day_stats.get(instructor.pk, {"count": 0, "minutes": 0})
+        rows.append(
+            {
+                "instructor": instructor,
+                "profile": profile,
+                "on_leave_today": on_leave,
+                "compliance": comp,
+                "today_lessons": entry["count"],
+                "today_minutes": entry["minutes"],
+            }
+        )
+
+    return {
+        "all_instructors": all_instructors,
+        "rows": rows,
+        "stats": stats,
+        "shift_filter": shift_filter,
+        "today": today,
+    }
+
+
+def create_vehicle_with_profile(*, code, kind, make_model="", transmission=None, fuel_type=None, model_year=None, odometer_km=0, actor=None):
+    clean = clean_code(code, label="vehicle code")
+    if kind not in (Vehicle.Kind.CAR, Vehicle.Kind.SCOOTER):
+        raise ScheduleError("Choose car or scooter.")
+    clean_model = _safe_text(make_model, field_name="make/model", max_length=80)
+    default_transmission = (
+        VehicleProfile.Transmission.GEARLESS
+        if kind == Vehicle.Kind.SCOOTER
+        else VehicleProfile.Transmission.MANUAL
+    )
+    default_interval = 3000 if kind == Vehicle.Kind.SCOOTER else 5000
+    try:
+        with transaction.atomic():
+            vehicle = Vehicle.objects.create(code=clean, kind=kind)
+            profile = VehicleProfile.objects.create(
+                vehicle=vehicle,
+                make_model=clean_model,
+                transmission=transmission or default_transmission,
+                fuel_type=fuel_type or VehicleProfile.FuelType.PETROL,
+                model_year=model_year,
+                odometer_km=odometer_km or 0,
+                last_service_km=odometer_km or 0,
+                service_interval_km=default_interval,
+                updated_by=actor,
+            )
+    except IntegrityError as exc:
+        raise ScheduleError(f"Vehicle code {clean} already exists.") from exc
+    return vehicle, profile
+
+
+def update_vehicle_profile(*, vehicle_id, data, actor=None):
+    with transaction.atomic():
+        vehicle = Vehicle.objects.select_for_update().get(pk=vehicle_id)
+        profile, _ = VehicleProfile.objects.get_or_create(
+            vehicle=vehicle,
+            defaults={
+                "transmission": (
+                    VehicleProfile.Transmission.GEARLESS
+                    if vehicle.kind == Vehicle.Kind.SCOOTER
+                    else VehicleProfile.Transmission.MANUAL
+                ),
+                "service_interval_km": 3000 if vehicle.kind == Vehicle.Kind.SCOOTER else 5000,
+            },
+        )
+        profile.make_model = _safe_text(
+            data.get("make_model"), field_name="make/model", max_length=80
+        )
+        profile.transmission = data["transmission"]
+        profile.fuel_type = data["fuel_type"]
+        profile.model_year = data.get("model_year")
+        profile.colour = _safe_text(
+            data.get("colour"), field_name="colour", max_length=30
+        )
+        profile.active = bool(data.get("active"))
+        profile.dual_control_fitted = (
+            bool(data.get("dual_control_fitted"))
+            if vehicle.kind == Vehicle.Kind.CAR
+            else False
+        )
+        profile.l_plate_displayed = bool(data.get("l_plate_displayed"))
+        profile.branding_displayed = bool(data.get("branding_displayed"))
+        profile.rc_verified = bool(data.get("rc_verified"))
+        profile.insurance_provider = _safe_text(
+            data.get("insurance_provider"),
+            field_name="insurance provider",
+            max_length=80,
+        )
+        profile.insurance_valid_until = data.get("insurance_valid_until")
+        profile.puc_valid_until = data.get("puc_valid_until")
+        profile.fitness_valid_until = data.get("fitness_valid_until")
+        profile.road_tax_valid_until = data.get("road_tax_valid_until")
+        odometer = data.get("odometer_km") or 0
+        last_service = data.get("last_service_km") or 0
+        if last_service > odometer:
+            raise ScheduleError("Last service odometer cannot exceed current odometer reading.")
+        profile.odometer_km = odometer
+        profile.last_service_km = last_service
+        profile.service_interval_km = data["service_interval_km"]
+        profile.next_service_due = data.get("next_service_due")
+        profile.avg_kmpl = data.get("avg_kmpl")
+        profile.daily_cost_paise = data.get("daily_cost_paise", 0)
+        profile.notes = _safe_text(data.get("notes"), field_name="notes", max_length=200)
+        profile.updated_by = actor
+        profile.save()
+        return vehicle, profile
+
+
+def record_service_log(
+    *,
+    vehicle_id,
+    service_date,
+    odometer_km,
+    kind,
+    cost_paise,
+    summary,
+    actor=None,
+):
+    clean_summary = _safe_text(
+        summary, field_name="service summary", max_length=200, required=True
+    )
+    with transaction.atomic():
+        vehicle = Vehicle.objects.select_for_update().get(pk=vehicle_id)
+        profile, _ = VehicleProfile.objects.get_or_create(vehicle=vehicle)
+        log = ServiceLog.objects.create(
+            vehicle=vehicle,
+            service_date=service_date,
+            odometer_km=odometer_km,
+            kind=kind,
+            cost_paise=cost_paise,
+            summary=clean_summary,
+            recorded_by=actor,
+        )
+        updated = False
+        if odometer_km > profile.odometer_km:
+            profile.odometer_km = odometer_km
+            updated = True
+        if kind in (ServiceLog.Kind.PERIODIC, ServiceLog.Kind.FITNESS_PREP):
+            if odometer_km >= profile.last_service_km:
+                profile.last_service_km = odometer_km
+                updated = True
+        if updated:
+            profile.updated_by = actor
+            profile.save(update_fields=["odometer_km", "last_service_km", "updated_by", "updated_at"])
+        return log
+
+
+def create_instructor_with_profile(
+    *,
+    code,
+    name,
+    shift_start,
+    shift_end,
+    phone="",
+    experience_years=0,
+    teaches_car=True,
+    teaches_scooter=False,
+    actor=None,
+):
+    clean = clean_code(code, label="instructor code")
+    clean_name = _safe_text(name, field_name="instructor name", max_length=100, required=True)
+    if shift_start < SCHOOL_OPEN or shift_end > SCHOOL_CLOSE or shift_end <= shift_start:
+        raise ScheduleError("Shift must fit inside school hours (06:00–20:00) with end after start.")
+    clean_phone = validate_synthetic_phone(phone)
+    try:
+        with transaction.atomic():
+            instructor = Instructor.objects.create(
+                code=clean,
+                name=clean_name,
+                shift_start=shift_start,
+                shift_end=shift_end,
+            )
+            profile = InstructorProfile.objects.create(
+                instructor=instructor,
+                phone=clean_phone,
+                experience_years=experience_years or 0,
+                teaches_car=bool(teaches_car),
+                teaches_scooter=bool(teaches_scooter),
+                updated_by=actor,
+            )
+    except IntegrityError as exc:
+        raise ScheduleError(f"Instructor code {clean} already exists.") from exc
+    return instructor, profile
+
+
+def update_instructor_and_profile(*, instructor_id, data, now=None, actor=None):
+    now = now or timezone.now()
+    shift_start = data["shift_start"]
+    shift_end = data["shift_end"]
+    if shift_start < SCHOOL_OPEN or shift_end > SCHOOL_CLOSE or shift_end <= shift_start:
+        raise ScheduleError("Shift must fit inside school hours (06:00–20:00) with end after start.")
+
+    with transaction.atomic():
+        instructor = Instructor.objects.select_for_update().get(pk=instructor_id)
+        if shift_start != instructor.shift_start or shift_end != instructor.shift_end:
+            upcoming = Lesson.objects.filter(
+                instructor=instructor,
+                status__in=(Lesson.Status.BOOKED, Lesson.Status.NEEDS_RESCHEDULE),
+                end__gt=now,
+            )
+            for lesson in upcoming:
+                l_start = timezone.localtime(lesson.start).time()
+                l_end = timezone.localtime(lesson.end).time()
+                if l_start < shift_start or l_end > shift_end:
+                    raise ScheduleError(
+                        "Cannot shrink shift while an upcoming lesson sits outside the new hours."
+                    )
+
+        instructor.name = _safe_text(
+            data["name"], field_name="instructor name", max_length=100, required=True
+        )
+        instructor.shift_start = shift_start
+        instructor.shift_end = shift_end
+        instructor.save(update_fields=["name", "shift_start", "shift_end"])
+
+        profile, _ = InstructorProfile.objects.get_or_create(instructor=instructor)
+        profile.phone = validate_synthetic_phone(data.get("phone"))
+        profile.teaches_car = bool(data.get("teaches_car"))
+        profile.teaches_scooter = bool(data.get("teaches_scooter"))
+        profile.languages = _safe_text(
+            data.get("languages"), field_name="languages", max_length=80
+        )
+        profile.active = bool(data.get("active"))
+        profile.experience_years = data.get("experience_years") or 0
+        profile.qualification_10th_seen = bool(data.get("qualification_10th_seen"))
+        profile.mechanic_cert_seen = bool(data.get("mechanic_cert_seen"))
+        profile.instructor_licence_seen = bool(data.get("instructor_licence_seen"))
+        profile.instructor_licence_valid_until = data.get("instructor_licence_valid_until")
+        profile.traffic_rules_assessed = bool(data.get("traffic_rules_assessed"))
+        profile.notes = _safe_text(data.get("notes"), field_name="notes", max_length=200)
+        profile.updated_by = actor
+        profile.save()
+        return instructor, profile

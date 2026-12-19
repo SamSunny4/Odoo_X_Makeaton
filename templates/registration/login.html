@@ -3,9 +3,14 @@
 {% block content %}
 <form class="panel sign-in" method="post" action="{% url 'login' %}">
   <h1>Sign in</h1>
+  <p>Students can use their registered phone number. Staff and demo users can use their username.</p>
   {% csrf_token %}
   {{ form.as_p }}
   <input type="hidden" name="next" value="{{ next }}">
   <button class="btn" type="submit">Sign in</button>
+  <p>New student? <a href="{% url 'office:register' %}">Register here</a></p>
+  {% if request.session.setup_registration and not user.is_authenticated %}
+    <a href="{% url 'office:set_password' %}">Finish password setup</a>
+  {% endif %}
 </form>
 {% endblock %}

@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, timedelta
 from io import StringIO
 from pathlib import Path
@@ -50,6 +51,63 @@ class OfficeBaseTestCase(TestCase):
 
 
 class PublicAndIntakeTests(OfficeBaseTestCase):
+    def start_registration(self):
+        url = reverse("office:register")
+        key = str(self.client.get(url).context["form"]["request_key"].value())
+        data = dict(name="Demo Student", phone="+91 00000 00178", course_code="car",
+                    state="KL", has_ll="no", request_key=key)
+        self.assertRedirects(self.client.post(url, data), reverse("office:set_password"))
+        return data
+
+    def test_student_setup_phone_login_and_office_progress(self):
+        registration = self.start_registration()
+        student = Learner.objects.get(phone="0000000178")
+        self.assertFalse(student.user.has_usable_password())
+        setup = reverse("office:set_password")
+        password = secrets.token_urlsafe(20)
+        payload = dict(registration_key=registration["request_key"],
+                       new_password1=password, new_password2=password)
+        self.assertRedirects(Client().post(setup, payload), reverse("login"))
+        self.assertEqual(Client().post(reverse("office:register"), registration).status_code, 400)
+        invalid = self.client.post(setup, {**payload, "new_password2": "mismatch"})
+        self.assertIn("new_password2", invalid.context["form"].errors)
+        self.assertRedirects(self.client.post(setup, payload), reverse("login"))
+        self.assertRedirects(self.client.post(setup, payload), reverse("login"))
+        self.assertRedirects(self.client.post(reverse("login"), {
+            "username": registration["phone"], "password": password,
+        }), reverse("home"))
+        self.assertContains(self.client.get(reverse("home")), "Awaiting office review")
+        self.assertNotContains(self.client.get(reverse("timetable:day")), "Available:")
+        self.assertEqual(self.client.get(reverse("office:index")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("office:detail", args=[self.peer.pk])).status_code, 404)
+        admin = Client()
+        admin.force_login(self.admin)
+        stage = reverse("office:stage", args=[student.pk])
+        admin.post(stage, {"action": "mark_trial"})
+        self.assertContains(self.client.get(reverse("home")), "Trial requested")
+        admin.post(stage, {"action": "enrol", "request_key": "demo-enrol-178"})
+        home = self.client.get(reverse("home"))
+        self.assertContains(home, "Enrolled")
+        self.assertContains(home, "20 available")
+        self.client.logout()
+        self.assertRedirects(self.client.post(reverse("login"), {
+            "username": student.phone, "password": password,
+        }), reverse("home"))
+
+    def test_duplicate_phone_and_expired_setup_cannot_claim_account(self):
+        registration = self.start_registration()
+        other = Client()
+        url = reverse("office:register")
+        key = other.get(url).context["form"]["request_key"].value()
+        duplicate = other.post(url, {**registration, "phone": "0000000178", "request_key": str(key)})
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertRedirects(other.get(reverse("office:set_password")), reverse("login"))
+        session = self.client.session
+        session["setup_expires"] = 0
+        session.save()
+        self.assertRedirects(self.client.get(reverse("office:set_password")), reverse("login"))
+        self.assertFalse(Learner.objects.get(phone="0000000178").user.has_usable_password())
+
     def test_school_registration_with_and_without_licence(self):
         url = reverse("office:register")
         for answer, state in (("yes", "KA"), ("no", "KL")):
@@ -59,8 +117,10 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
             self.assertEqual(form["course_code"].value(), "car")
             data = dict(name="Demo Registration", phone="0000000142", course_code="car",
                         state=state, has_ll=answer, request_key=str(form["request_key"].value()))
+            if answer == "no":
+                data["phone"] = "0000000143"
             for _ in range(2):
-                self.assertRedirects(self.client.post(url, data), reverse("office:landing"))
+                self.assertRedirects(self.client.post(url, data), reverse("office:set_password"))
             learner = Learner.objects.get(registration__request_key=data["request_key"])
             self.assertEqual(learner.registration.state, state)
             self.assertEqual(learner.has_ll, answer == "yes")
