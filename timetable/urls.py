@@ -17,6 +17,7 @@ urlpatterns = [
     path("outages/", views.outage, name="outage"),
     path("outages/<int:outage_id>/close/", views.close_outage, name="close_outage"),
     path("fleet/", fleet_views.fleet, name="fleet"),
+    path("fleet/equalisation/", fleet_views.equalisation, name="equalisation"),
     path("fleet/new/", fleet_views.vehicle_create, name="vehicle_create"),
     path("fleet/<int:vehicle_id>/", fleet_views.vehicle_detail, name="vehicle_detail"),
     path(

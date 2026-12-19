@@ -529,3 +529,87 @@ def callback_dashboard(today=None):
             "actionable": len(overdue) + len(due_today),
         },
     }
+
+
+def revenue_summary(*, days=30, today=None):
+    """Aggregate charges, payments, modes and charge kinds independently for Revenue."""
+    from datetime import timedelta
+
+    today = today or timezone.localdate()
+    cutoff = today - timedelta(days=days - 1) if days is not None else None
+    overview = collections_overview()
+    charged_total = overview["totals"]["charged_paise"]
+    collected_total = overview["totals"]["collected_paise"]
+    outstanding_total = overview["totals"]["outstanding_paise"]
+
+    for row in overview["course_rows"]:
+        row["collection_rate_pct"] = (
+            int(round((row["collected_paise"] / row["charged_paise"]) * 100))
+            if row["charged_paise"] > 0
+            else 0
+        )
+
+    charges_qs = Charge.objects.all()
+    payments_qs = Payment.objects.all()
+    if cutoff is not None:
+        charges_qs = charges_qs.filter(charged_on__gte=cutoff)
+        payments_qs = payments_qs.filter(paid_on__gte=cutoff)
+
+    window_charges = list(charges_qs)
+    window_payments = list(payments_qs)
+    window_charged_paise = sum(c.amount_paise for c in window_charges)
+    window_collected_paise = sum(p.amount_paise for p in window_payments)
+
+    mode_buckets = {
+        code: {"mode": code, "label": label, "count": 0, "amount_paise": 0}
+        for code, label in Payment.Mode.choices
+    }
+    for payment in window_payments:
+        bucket = mode_buckets.get(payment.mode)
+        if bucket is not None:
+            bucket["count"] += 1
+            bucket["amount_paise"] += payment.amount_paise
+    by_mode = list(mode_buckets.values())
+    for row in by_mode:
+        row["share_pct"] = (
+            int(round((row["amount_paise"] / window_collected_paise) * 100))
+            if window_collected_paise > 0
+            else 0
+        )
+
+    kind_buckets = {
+        code: {"kind": code, "label": label, "count": 0, "amount_paise": 0}
+        for code, label in Charge.Kind.choices
+    }
+    for charge in window_charges:
+        bucket = kind_buckets.get(charge.kind)
+        if bucket is not None:
+            bucket["count"] += 1
+            bucket["amount_paise"] += charge.amount_paise
+    by_charge_kind = list(kind_buckets.values())
+    for row in by_charge_kind:
+        row["share_pct"] = (
+            int(round((row["amount_paise"] / window_charged_paise) * 100))
+            if window_charged_paise > 0
+            else 0
+        )
+
+    return {
+        "days": days,
+        "today": today,
+        "cutoff": cutoff,
+        "charged_paise": charged_total,
+        "collected_paise": collected_total,
+        "outstanding_paise": outstanding_total,
+        "collection_rate_pct": (
+            int(round((collected_total / charged_total) * 100))
+            if charged_total > 0
+            else 0
+        ),
+        "window_charged_paise": window_charged_paise,
+        "window_collected_paise": window_collected_paise,
+        "by_mode": by_mode,
+        "by_charge_kind": by_charge_kind,
+        "course_rows": overview["course_rows"],
+        "unpaid_learners": overview["unpaid_learners"],
+    }

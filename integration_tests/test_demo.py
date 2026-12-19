@@ -207,3 +207,30 @@ class DemoFlowTests(TestCase):
             self.assertContains(page, f"No {role} record is linked")
             self.assertNotContains(page, "CAR07")
             self.assertNotContains(page, "Balance due")
+
+    def test_revenue_dashboard_is_admin_only_and_separates_billed_collected_and_costs(self):
+        url = reverse("revenue")
+        self.assertRedirects(self.client.get(url), f"{reverse('login')}?next={url}")
+        self.assertEqual(self.student.get(url).status_code, 403)
+        self.assertEqual(self.coach.get(url).status_code, 403)
+
+        page = self.office.get(url)
+        self.assertEqual(page.status_code, 200)
+        # 4 seeded car learners x ₹7,500 = ₹30,000 billed; ₹3,750 collected; ₹26,250 due
+        self.assertContains(page, "₹30,000")
+        self.assertContains(page, "₹3,750")
+        self.assertContains(page, "₹26,250")
+        self.assertContains(page, "Demo estimate only")
+        self.assertContains(page, "UPI")
+        self.assertContains(page, "Cost &amp; maintenance per vehicle")
+
+        # Window switching & invalid parameter fallback
+        for query in ("?days=7", "?days=90", "?days=all", "?days=invalid"):
+            resp = self.office.get(url + query)
+            self.assertEqual(resp.status_code, 200)
+        all_time = self.office.get(url + "?days=all")
+        self.assertEqual(all_time.context["window_key"], "all")
+        # Seeded CAR07 ServiceLog is ₹3,250 (60 days ago -> included in 90d & all, excluded in 30d)
+        self.assertEqual(page.context["econ"]["maintenance_window_paise"], 0)
+        self.assertEqual(all_time.context["econ"]["maintenance_window_paise"], 325000)
+        self.assertEqual(all_time.context["net_cash_paise"], 375000 - 325000)

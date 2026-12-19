@@ -76,9 +76,14 @@
           <a href="{% url 'office:collections' %}">Collections →</a>
         </section>
         <section class="panel">
+          <h2>Revenue &amp; economics</h2>
+          <p>Collections by course/mode, maintenance spend, operating cost &amp; net cash estimate.</p>
+          <a href="{% url 'revenue' %}">Open revenue →</a>
+        </section>
+        <section class="panel">
           <h2>Fleet &amp; compliance</h2>
           <p>Choose a vehicle for mileage, insurance, PUC, fitness &amp; service logs.</p>
-          <a href="{% url 'timetable:fleet' %}">Manage fleet →</a>
+          <a href="{% url 'timetable:fleet' %}">Manage fleet →</a> · <a href="{% url 'timetable:equalisation' %}">Equalisation →</a>
         </section>
         <section class="panel">
           <h2>Instructors</h2>

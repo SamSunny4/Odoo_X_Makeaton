@@ -716,3 +716,314 @@ def update_instructor_and_profile(*, instructor_id, data, now=None, actor=None):
         profile.updated_by = actor
         profile.save()
         return instructor, profile
+
+
+def _normalize(value, low, high, *, invert=False):
+    if value is None or high <= low:
+        return 0.0
+    ratio = (float(value) - float(low)) / (float(high) - float(low))
+    ratio = max(0.0, min(1.0, ratio))
+    return (1.0 - ratio) if invert else ratio
+
+
+def rank_vehicles_for_equalisation(candidates, *, today=None):
+    """Rank candidate dicts [{vehicle, profile, minutes, recent_outages}] by balanced score.
+
+    Lower score = preferred next assignment. When no profile metrics exist, ordering
+    falls back cleanly to (minutes_today, vehicle.code).
+    """
+    today = today or timezone.localdate()
+    costs = [
+        item["profile"].daily_cost_paise
+        for item in candidates
+        if item.get("profile") and (item["profile"].daily_cost_paise or 0) > 0
+    ]
+    kmpls = [
+        float(item["profile"].avg_kmpl)
+        for item in candidates
+        if item.get("profile") and item["profile"].avg_kmpl is not None
+    ]
+    odos = [
+        item["profile"].odometer_km
+        for item in candidates
+        if item.get("profile") and (item["profile"].odometer_km or 0) > 0
+    ]
+    has_any_metrics = bool(costs or kmpls or odos)
+
+    cost_low, cost_high = (min(costs), max(costs)) if costs else (0, 0)
+    kmpl_low, kmpl_high = (min(kmpls), max(kmpls)) if kmpls else (0.0, 0.0)
+    odo_low, odo_high = (min(odos), max(odos)) if odos else (0, 0)
+
+    ranked = []
+    for item in candidates:
+        vehicle = item["vehicle"]
+        profile = item.get("profile")
+        minutes = int(item.get("minutes", 0))
+        recent_outages = int(item.get("recent_outages", 0))
+
+        load_pts = float(minutes)
+        cost_pts = (
+            round(_normalize(profile.daily_cost_paise, cost_low, cost_high) * 20.0, 1)
+            if (profile and (profile.daily_cost_paise or 0) > 0 and costs)
+            else 0.0
+        )
+        fuel_pts = (
+            round(
+                _normalize(float(profile.avg_kmpl), kmpl_low, kmpl_high, invert=True)
+                * 15.0,
+                1,
+            )
+            if (profile and profile.avg_kmpl is not None and kmpls)
+            else 0.0
+        )
+        odometer_pts = (
+            round(_normalize(profile.odometer_km, odo_low, odo_high) * 15.0, 1)
+            if (profile and (profile.odometer_km or 0) > 0 and odos)
+            else 0.0
+        )
+
+        service_pts = 0.0
+        compliance_pts = 0.0
+        service_status = "pending"
+        expired_docs = False
+        if profile is not None:
+            comp = vehicle_compliance(
+                vehicle,
+                profile,
+                today=today,
+                recent_outage_count=recent_outages,
+            )
+            service_status = comp["service_status"]
+            if service_status == "overdue":
+                service_pts = 25.0
+            elif service_status == "due_soon":
+                service_pts = 10.0
+            expired_docs = any(
+                doc["status"] == "expired" for doc in comp["doc_checks"]
+            )
+            if expired_docs:
+                compliance_pts = 20.0
+        if recent_outages > 0:
+            has_any_metrics = True
+        outage_pts = float(recent_outages * 15)
+
+        score = round(
+            load_pts
+            + cost_pts
+            + fuel_pts
+            + odometer_pts
+            + service_pts
+            + outage_pts
+            + compliance_pts,
+            1,
+        )
+        ranked.append(
+            {
+                "vehicle": vehicle,
+                "profile": profile,
+                "minutes": minutes,
+                "recent_outages": recent_outages,
+                "service_status": service_status,
+                "expired_docs": expired_docs,
+                "score": score,
+                "breakdown": {
+                    "load": load_pts,
+                    "cost": cost_pts,
+                    "fuel": fuel_pts,
+                    "odometer": odometer_pts,
+                    "service": service_pts,
+                    "outages": outage_pts,
+                    "compliance": compliance_pts,
+                },
+            }
+        )
+
+    ranked.sort(key=lambda entry: (entry["score"], entry["minutes"], entry["vehicle"].code))
+    max_score = max((entry["score"] for entry in ranked), default=0.0)
+    for index, entry in enumerate(ranked):
+        entry["rank"] = index + 1
+        entry["bar_pct"] = (
+            int(round((entry["score"] / max_score) * 100)) if max_score > 0 else 8
+        )
+        if not has_any_metrics:
+            if index == 0:
+                entry["reason"] = (
+                    f"Fewest teaching minutes today ({entry['minutes']} min); "
+                    "vehicle code breaks ties."
+                )
+            else:
+                entry["reason"] = f"{entry['minutes']} min booked today."
+        else:
+            parts = [f"{entry['minutes']} min today"]
+            profile = entry["profile"]
+            if profile is not None:
+                if profile.daily_cost_paise:
+                    whole, frac = divmod(profile.daily_cost_paise, 100)
+                    parts.append(
+                        f"₹{whole:,}.{frac:02d}/day" if frac else f"₹{whole:,}/day"
+                    )
+                if profile.avg_kmpl is not None:
+                    parts.append(f"{profile.avg_kmpl} km/L")
+                if profile.odometer_km:
+                    parts.append(f"{profile.odometer_km:,} km")
+            if entry["service_status"] in ("overdue", "due_soon"):
+                parts.append(f"service {entry['service_status'].replace('_', ' ')}")
+            if entry["recent_outages"]:
+                parts.append(f"{entry['recent_outages']} outage(s)/30d")
+            if entry["expired_docs"]:
+                parts.append("expired doc")
+            prefix = "Best equalisation score" if index == 0 else "Score"
+            entry["reason"] = f"{prefix} ({entry['score']:.1f}): " + ", ".join(parts) + "."
+    return ranked
+
+
+def equalisation_overview(*, kind_filter="car", today=None, now=None):
+    today = today or timezone.localdate()
+    now = now or timezone.now()
+    if kind_filter not in ("car", "scooter", "all"):
+        kind_filter = "car"
+
+    vehicles_qs = Vehicle.objects.select_related("profile").order_by("kind", "code")
+    if kind_filter in (Vehicle.Kind.CAR, Vehicle.Kind.SCOOTER):
+        vehicles_qs = vehicles_qs.filter(kind=kind_filter)
+    vehicles = list(vehicles_qs)
+
+    active_outage_ids = set(
+        VehicleOutage.objects.filter(starts_at__lte=now)
+        .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
+        .values_list("vehicle_id", flat=True)
+    )
+    since = now - timedelta(days=REPEATED_OUTAGE_DAYS)
+    recent_counts = {}
+    for vehicle_id in VehicleOutage.objects.filter(starts_at__gte=since).values_list(
+        "vehicle_id", flat=True
+    ):
+        recent_counts[vehicle_id] = recent_counts.get(vehicle_id, 0) + 1
+    day_minutes = _today_vehicle_minutes(today)
+
+    eligible = []
+    excluded = []
+    for vehicle in vehicles:
+        profile = getattr(vehicle, "profile", None)
+        if profile is not None and not profile.active:
+            excluded.append({"vehicle": vehicle, "reason": "Inactive"})
+            continue
+        if vehicle.pk in active_outage_ids:
+            excluded.append({"vehicle": vehicle, "reason": "Active outage"})
+            continue
+        eligible.append(
+            {
+                "vehicle": vehicle,
+                "profile": profile,
+                "minutes": day_minutes.get(vehicle.pk, 0),
+                "recent_outages": recent_counts.get(vehicle.pk, 0),
+            }
+        )
+
+    ranked = rank_vehicles_for_equalisation(eligible, today=today)
+    kmpls = [
+        float(r["profile"].avg_kmpl)
+        for r in ranked
+        if r["profile"] and r["profile"].avg_kmpl is not None
+    ]
+    costs = [
+        r["profile"].daily_cost_paise
+        for r in ranked
+        if r["profile"] and (r["profile"].daily_cost_paise or 0) > 0
+    ]
+    stats = {
+        "eligible_count": len(ranked),
+        "excluded_count": len(excluded),
+        "top_vehicle": ranked[0]["vehicle"].code if ranked else "—",
+        "avg_kmpl": round(sum(kmpls) / len(kmpls), 1) if kmpls else None,
+        "avg_daily_cost_paise": int(round(sum(costs) / len(costs))) if costs else 0,
+    }
+    return {
+        "ranked": ranked,
+        "excluded": excluded,
+        "stats": stats,
+        "kind_filter": kind_filter,
+        "today": today,
+    }
+
+
+def fleet_economics(*, days=30, today=None):
+    today = today or timezone.localdate()
+    cutoff = today - timedelta(days=days - 1) if days is not None else None
+
+    vehicles = list(Vehicle.objects.select_related("profile").order_by("kind", "code"))
+    all_logs = list(ServiceLog.objects.all())
+    maint_total_by_v = {}
+    maint_window_by_v = {}
+    maintenance_total_paise = 0
+    maintenance_window_paise = 0
+    for log in all_logs:
+        maintenance_total_paise += log.cost_paise
+        maint_total_by_v[log.vehicle_id] = (
+            maint_total_by_v.get(log.vehicle_id, 0) + log.cost_paise
+        )
+        if cutoff is None or log.service_date >= cutoff:
+            maintenance_window_paise += log.cost_paise
+            maint_window_by_v[log.vehicle_id] = (
+                maint_window_by_v.get(log.vehicle_id, 0) + log.cost_paise
+            )
+
+    lessons_qs = Lesson.objects.filter(status=Lesson.Status.COMPLETED)
+    minutes_window_by_v = {}
+    minutes_total_by_v = {}
+    for vehicle_id, start, end in lessons_qs.values_list("vehicle_id", "start", "end"):
+        mins = int((end - start).total_seconds() // 60)
+        minutes_total_by_v[vehicle_id] = minutes_total_by_v.get(vehicle_id, 0) + mins
+        if cutoff is None or timezone.localtime(start).date() >= cutoff:
+            minutes_window_by_v[vehicle_id] = (
+                minutes_window_by_v.get(vehicle_id, 0) + mins
+            )
+
+    daily_operating_total_paise = 0
+    rows = []
+    for vehicle in vehicles:
+        profile = getattr(vehicle, "profile", None)
+        is_active = profile.active if profile is not None else True
+        daily_cost = (profile.daily_cost_paise if profile else 0) or 0
+        if is_active:
+            daily_operating_total_paise += daily_cost
+        maint_w = maint_window_by_v.get(vehicle.pk, 0)
+        maint_t = maint_total_by_v.get(vehicle.pk, 0)
+        mins_w = minutes_window_by_v.get(vehicle.pk, 0)
+        est_op_w = daily_cost * days if (days is not None and is_active) else 0
+        total_cost_w = maint_w + est_op_w
+        cost_per_hour = (
+            int(round((total_cost_w * 60) / mins_w)) if mins_w > 0 else None
+        )
+        rows.append(
+            {
+                "vehicle": vehicle,
+                "profile": profile,
+                "active": is_active,
+                "daily_cost_paise": daily_cost,
+                "maintenance_window_paise": maint_w,
+                "maintenance_total_paise": maint_t,
+                "est_operating_window_paise": est_op_w,
+                "minutes_window": mins_w,
+                "hours_window": round(mins_w / 60, 1),
+                "cost_per_hour_paise": cost_per_hour,
+            }
+        )
+
+    window_operating_paise = (
+        daily_operating_total_paise * days if days is not None else 0
+    )
+    total_minutes_window = sum(r["minutes_window"] for r in rows)
+    total_minutes_all = sum(minutes_total_by_v.values())
+    return {
+        "days": days,
+        "today": today,
+        "cutoff": cutoff,
+        "maintenance_total_paise": maintenance_total_paise,
+        "maintenance_window_paise": maintenance_window_paise,
+        "daily_operating_total_paise": daily_operating_total_paise,
+        "window_operating_paise": window_operating_paise,
+        "completed_hours_window": round(total_minutes_window / 60, 1),
+        "completed_hours_total": round(total_minutes_all / 60, 1),
+        "vehicle_rows": rows,
+    }

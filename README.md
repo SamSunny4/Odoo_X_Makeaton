@@ -35,9 +35,11 @@ Sign in as `office_demo` and open **Fleet** or **Instructors** from the top navi
 | Route | URL | Purpose |
 | --- | --- | --- |
 | `timetable:fleet` | `/timetable/fleet/` | KPIs, **Choose a vehicle** jump dropdown, Cars/Scooters filter, compliance table, today's teaching minutes, and **Add vehicle** form |
+| `timetable:equalisation` | `/timetable/fleet/equalisation/` | Weighted dispatch ranking across daily load, operating cost, fuel efficiency (km/L), odometer wear, service headroom, recent breakdowns, and compliance |
 | `timetable:vehicle_detail` | `/timetable/fleet/<id>/` | Switch vehicle dropdown, specs, CMVR Rule 24 checkboxes, Insurance/PUC/Fitness/Road tax expiry dates, mileage & daily cost, **Log service / maintenance**, outage history, and upcoming lessons |
 | `timetable:instructors` | `/timetable/instructors/` | KPIs, **Choose an instructor** jump dropdown, Morning/Evening filter, shifts, vehicle skills, licence dates, today's lessons/minutes, and **Add instructor** form |
 | `timetable:instructor_detail` | `/timetable/instructors/<id>/` | Switch instructor dropdown, shift editor (06:00–20:00), synthetic phone, vehicle skills, CMVR Rule 24/27 checklist, licence validity, upcoming leave, and upcoming lessons |
+| `revenue` | `/revenue/` | Admin revenue & fleet economics (`?days=7\|30\|90\|all`): billed charges vs collected payments vs unpaid balances, collections by course/mode/charge type, maintenance spend, est. fleet operating cost, net cash estimate, and per-vehicle cost/hr |
 
 ### Compliance & safety rules (CMVR Rules 24 & 27 / Pune RTO)
 
@@ -51,11 +53,11 @@ Run the fleet & instructor tests with `.\.venv\Scripts\python.exe manage.py test
 
 ## Current status & pending items
 
-- **Implemented & tested:** public 4-course landing page and enquiry form, student registration with browser-side Form 2 PDF, office intake/search/trial/single-charge conversion, document checkboxes & learner's licence alerts (30-day & 6-month clamping), exact integer-paise payment ledger & collections by course, manual callbacks (`pending`, `reached`, `retry`, `declined` with immutable decline), daily timetable with conflict checks & 3-hour cancel rule, Car 7 breakdown recovery ranked by daily minutes, bounded outage overlap fix, lesson progress notes, and admin fleet & instructor management.
-- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, double `seed_demo`, and **82/82 tests** passed locally on `main` (working tree includes student registration/Form 2 and fleet/instructor panel changes).
+- **Implemented & tested:** public 4-course landing page and enquiry form, student registration with browser-side Form 2 PDF, office intake/search/trial/single-charge conversion, document checkboxes & learner's licence alerts (30-day & 6-month clamping), exact integer-paise payment ledger & collections by course, manual callbacks (`pending`, `reached`, `retry`, `declined` with immutable decline), daily timetable with conflict checks & 3-hour cancel rule, Car 7 breakdown recovery powered by weighted car usage equalisation, bounded outage overlap fix, lesson progress notes, admin fleet & instructor management, and the admin revenue & fleet economics dashboard.
+- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, double `seed_demo`, and **84/84 tests** passed locally on `main` (working tree includes student registration/Form 2, fleet/instructor panel, equalisation, and revenue changes).
 - **Pending / deferred:**
   - **WhatsApp bot** (`plan/05_WhatsApp.md`) — kept pending; no Meta credentials, business number, or public HTTPS webhook configured. The landing page shows an honest fallback note instead of claiming a live bot.
-  - **Out of 20-hour scope:** learner self-booking, file uploads, GST invoicing, payroll, statutory Form 14/15 registers, portfolio gallery, AI call centre / local LLM chatbot, and cost/fuel/mileage-weighted vehicle equalization.
+  - **Out of 20-hour scope:** learner self-booking, file uploads, GST invoicing, payroll, statutory Form 14/15 registers, portfolio gallery, and AI call centre / local LLM chatbot.
 
 ## Historical branch reviews
 

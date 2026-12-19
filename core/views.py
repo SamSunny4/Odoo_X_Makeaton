@@ -4,10 +4,48 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from office import services as office
+from timetable import fleet as timetable_fleet
 from timetable import services as timetable
 
 from .models import Learner
 from .roles import ROLES, require_role, role_of
+
+
+ALLOWED_REVENUE_WINDOWS = {"7": 7, "30": 30, "90": 90, "all": None}
+
+
+@never_cache
+@require_role("admin")
+@require_safe
+def revenue(request):
+    window_key = request.GET.get("days", "30")
+    if window_key not in ALLOWED_REVENUE_WINDOWS:
+        window_key = "30"
+    days = ALLOWED_REVENUE_WINDOWS[window_key]
+    today = timezone.localdate()
+
+    rev = office.revenue_summary(days=days, today=today)
+    econ = timetable_fleet.fleet_economics(days=days, today=today)
+    collected_basis = (
+        rev["window_collected_paise"] if days is not None else rev["collected_paise"]
+    )
+    recorded_costs = econ["maintenance_window_paise"] + econ["window_operating_paise"]
+    net_cash_paise = collected_basis - recorded_costs
+
+    return render(
+        request,
+        "core/revenue.html",
+        {
+            "window_key": window_key,
+            "days": days,
+            "today": today,
+            "rev": rev,
+            "econ": econ,
+            "collected_basis_paise": collected_basis,
+            "recorded_costs_paise": recorded_costs,
+            "net_cash_paise": net_cash_paise,
+        },
+    )
 
 
 @never_cache

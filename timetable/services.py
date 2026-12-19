@@ -518,10 +518,21 @@ def _vehicle_day_minutes(vehicle, lesson_start):
 
 
 def suggest_vehicles_for_lesson(lesson):
+    from .fleet import REPEATED_OUTAGE_DAYS, rank_vehicles_for_equalisation
+
     course = COURSES.get(lesson.learner.course_code)
     if not course:
         return []
-    items = []
+    local_day = timezone.localtime(lesson.start).date()
+    now = timezone.now()
+    since = now - timedelta(days=REPEATED_OUTAGE_DAYS)
+    recent_counts = {}
+    for vehicle_id in VehicleOutage.objects.filter(starts_at__gte=since).values_list(
+        "vehicle_id", flat=True
+    ):
+        recent_counts[vehicle_id] = recent_counts.get(vehicle_id, 0) + 1
+
+    candidates = []
     for vehicle in (
         Vehicle.objects.filter(kind=course["kind"])
         .select_related("profile")
@@ -544,18 +555,15 @@ def suggest_vehicles_for_lesson(lesson):
         )
         if conflict:
             continue
-        minutes = _vehicle_day_minutes(vehicle, lesson.start)
-        items.append({"vehicle": vehicle, "minutes": minutes})
-    items.sort(key=lambda item: (item["minutes"], item["vehicle"].code))
-    for index, item in enumerate(items):
-        if index == 0:
-            item["reason"] = (
-                f"Fewest teaching minutes today ({item['minutes']} min); "
-                "vehicle code breaks ties."
-            )
-        else:
-            item["reason"] = f"{item['minutes']} min booked today."
-    return items
+        candidates.append(
+            {
+                "vehicle": vehicle,
+                "profile": profile,
+                "minutes": _vehicle_day_minutes(vehicle, lesson.start),
+                "recent_outages": recent_counts.get(vehicle.pk, 0),
+            }
+        )
+    return rank_vehicles_for_equalisation(candidates, today=local_day)
 
 
 def _lesson_display(lesson):

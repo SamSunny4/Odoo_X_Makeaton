@@ -26,13 +26,14 @@
             {% endif %}
             {% if role == "admin" %}
               <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' %}aria-current="page"{% endif %}>Learners</a>
-              <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' %}aria-current="page"{% endif %}>Fleet</a>
+              <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' or request.resolver_match.view_name == 'timetable:equalisation' %}aria-current="page"{% endif %}>Fleet</a>
               <a href="{% url 'timetable:instructors' %}" {% if request.resolver_match.view_name == 'timetable:instructors' or request.resolver_match.view_name == 'timetable:instructor_detail' %}aria-current="page"{% endif %}>Instructors</a>
               {% url 'office:callbacks' as callback_url %}
               {% if callback_url %}
                 <a href="{{ callback_url }}" {% if request.resolver_match.view_name == 'office:callbacks' %}aria-current="page"{% endif %}>Callbacks</a>
               {% endif %}
               <a href="{% url 'office:collections' %}" {% if request.resolver_match.view_name == 'office:collections' %}aria-current="page"{% endif %}>Collections</a>
+              <a href="{% url 'revenue' %}" {% if request.resolver_match.view_name == 'revenue' %}aria-current="page"{% endif %}>Revenue</a>
             {% elif role == "learner" and user.learner %}
               <a href="{% url 'timetable:history' user.learner.pk %}">Progress</a>
               <a href="{% url 'office:detail' user.learner.pk %}">My record</a>

@@ -12,6 +12,7 @@ from .fleet import (
     REPEATED_OUTAGE_DAYS,
     create_instructor_with_profile,
     create_vehicle_with_profile,
+    equalisation_overview,
     fleet_overview,
     instructor_compliance,
     instructors_overview,
@@ -235,6 +236,16 @@ def fleet(request):
     context = fleet_overview(kind_filter=kind_filter)
     context["create_form"] = VehicleCreateForm()
     return render(request, "timetable/fleet.html", context)
+
+
+@require_role("admin")
+@require_safe
+def equalisation(request):
+    kind_filter = request.GET.get("kind", "car")
+    if kind_filter not in ("car", "scooter", "all"):
+        kind_filter = "car"
+    context = equalisation_overview(kind_filter=kind_filter)
+    return render(request, "timetable/equalisation.html", context)
 
 
 @require_role("admin")

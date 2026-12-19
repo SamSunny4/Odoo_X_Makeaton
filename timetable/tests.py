@@ -1393,3 +1393,89 @@ class FleetAndInstructorPanelTests(TestCase):
         self.assertEqual(VehicleProfile.objects.count(), v_count)
         self.assertEqual(InstructorProfile.objects.count(), i_count)
         self.assertEqual(ServiceLog.objects.count(), s_count)
+
+    def test_weighted_equalisation_ranking_and_page(self):
+        car_efficient = Vehicle.objects.create(code="CAR15", kind="car")
+        car_heavy = Vehicle.objects.create(code="CAR16", kind="car")
+        VehicleProfile.objects.create(
+            vehicle=car_efficient,
+            make_model="CNG Hatchback",
+            fuel_type="cng",
+            active=True,
+            odometer_km=10000,
+            last_service_km=9500,
+            service_interval_km=5000,
+            avg_kmpl="26.5",
+            daily_cost_paise=25000,
+            insurance_valid_until=self.day + timedelta(days=180),
+        )
+        VehicleProfile.objects.create(
+            vehicle=car_heavy,
+            make_model="Heavy Sedan",
+            fuel_type="petrol",
+            active=True,
+            odometer_km=35000,
+            last_service_km=29500,
+            service_interval_km=5000,
+            avg_kmpl="14.0",
+            daily_cost_paise=45000,
+            insurance_valid_until=self.day - timedelta(days=5),
+        )
+        # Mark CAR01 inactive and CAR07 active outage -> both excluded
+        VehicleProfile.objects.create(vehicle=self.car01, active=False)
+        VehicleOutage.objects.create(
+            vehicle=self.car07,
+            starts_at=timezone.now() - timedelta(minutes=10),
+            ends_at=None,
+            reason="Flat tyre",
+        )
+        # Add 2 recent outages on car_heavy
+        now = timezone.now()
+        for days_ago in (3, 6):
+            VehicleOutage.objects.create(
+                vehicle=car_heavy,
+                starts_at=now - timedelta(days=days_ago),
+                ends_at=now - timedelta(days=days_ago - 1),
+                reason="Minor fault",
+            )
+
+        overview = fleet.equalisation_overview(kind_filter="car", today=self.day, now=now)
+        ranked_codes = [r["vehicle"].code for r in overview["ranked"]]
+        self.assertEqual(ranked_codes[0], "CAR15")
+        self.assertEqual(ranked_codes[-1], "CAR16")
+        self.assertEqual(overview["ranked"][0]["score"], 0.0)
+        heavy_row = overview["ranked"][-1]
+        self.assertEqual(heavy_row["breakdown"]["cost"], 20.0)
+        self.assertEqual(heavy_row["breakdown"]["fuel"], 15.0)
+        self.assertEqual(heavy_row["breakdown"]["odometer"], 15.0)
+        self.assertEqual(heavy_row["breakdown"]["service"], 25.0)
+        self.assertEqual(heavy_row["breakdown"]["compliance"], 20.0)
+        self.assertEqual(heavy_row["breakdown"]["outages"], 30.0)
+        excluded_codes = {e["vehicle"].code for e in overview["excluded"]}
+        self.assertEqual(excluded_codes, {"CAR01", "CAR07"})
+
+        # Admin can view equalisation board; learner/coach denied
+        url = reverse("timetable:equalisation")
+        self.assertRedirects(self.client.get(url), f"{reverse('login')}?next={url}")
+        for user in (self.learner_user, self.coach_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.admin)
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "CAR15")
+        self.assertContains(page, "Expired doc")
+
+        # Breakdown replacement suggestion uses the same weighted order
+        tomorrow = self.day + timedelta(days=1)
+        lesson = services.create_lesson(
+            learner_id=self.learner.pk,
+            instructor_id=self.i01.pk,
+            vehicle_id=car_heavy.pk,
+            date=tomorrow,
+            start_time=time(7, 0),
+            now=aware(self.day, time(5, 0)),
+        )
+        suggestions = services.suggest_vehicles_for_lesson(lesson)
+        self.assertEqual(suggestions[0]["vehicle"].code, "CAR15")
+        self.assertIn("Best equalisation score", suggestions[0]["reason"])

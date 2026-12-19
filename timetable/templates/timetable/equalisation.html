@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% load core_money static %}
+{% block title %}Car usage equalisation{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/fleet.css' %}">{% endblock %}
+{% block content %}
+<div class="fleet-stack">
+  <div class="fleet-header">
+    <div>
+      <h1>Car usage equalisation</h1>
+      <p class="fleet-meta">Ranks eligible vehicles by combined daily load, operating cost, fuel efficiency (km/L), odometer wear, service headroom, recent breakdowns &amp; compliance. Lower score = assign next.</p>
+    </div>
+    <div class="fleet-actions">
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:fleet' %}">Fleet</a>
+      <a class="btn fleet-btn-secondary" href="{% url 'revenue' %}">Revenue</a>
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}">Timetable</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="fleet-meta">Next recommended</p>
+      <p class="fleet-kpi">{{ stats.top_vehicle }}</p>
+      <p class="fleet-meta">{{ stats.eligible_count }} eligible · {{ stats.excluded_count }} excluded</p>
+    </div>
+    <div class="panel">
+      <p class="fleet-meta">Avg fuel efficiency</p>
+      <p class="fleet-kpi">{% if stats.avg_kmpl %}{{ stats.avg_kmpl }} km/L{% else %}—{% endif %}</p>
+    </div>
+    <div class="panel">
+      <p class="fleet-meta">Avg est. daily cost</p>
+      <p class="fleet-kpi">{% if stats.avg_daily_cost_paise %}{{ stats.avg_daily_cost_paise|rupees }}{% else %}—{% endif %}</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="formula-heading">
+    <h2 id="formula-heading">How the score works</h2>
+    <p class="fleet-meta">
+      <strong>Total Score</strong> = Daily minutes (<code>+1/min</code>)
+      + Daily cost (<code>0–20</code>)
+      + Fuel inefficiency (<code>0–15</code>, higher km/L scores lower)
+      + Odometer wear (<code>0–15</code>)
+      + Service penalty (<code>+25</code> overdue / <code>+10</code> due soon)
+      + Outages/30d (<code>+15 each</code>)
+      + Expired doc (<code>+20</code>).
+      The exact same ranking powers breakdown replacement suggestions.
+    </p>
+  </section>
+
+  <section class="panel" aria-labelledby="ranking-heading">
+    <div class="fleet-header" style="margin-bottom: .75rem;">
+      <h2 id="ranking-heading" style="margin: 0;">Dispatch ranking ({{ ranked|length }})</h2>
+      <div class="fleet-pill-tabs" role="navigation" aria-label="Filter by vehicle type">
+        <a href="{% url 'timetable:equalisation' %}?kind=car" {% if kind_filter == 'car' %}aria-current="true"{% endif %}>Cars</a>
+        <a href="{% url 'timetable:equalisation' %}?kind=scooter" {% if kind_filter == 'scooter' %}aria-current="true"{% endif %}>Scooters</a>
+        <a href="{% url 'timetable:equalisation' %}?kind=all" {% if kind_filter == 'all' %}aria-current="true"{% endif %}>All</a>
+      </div>
+    </div>
+
+    {% if ranked %}
+      <div class="table-wrap">
+        <table class="fleet-table">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Vehicle</th>
+              <th scope="col" class="fleet-num">Today</th>
+              <th scope="col" class="fleet-num">Cost/day</th>
+              <th scope="col" class="fleet-num">Mileage</th>
+              <th scope="col" class="fleet-num">Odometer</th>
+              <th scope="col">Service</th>
+              <th scope="col" class="fleet-num">Score</th>
+              <th scope="col" style="min-width: 9rem;">Load balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in ranked %}
+              <tr>
+                <td><strong>{{ row.rank }}</strong></td>
+                <td>
+                  <a href="{% url 'timetable:vehicle_detail' row.vehicle.pk %}"><strong>{{ row.vehicle.code }}</strong></a>
+                  {% if row.rank == 1 %}<span class="badge" style="margin-left: .25rem;">Next</span>{% endif %}
+                  <div class="fleet-meta">
+                    {% if row.profile and row.profile.make_model %}{{ row.profile.make_model }} · {{ row.profile.get_fuel_type_display }}{% else %}{{ row.vehicle.get_kind_display }}{% endif %}
+                  </div>
+                </td>
+                <td class="fleet-num">{{ row.minutes }}m</td>
+                <td class="fleet-num">{% if row.profile and row.profile.daily_cost_paise %}{{ row.profile.daily_cost_paise|rupees }}{% else %}—{% endif %}</td>
+                <td class="fleet-num">{% if row.profile and row.profile.avg_kmpl %}{{ row.profile.avg_kmpl }} km/L{% else %}—{% endif %}</td>
+                <td class="fleet-num">{% if row.profile %}{{ row.profile.odometer_km }} km{% else %}—{% endif %}</td>
+                <td>
+                  {% if row.service_status == 'overdue' %}<span class="badge fleet-badge-danger">Overdue</span>
+                  {% elif row.service_status == 'due_soon' %}<span class="badge warning">Due soon</span>
+                  {% elif row.service_status == 'ok' %}<span class="badge">OK</span>
+                  {% else %}<span class="badge fleet-badge-muted">Pending</span>{% endif %}
+                  {% if row.expired_docs %}<div class="fleet-meta"><span class="badge fleet-badge-danger">Expired doc</span></div>{% endif %}
+                </td>
+                <td class="fleet-num"><strong>{{ row.score|floatformat:1 }}</strong></td>
+                <td>
+                  <div style="background:#e6ecef;border-radius:999px;height:.55rem;overflow:hidden;" aria-hidden="true">
+                    <div style="width:{{ row.bar_pct }}%;height:100%;background:{% if row.rank == 1 %}#09675b{% elif row.service_status == 'overdue' or row.expired_docs %}#9c2323{% else %}#334e5e{% endif %};"></div>
+                  </div>
+                  <div class="fleet-meta">
+                    L:{{ row.breakdown.load|floatformat:0 }} · C:{{ row.breakdown.cost|floatformat:1 }} · F:{{ row.breakdown.fuel|floatformat:1 }} · O:{{ row.breakdown.odometer|floatformat:1 }}{% if row.breakdown.service %} · S:+{{ row.breakdown.service|floatformat:0 }}{% endif %}{% if row.breakdown.outages %} · B:+{{ row.breakdown.outages|floatformat:0 }}{% endif %}{% if row.breakdown.compliance %} · D:+{{ row.breakdown.compliance|floatformat:0 }}{% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="fleet-meta">No eligible vehicles available for this filter.</p>
+    {% endif %}
+  </section>
+
+  {% if excluded %}
+    <section class="panel" aria-labelledby="excluded-heading">
+      <h2 id="excluded-heading">Excluded from dispatch ({{ excluded|length }})</h2>
+      <ul class="fleet-check-list">
+        {% for item in excluded %}
+          <li>
+            <a href="{% url 'timetable:vehicle_detail' item.vehicle.pk %}"><strong>{{ item.vehicle.code }}</strong></a>
+            <span class="badge fleet-badge-danger">{{ item.reason }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

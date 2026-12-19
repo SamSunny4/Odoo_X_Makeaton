@@ -1,0 +1,48 @@
+.rev-stack { display: grid; gap: 1.15rem; }
+.rev-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+.rev-header h1 { margin: 0; }
+.rev-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+.rev-btn-secondary { background: #334e5e; text-decoration: none; }
+.rev-btn-secondary:hover { background: #223845; }
+.rev-meta { color: #465965; font-size: .9rem; margin: .25rem 0 0; }
+.rev-kpi { margin: 0; font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rev-kpi-positive { color: #09675b; }
+.rev-kpi-negative { color: #9c2323; }
+.rev-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; align-items: start; }
+.rev-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.rev-tabs a {
+  text-decoration: none;
+  padding: .35rem .75rem;
+  border-radius: 999px;
+  border: 1px solid #c6d4da;
+  background: #ffffff;
+  color: #182c39;
+  font-weight: 600;
+  font-size: .88rem;
+}
+.rev-tabs a[aria-current="true"] {
+  background: #09675b;
+  border-color: #09675b;
+  color: #ffffff;
+}
+.rev-bars { display: grid; gap: .7rem; margin-top: .65rem; }
+.rev-bar-row { display: grid; gap: .25rem; }
+.rev-bar-meta { display: flex; justify-content: space-between; gap: .5rem; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.rev-bar-track { height: .6rem; border-radius: 999px; background: #e6ecef; overflow: hidden; }
+.rev-bar-fill { height: 100%; border-radius: 999px; background: #09675b; }
+.rev-bar-fill-alt { background: #334e5e; }
+.rev-table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+.rev-table th,
+.rev-table td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid #e1e8ec; vertical-align: top; }
+.rev-table th { background: #f4f6f7; font-weight: 650; white-space: nowrap; }
+.rev-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rev-note { padding: .75rem 1rem; border-radius: .5rem; background: #eef6f8; border: 1px solid #c6dce2; color: #182c39; font-size: .92rem; }
+
+@media (max-width: 640px) {
+  .rev-header { align-items: stretch; }
+  .rev-actions { width: 100%; }
+  .rev-actions .btn { flex: 1 1 auto; text-align: center; }
+  .rev-table { font-size: .86rem; }
+  .rev-table th,
+  .rev-table td { padding: .45rem .45rem; }
+}
