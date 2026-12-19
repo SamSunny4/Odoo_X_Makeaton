@@ -47,7 +47,7 @@
     {% if role == "admin" %}<div class="office-overview">{% endif %}
     <section class="panel next-lesson">
       <div>
-        <h2>Next confirmed lesson</h2>
+        <h2>{% if schedule.next_booking.pending %}Awaiting learner confirmation{% else %}Next confirmed lesson{% endif %}</h2>
         {% with booking=schedule.next_booking %}
           {% if booking %}
             <p><time datetime="{{ booking.start|date:'c' }}">{{ booking.start|date:"D, j M" }} · {{ booking.start|time:"H:i" }}</time></p>
@@ -99,7 +99,11 @@
         {% if callback_url %}
           <section class="panel">
             <h2>Follow-up calls</h2>
-            <p>Review overdue calls and those due today.</p>
+            {% if actionable_callbacks %}
+              <p><span class="badge warning">{{ actionable_callbacks }} due / overdue</span></p>
+            {% else %}
+              <p>Review overdue calls and those due today.</p>
+            {% endif %}
             <a href="{{ callback_url }}">Open callbacks →</a>
           </section>
         {% endif %}
@@ -115,6 +119,7 @@
         </section>
         <section class="panel">
           <h2>Fleet &amp; compliance</h2>
+          {% if open_issues_count %}<p><span class="badge warning">{{ open_issues_count }} issue{{ open_issues_count|pluralize }} awaiting review</span></p>{% endif %}
           <p>Choose a vehicle for mileage, insurance, PUC, fitness &amp; service logs.</p>
           <div class="card-links">
             <a href="{% url 'timetable:fleet' %}">Manage fleet →</a>
@@ -123,6 +128,8 @@
         </section>
         <section class="panel">
           <h2>Instructors</h2>
+          {% if pending_leave_count %}<p><span class="badge warning">{{ pending_leave_count }} leave request{{ pending_leave_count|pluralize }} pending</span></p>{% endif %}
+          {% if overdue_outcomes_count %}<p><span class="badge warning">{{ overdue_outcomes_count }} outcome{{ overdue_outcomes_count|pluralize }} to review</span></p>{% endif %}
           <p>Shifts, vehicle skills, licence dates &amp; CMVR Rule 24 checklists.</p>
           <a href="{% url 'timetable:instructors' %}">Manage instructors →</a>
         </section>

@@ -6,7 +6,9 @@ from core.models import Instructor, Learner, Vehicle
 
 class BookingForm(forms.Form):
     learner = forms.ModelChoiceField(
-        queryset=Learner.objects.filter(stage=Learner.Stage.ENROLLED).order_by("name")
+        queryset=Learner.objects.filter(
+            stage=Learner.Stage.ENROLLED, course_exit=""
+        ).order_by("name")
     )
     instructor = forms.ModelChoiceField(queryset=Instructor.objects.order_by("code"))
     vehicle = forms.ModelChoiceField(queryset=Vehicle.objects.order_by("code"))
@@ -32,6 +34,10 @@ class LeaveForm(forms.Form):
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
     )
     reason = forms.CharField(max_length=200, required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["date"].widget.attrs["min"] = timezone.localdate().isoformat()
 
 
 class OutageForm(forms.Form):

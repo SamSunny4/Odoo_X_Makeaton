@@ -16,6 +16,7 @@ class Lesson(models.Model):
         BOOKED = "booked", "Booked"
         NEEDS_RESCHEDULE = "needs_reschedule", "Needs rescheduling"
         COMPLETED = "completed", "Completed"
+        NO_SHOW = "no_show", "Learner absent"
         LATE_CANCELLED = "late_cancelled", "Late cancelled"
         CANCELLED = "cancelled", "Cancelled"
 
@@ -34,6 +35,21 @@ class Lesson(models.Model):
         max_length=20, choices=Status, default=Status.BOOKED, db_index=True
     )
     change_pending = models.BooleanField(default=False)
+    recovery_due = models.DateTimeField(null=True, blank=True, db_index=True)
+    proposed_start = models.DateTimeField(null=True, blank=True)
+    proposed_end = models.DateTimeField(null=True, blank=True)
+    proposed_instructor = models.ForeignKey(
+        "core.Instructor", null=True, blank=True, on_delete=models.PROTECT, related_name="proposed_lessons"
+    )
+    proposed_vehicle = models.ForeignKey(
+        "core.Vehicle", null=True, blank=True, on_delete=models.PROTECT, related_name="proposed_lessons"
+    )
+    outcome_review_needed = models.BooleanField(default=False, db_index=True)
+    outcome_review_reason = models.CharField(max_length=200, blank=True, default="")
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    instructor_rate_paise = models.PositiveIntegerField(null=True, blank=True)
     disruption_reason = models.CharField(max_length=200, blank=True, default="")
     skill = models.CharField(max_length=100, blank=True, default="")
     rating = models.PositiveSmallIntegerField(
@@ -78,8 +94,100 @@ class Lesson(models.Model):
             return draft
         return None
 
+    @property
+    def has_proposal(self):
+        return bool(self.change_pending and self.proposed_start and self.proposed_end)
+
+    @property
+    def offer_start(self):
+        return self.proposed_start if self.has_proposal else self.start
+
+    @property
+    def offer_end(self):
+        return self.proposed_end if self.has_proposal else self.end
+
+    @property
+    def offer_instructor(self):
+        return self.proposed_instructor if self.has_proposal and self.proposed_instructor_id else self.instructor
+
+    @property
+    def offer_vehicle(self):
+        return self.proposed_vehicle if self.has_proposal and self.proposed_vehicle_id else self.vehicle
+
     def __str__(self):
         return f"{self.learner} · {self.start:%Y-%m-%d %H:%M}"
+
+
+class InstructorBlock(models.Model):
+    """Short-window unavailability (e.g., instructor absent/late) with return-to-duty."""
+
+    instructor = models.ForeignKey(
+        "core.Instructor", on_delete=models.PROTECT, related_name="blocks"
+    )
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=200, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-starts_at", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ends_at__isnull=True) | Q(ends_at__gt=F("starts_at")),
+                name="timetable_block_valid_window",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.instructor.code} unavailable from {self.starts_at:%Y-%m-%d %H:%M}"
+
+
+class ContactAttempt(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="contact_attempts")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    at = models.DateTimeField(auto_now_add=True)
+    reached = models.BooleanField(default=False)
+    note = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+
+
+class ScheduleEvent(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=80)
+    previous = models.CharField(max_length=240, blank=True)
+    current = models.CharField(max_length=240)
+    instructor = models.ForeignKey("core.Instructor", null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-pk"]
+
+    def get_learner_message(self):
+        # Staff-entered incident and cancellation notes stay in the office.
+        if self.action in ("Offer accepted", "Replacement offered", "Waitlist offer",
+                           "Lesson moved", "Late cancelled", "Offer declined", "Cancelled"):
+            return self.action
+        if self.action in ("Offer expired", "Recovery window expired"):
+            return "Expired without charge"
+        return "School schedule update"
+
+
+class WaitEntry(models.Model):
+    learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE)
+    day = models.DateField(db_index=True)
+    joined = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["joined", "pk"]
+        constraints = [models.UniqueConstraint(fields=["learner", "day"], name="one_wait_per_day")]
 
 
 class WeatherOverride(models.Model):
@@ -134,6 +242,7 @@ class LeaveRequest(models.Model):
         APPROVED = "approved", "Approved"
         DECLINED = "declined", "Declined"
         WITHDRAWN = "withdrawn", "Withdrawn"
+        REVERSED = "reversed", "Reversed by office"
 
     instructor = models.ForeignKey("core.Instructor", on_delete=models.PROTECT)
     date = models.DateField(db_index=True)
@@ -396,6 +505,10 @@ class TestChecklist(models.Model):
     odometer_after_km = models.PositiveIntegerField(null=True, blank=True)
     has_issue = models.BooleanField(default=False)
     issue_note = models.CharField(max_length=200, blank=True, default="")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     outage = models.ForeignKey(
         VehicleOutage,
         null=True,

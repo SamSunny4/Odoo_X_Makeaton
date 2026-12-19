@@ -113,7 +113,7 @@ class CallTests(unittest.TestCase):
                 self.assertEqual(save(lead, Path(folder)), 1)
             self.assertIn("0001234567", (Path(folder)/"captured_leads.csv").read_text())
         for key, value in [("name", "=formula"), ("phone", "1234567890"), ("course_code", "bad"),
-                           ("preferred_time", "Evening"), ("wants_trial", "false"), ("has_ll", 1)]:
+                           ("preferred_time", "Midnight"), ("wants_trial", "false"), ("has_ll", 1)]:
             with self.assertRaises(ValueError):
                 validate(dict(lead, **{key: value}))
         self.app.reset()

@@ -4,7 +4,7 @@ from datetime import time, timedelta
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
@@ -12,8 +12,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 from core.courses import COURSES
 from core.models import Learner, Instructor, Vehicle
 from core.roles import require_role, role_of
-from timetable import services as s
-from timetable.models import Lesson, InstructorLeave, VehicleOutage
+from timetable import services as s, weather
+from timetable.models import InstructorBlock, Lesson, InstructorLeave, VehicleOutage
 
 
 def profile(request, pk):
@@ -23,12 +23,15 @@ def profile(request, pk):
     return get_object_or_404(records, pk=pk)
 
 
-def available(learner, day, earliest, purpose, original=None, limit=3, *, preferred_id=None, car_id=None):
+def available(learner, day, earliest, purpose, original=None, limit=3, *, preferred_id=None,
+              car_id=None, recovery=False, now=None, excluded_coach=None, require_login=False):
     if learner.course_exit == Learner.Exit.WITHDRAWN:
         raise s.ScheduleError("This learner has withdrawn.")
+    if learner.course_exit == Learner.Exit.COMPLETED and purpose == "practice":
+        raise s.ScheduleError("This course is closed. Add an extra lesson or reopen before booking.")
     course = COURSES[learner.course_code]
     kind = course["kind"]
-    now = timezone.now()
+    now = now or timezone.now()
     if purpose == "test":
         s.check_test_date(learner, day)
     if original and original.purpose != purpose:
@@ -43,13 +46,17 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
         raise s.ScheduleError("An active reservation already exists.")
     lower, upper = s._local_bounds(day)
     absent = InstructorLeave.objects.filter(date=day).values("instructor_id")
-    coaches = [i for i in Instructor.objects.select_related("profile").exclude(pk__in=absent)
-               if not s.instructor_issue(i, kind, day)]
+    coaches = [i for i in Instructor.objects.select_related("profile", "user").exclude(pk__in=absent)
+               if i.pk != excluded_coach and not s.instructor_issue(i, kind, day, require_login=require_login)]
+    blocks = list(InstructorBlock.objects.filter(starts_at__lt=upper).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=lower)))
     cars = [v for v in Vehicle.objects.filter(kind=kind).select_related("profile")
             if not s.vehicle_issue(v, day)]
     outages = list(VehicleOutage.objects.filter(starts_at__lt=upper)
                    .exclude(ends_at__lte=lower))
-    active = Lesson.objects.filter(start__gte=lower, start__lt=upper, status__in=s.ACTIVE_STATUSES)
+    active = Lesson.objects.filter(status__in=s.ACTIVE_STATUSES).filter(
+        Q(start__gte=lower, start__lt=upper)
+        | Q(change_pending=True, proposed_start__gte=lower, proposed_start__lt=upper)
+    )
     if original:
         active = active.exclude(pk=original.pk)
     rows = list(active.select_related("learner"))
@@ -66,7 +73,9 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
         return (coach.code.lower() in prefer or coach.name.lower() in prefer or
                 (("woman" in prefer or "female" in prefer) and coach.profile.woman_instructor))
 
-    coaches.sort(key=lambda i: (i.pk != preferred_id, not saved_match(i), -usual[i.pk], i.code))
+    coaches.sort(key=lambda i: (i.pk != preferred_id,
+                                recovery and original and i.pk != original.instructor_id,
+                                not saved_match(i), -usual[i.pk], i.code))
     result = []
     alternatives = []
     start = max(s._aware(day, earliest), s._aware(day, s.SCHOOL_OPEN))
@@ -74,13 +83,24 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
     while start + duration <= s._aware(day, s.SCHOOL_CLOSE):
         end = start + duration
         pickup = start - timedelta(minutes=learner.pickup_minutes)
-        blocked = [r for r in rows if pickup < r.end and
-                   r.start - timedelta(minutes=r.learner.pickup_minutes) < end]
-        if start > now and not any(r.learner_id == learner.pk for r in blocked):
+        blocked_learners, blocked_coaches, blocked_cars = set(), set(), set()
+        for r in rows:
+            buf = timedelta(minutes=r.learner.pickup_minutes)
+            if pickup < r.end and r.start - buf < end:
+                blocked_learners.add(r.learner_id)
+                blocked_coaches.add(r.instructor_id)
+                blocked_cars.add(r.vehicle_id)
+            if r.has_proposal and pickup < r.proposed_end and r.proposed_start - buf < end:
+                blocked_learners.add(r.learner_id)
+                blocked_coaches.add(r.proposed_instructor_id or r.instructor_id)
+                blocked_cars.add(r.proposed_vehicle_id or r.vehicle_id)
+        if start > now and (not recovery or pickup > now) and learner.pk not in blocked_learners:
             free_staff = [i for i in coaches if s._aware(day, i.shift_start) <= pickup
                           and end <= s._aware(day, i.shift_end)
-                          and not any(r.instructor_id == i.pk for r in blocked)]
-            free_cars = [v for v in cars if not any(r.vehicle_id == v.pk for r in blocked)
+                          and i.pk not in blocked_coaches
+                          and not any(b.instructor_id == i.pk and b.starts_at < end and
+                                      (not b.ends_at or b.ends_at > pickup) for b in blocks)]
+            free_cars = [v for v in cars if v.pk not in blocked_cars
                          and not any(o.vehicle_id == v.pk and o.starts_at < end and
                                      (not o.ends_at or o.ends_at > pickup) for o in outages)]
             if free_staff and free_cars:
@@ -97,6 +117,8 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
                 if purpose != "test" and len(result) == limit:
                     break
         start += timedelta(minutes=15)
+    if recovery:
+        return sorted(result + alternatives, key=lambda slot: slot["start"])
     if purpose == "test":
         # Compare the whole day before suggesting a different car or instructor.
         def priority(slot):
@@ -118,6 +140,9 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
 def save_instructor(request):
     person = get_object_or_404(Learner, user=request.user)
     selection = request.POST.get("coach")
+    if selection == "__keep__":
+        messages.info(request, "Current instructor preference kept.")
+        return redirect("office:detail", person.pk)
     coach = next((i for i in s.instructor_choices(person) if str(i.pk) == selection), None)
     if selection != "" and coach is None:
         messages.error(request, "Choose an instructor from the list.")
@@ -157,9 +182,11 @@ def slots(request, pk):
         test_car = next((v for v in familiar_cars if str(v.pk) == data.get("car")), None)
         record = getattr(person, "licence_record", None)
         if record and record.ll_issue_date:
-            if not admin and record.test_result == "pending" and record.test_date:
+            if not admin and record.test_result == "pending" and record.test_date and record.test_date >= today:
                 fixed_date = record.test_date
             default = fixed_date or max(default, record.test_date or record.ll_issue_date + timedelta(days=30))
+            if default < today:
+                default = today + timedelta(days=1)
     if original:
         default = max(today, timezone.localdate(original.start))
     morning = person.preferred_time.lower()
@@ -190,6 +217,8 @@ def slots(request, pk):
             raise s.ScheduleError("Choose a date within the next year.")
         if data.get("after"):
             earliest = time.fromisoformat(data["after"])
+        if original and original.status == "booked" and original.change_pending and not admin:
+            raise s.ScheduleError("Respond to the pending offer on your schedule first.")
         if original and original.status == "booked" and original.start <= timezone.now():
             raise s.ScheduleError("This lesson has already started.")
         if not admin and original and original.start < timezone.now() + timedelta(minutes=s.FREE_CANCEL_MINUTES):
@@ -218,9 +247,9 @@ def slots(request, pk):
                     if current.status != original.status or current.updated_at.isoformat() != request.POST.get("version"):
                         raise s.ScheduleError("The original lesson changed. Refresh the schedule.")
                     action = s.move_lesson if current.status == "booked" else s.resolve_disruption
-                    updated = action(lesson_id=current.pk, **args)
+                    updated = action(lesson_id=current.pk, actor=request.user, **args)
                     if not admin:
-                        Lesson.objects.filter(pk=updated.pk).update(change_pending=False)
+                        Lesson.objects.filter(pk=updated.pk).update(change_pending=False, recovery_due=None)
                 else:
                     s.create_lesson(learner_id=person.pk, purpose=purpose, **args)
                 if not admin and purpose == "practice" and preferred and "coach" in data:
@@ -247,14 +276,20 @@ def slots(request, pk):
 @transaction.atomic
 def cancel(request, pk):
     lesson = get_object_or_404(Lesson, pk=pk, learner__user=request.user, purpose="practice", status="booked")
+    if lesson.has_proposal:
+        messages.error(request, "Decline the proposed move first before cancelling your confirmed booking.")
+        return redirect("timetable:day")
     now = timezone.now()
-    late = lesson.start < now + timedelta(minutes=s.FREE_CANCEL_MINUTES)
+    weather.apply_forecast([lesson], now)
+    late = (not lesson.change_pending and not getattr(lesson, "weather_hold", False)
+            and lesson.start < now + timedelta(minutes=s.FREE_CANCEL_MINUTES))
     if request.POST.get("version") != lesson.updated_at.isoformat() or (late and not request.POST.get("late")):
         messages.error(request, "The lesson or cancellation cost changed. Check it again.")
     else:
         try:
-            s.cancel_lesson(lesson_id=pk, now=now)
-            messages.success(request, "Lesson cancelled. Late cancellation used one credit." if late
+            result = s.cancel_lesson(lesson_id=pk, now=now, actor=request.user,
+                                     school=getattr(lesson, "weather_hold", False), reason="Weather hold")
+            messages.success(request, "Lesson cancelled. Late cancellation used one credit." if result.status == "late_cancelled"
                              else "Lesson cancelled. One credit is available to book again.")
         except s.ScheduleError as exc:
             messages.error(request, str(exc))
@@ -264,32 +299,20 @@ def cancel(request, pk):
 @require_role("admin")
 @require_POST
 def recover(request):
-    saved = 0
-    with transaction.atomic():
-        rows = list(Lesson.objects.select_related("learner", "instructor", "vehicle").filter(
-            status="needs_reschedule", start__gt=timezone.now(), pk__in=[
-                int(k) for k in request.POST.getlist("lesson") if k.isdecimal() and len(k) < 18
-            ]).order_by("start", "pk"))
-        s.populate_suggestions(rows)
-        for row in rows:
-            for item in row.suggestions:
-                try:
-                    s.resolve_disruption(lesson_id=row.pk, vehicle_id=item["vehicle"].pk)
-                    saved += 1
-                    break
-                except s.ScheduleError:
-                    continue
-            else:
-                # A coach on leave can invalidate every car-only replacement.
-                start = timezone.localtime(row.start)
-                try:
-                    options = available(row.learner, start.date(), start.time(), row.purpose, row, limit=1)
-                    if options and options[0]["start"] == row.start:
-                        s.resolve_disruption(lesson_id=row.pk, vehicle_id=options[0]["car"].pk,
-                                             instructor_id=options[0]["coach"].pk)
-                        saved += 1
-                except s.ScheduleError:
-                    continue
-    messages.info(request, f"{saved} lessons restored at the same time. Review remaining disruptions below.")
-    return redirect("timetable:day")
- 
+    from timetable import recovery
+    from django.urls import reverse
+    from datetime import date
+
+    ids = [int(k) for k in request.POST.getlist("lesson") if k.isdecimal() and len(k) < 18]
+    rows = Lesson.objects.filter(pk__in=ids, status="needs_reschedule")
+    try:
+        day = date.fromisoformat(request.POST.get("day", ""))
+    except ValueError:
+        day = rows.first().start if len(ids) == 1 and rows.exists() else None
+        day = timezone.localdate(day) if day else None
+    if not day:
+        messages.error(request, "Select a recovery day.")
+        return redirect("timetable:day")
+    saved = recovery.retry(rows.filter(start__date=day).values_list("pk", flat=True), actor=request.user)
+    messages.info(request, f"{saved} replacements offered. Review remaining disruptions below.")
+    return redirect(reverse("timetable:day") + f"?date={day}#unresolved")

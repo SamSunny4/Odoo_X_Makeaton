@@ -126,11 +126,11 @@
     <div class="rev-header"><h2>Fleet costs &amp; cash flow</h2><a href="{% url 'reports' %}{% if days %}?days={{ days }}{% endif %}">Performance &amp; payroll →</a></div>
     <div class="rev-metrics">
       <div><span>Maintenance</span><strong>{{ econ.maintenance_window_paise|rupees }}</strong><small>{{ econ.maintenance_total_paise|rupees }} all time</small></div>
+      <div><span>Fuel logged</span><strong>{{ econ.fuel_window_paise|rupees }}</strong><small>{{ econ.fine_window_paise|rupees }} fines in period</small></div>
       <div><span>Operating estimate</span><strong>{% if days %}{{ econ.window_operating_paise|rupees }}{% else %}—{% endif %}</strong><small>{{ econ.daily_operating_total_paise|rupees }}/day for active vehicles</small></div>
-      <div><span>Teaching hours</span><strong>{{ econ.completed_hours_window }}</strong><a href="{% url 'timetable:fleet' %}">Open fleet →</a></div>
-      <div><span>{% if days %}Estimated net cash{% else %}After maintenance{% endif %}</span><strong class="{% if net_cash_paise < 0 %}rev-loss{% endif %}">{{ net_cash_paise|rupees }}</strong><small>Collected less fleet costs</small></div>
+      <div><span>{% if days %}Estimated net cash{% else %}After maintenance{% endif %}</span><strong class="{% if net_cash_paise < 0 %}rev-loss{% endif %}">{{ net_cash_paise|rupees }}</strong><small>{{ econ.completed_hours_window }} taught hrs · collected less maintenance &amp; daily est.</small></div>
     </div>
-    <p class="rev-meta"><strong>Operational estimate:</strong> Collections include government fees. We subtract recorded maintenance{% if days %} and the active fleet’s current daily rate for {{ days }} day{{ days|pluralize }}{% else %} only, since historical daily rates aren’t stored{% endif %}. Fuel receipts and payroll are reported separately.</p>
+    <p class="rev-meta"><strong>Operational estimate:</strong> Collections include government fees (simulated demo checkouts excluded). We subtract recorded maintenance{% if days %} and the active fleet’s current daily rate for {{ days }} day{{ days|pluralize }}{% else %} only, since historical daily rates aren’t stored{% endif %}. Fuel, fines, and payroll are tracked separately.</p>
   </section>
   <section class="panel" aria-labelledby="unpaid-heading">
     <div class="rev-header"><h2 id="unpaid-heading">Outstanding balances · Today</h2><a href="{% url 'office:collections' %}">Open collections →</a></div>

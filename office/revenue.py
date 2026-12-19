@@ -10,12 +10,13 @@ from core.courses import COURSES
 from .models import Charge, Payment
 
 
-def compare(model, field, current, cutoff, days):
+def compare(model, field, current, cutoff, days, **extra):
     if not days:
         return None
     previous = model.objects.filter(**{
         field + "__gte": cutoff - timedelta(days=days),
         field + "__lt": cutoff,
+        **extra,
     }).aggregate(total=Sum("amount_paise"))["total"] or 0
     return {"previous": previous, "delta": current - previous}
 

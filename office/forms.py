@@ -44,6 +44,7 @@ class PublicEnquiryForm(forms.Form):
             ("", "Choose preferred time"),
             ("Morning", "Morning"),
             ("Afternoon", "Afternoon"),
+            ("Evening", "Evening"),
         ],
         required=False,
         label="Preferred lesson time",
@@ -53,7 +54,18 @@ class PublicEnquiryForm(forms.Form):
         return reject_id_like_text(self.cleaned_data["name"].strip())
 
     def clean_phone(self):
-        return validate_synthetic_phone(self.cleaned_data["phone"])
+        validated = validate_synthetic_phone(self.cleaned_data["phone"])
+        return student_phone(validated) or validated
+
+    def clean_name(self):
+        return reject_id_like_text(self.cleaned_data.get("name", "").strip())
+
+    def clean_phone(self):
+        raw = self.cleaned_data.get("phone", "").strip()
+        if not raw:
+            return ""
+        validated = validate_synthetic_phone(raw)
+        return student_phone(validated) or validated
 
     def clean_preferred_time(self):
         return reject_id_like_text(self.cleaned_data.get("preferred_time", "").strip())
@@ -79,7 +91,18 @@ class OfflineLeadForm(forms.Form):
         return reject_id_like_text(self.cleaned_data["name"].strip())
 
     def clean_phone(self):
-        return validate_synthetic_phone(self.cleaned_data["phone"])
+        validated = validate_synthetic_phone(self.cleaned_data["phone"])
+        return student_phone(validated) or validated
+
+    def clean_name(self):
+        return reject_id_like_text(self.cleaned_data.get("name", "").strip())
+
+    def clean_phone(self):
+        raw = self.cleaned_data.get("phone", "").strip()
+        if not raw:
+            return ""
+        validated = validate_synthetic_phone(raw)
+        return student_phone(validated) or validated
 
     def clean_preferred_time(self):
         return reject_id_like_text(self.cleaned_data.get("preferred_time", "").strip())
@@ -152,6 +175,13 @@ class SearchForm(forms.Form):
 
 
 class IntakeUpdateForm(forms.Form):
+    name = forms.CharField(max_length=100, required=False, label="Learner name")
+    phone = forms.CharField(max_length=20, required=False, label="Phone number")
+    source = forms.ChoiceField(
+        choices=[("", "Keep current"), *Learner.Source.choices],
+        required=False,
+        label="Enquiry source",
+    )
     pickup_minutes = forms.IntegerField(required=False, min_value=0, max_value=60,
                                         label="Pickup time before each lesson (minutes)")
     course_code = forms.ChoiceField(
@@ -173,6 +203,16 @@ class IntakeUpdateForm(forms.Form):
         self.enrolled = enrolled
         if enrolled:
             self.fields["course_code"].disabled = True
+
+    def clean_name(self):
+        return reject_id_like_text(self.cleaned_data.get("name", "").strip())
+
+    def clean_phone(self):
+        raw = self.cleaned_data.get("phone", "").strip()
+        if not raw:
+            return ""
+        validated = validate_synthetic_phone(raw)
+        return student_phone(validated) or validated
 
     def clean_preferred_time(self):
         return reject_id_like_text(self.cleaned_data.get("preferred_time", "").strip())

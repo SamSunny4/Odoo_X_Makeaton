@@ -7,10 +7,11 @@
     <div class="lesson-who"><strong>{{ lesson.instructor.name }}</strong>
       <span>{{ lesson.get_purpose_display }} · {{ lesson.vehicle.code }}</span>
     </div>
-    <span class="badge {% if lesson.status == 'needs_reschedule' or lesson.weather_hold %}warning{% endif %}">{% if lesson.weather_hold %}On hold{% else %}{{ lesson.get_status_display }}{% endif %}</span>
+    <span class="badge {% if lesson.status == 'needs_reschedule' or lesson.weather_hold %}warning{% endif %}">{% if lesson.change_pending %}Awaiting your reply{% elif lesson.weather_hold %}On hold{% else %}{{ lesson.get_status_display }}{% endif %}</span>
   </div>
   {% include "timetable/weather_alert.html" %}
-  {% if lesson.status == "booked" and lesson.start > now and lesson.purpose == "practice" %}
+  {% if lesson.change_pending %}<span>Review the offer above</span>
+  {% elif lesson.status == "booked" and lesson.start > now and lesson.purpose == "practice" %}
     <details class="lesson-manage" name="manage-lesson">
       <summary aria-label="Manage lesson on {{ lesson.start|date:'j F, H:i' }}">Manage lesson</summary>
       <div class="lesson-options">
@@ -25,7 +26,9 @@
           <form method="post" action="{% url 'my_cancel' lesson.pk %}">
             {% csrf_token %}<input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
             <strong>Cancel {{ lesson.start|date:"D, j M" }} at {{ lesson.start|date:"H:i" }}?</strong>
-            {% if lesson.start < cutoff %}
+            {% if lesson.weather_hold %}
+              <p>Weather hold. Cancelling returns your credit without a fee.</p>
+            {% elif lesson.start < cutoff %}
               <label><input type="checkbox" required name="late"> I understand that cancelling now uses one lesson credit.</label>
             {% else %}
               <p>Cancel by {{ lesson.free_until|date:"j M, H:i" }} to get one credit back for a future lesson.</p>
@@ -40,5 +43,5 @@
   {% elif lesson.status == "needs_reschedule" %}
     <p>The office is arranging a replacement.</p>
   {% endif %}
-  {% if lesson.disruption_reason %}<p>{{ lesson.disruption_reason }}</p>{% endif %}
+  {% if lesson.status == "needs_reschedule" %}<p>Free release by {{ lesson.recovery_due|date:"j M H:i" }}</p>{% endif %}
 </article>

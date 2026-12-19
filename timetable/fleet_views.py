@@ -1,6 +1,7 @@
 from django.contrib import messages
-from django.contrib.auth.forms import SetPasswordForm
-from django.contrib.auth.models import Group, User
+from . import recovery
+from core import access
+from django.views.decorators.cache import never_cache
 from django.db import transaction
 from django.views.decorators.debug import sensitive_post_parameters
 from django.db.models import Q
@@ -181,6 +182,7 @@ def _vehicle_detail_context(vehicle, *, profile_form=None, service_form=None):
         "test_checklists": test_checklists,
         "upcoming": upcoming,
         "today": today,
+        "now": now,
     }
 
 
@@ -232,17 +234,31 @@ def _instructor_detail_context(instructor, *, form=None):
         .select_related("learner", "vehicle")
         .order_by("start", "pk")[:12]
     )
+    open_outcomes = Lesson.objects.filter(
+        instructor=instructor,
+        status=Lesson.Status.BOOKED,
+        start__lte=now,
+    ).count()
     return {
         "instructor": instructor,
         "profile": profile,
         "all_instructors": list(Instructor.objects.order_by("code")),
         "on_leave_today": on_leave_today,
+        "open_outcomes": open_outcomes,
         "compliance": compliance,
         "form": form or InstructorDetailForm(initial=_instructor_initial(instructor, profile)),
         "leaves": leaves,
         "upcoming": upcoming,
         "today": today,
+        "now": now,
     }
+
+
+def _issue_vehicles():
+    return Vehicle.objects.filter(
+        Q(issues__isnull=False, issues__reviewed_at__isnull=True)
+        | Q(test_checklists__has_issue=True, test_checklists__reviewed_at__isnull=True)
+    ).distinct().order_by("code")
 
 
 @require_role("admin")
@@ -257,9 +273,7 @@ def fleet(request):
         kind_filter = "all"
     context = fleet_overview(kind_filter=kind_filter)
     context["create_form"] = VehicleCreateForm()
-    context["issue_vehicles"] = Vehicle.objects.filter(
-        issues__isnull=False, issues__reviewed_at__isnull=True
-    ).distinct().order_by("code")
+    context["issue_vehicles"] = _issue_vehicles()
     return render(request, "timetable/fleet.html", context)
 
 
@@ -270,6 +284,17 @@ def review_issue(request, issue_id):
     VehicleIssue.objects.filter(pk=issue.pk, reviewed_at=None).update(reviewed_at=timezone.now())
     messages.success(request, "Issue marked as reviewed. Vehicle availability is unchanged.")
     return redirect("timetable:vehicle_detail", vehicle_id=issue.vehicle_id)
+
+
+@require_role("admin")
+@require_POST
+def review_checklist_issue(request, checklist_id):
+    checklist = get_object_or_404(TestChecklist, pk=checklist_id)
+    TestChecklist.objects.filter(pk=checklist.pk, has_issue=True, reviewed_at=None).update(
+        reviewed_at=timezone.now(), reviewed_by=request.user
+    )
+    messages.success(request, "Test checklist issue marked as reviewed. Outage status is unchanged.")
+    return redirect("timetable:vehicle_detail", vehicle_id=checklist.vehicle_id)
 
 
 @require_role("admin")
@@ -292,6 +317,7 @@ def vehicle_create(request):
     if not form.is_valid():
         context = fleet_overview(kind_filter="all")
         context["create_form"] = form
+        context["issue_vehicles"] = _issue_vehicles()
         return render(request, "timetable/fleet.html", context, status=400)
     try:
         vehicle, _ = create_vehicle_with_profile(
@@ -308,6 +334,7 @@ def vehicle_create(request):
         form.add_error(None, str(exc))
         context = fleet_overview(kind_filter="all")
         context["create_form"] = form
+        context["issue_vehicles"] = _issue_vehicles()
         return render(request, "timetable/fleet.html", context, status=400)
     messages.success(request, f"Vehicle {vehicle.code} added to the fleet.")
     return redirect("timetable:vehicle_detail", vehicle_id=vehicle.pk)
@@ -341,6 +368,7 @@ def vehicle_detail(request, vehicle_id):
                 _vehicle_detail_context(vehicle, profile_form=form),
                 status=400,
             )
+        recovery.sweep(scope={"vehicle": vehicle}, actor=request.user)
         messages.success(request, f"Saved details for {vehicle.code}.")
         return redirect("timetable:vehicle_detail", vehicle_id=vehicle.pk)
     return render(
@@ -371,6 +399,7 @@ def vehicle_service(request, vehicle_id):
             kind=form.cleaned_data["kind"],
             cost_paise=form.cleaned_data["cost_paise"],
             summary=form.cleaned_data["summary"],
+            next_service_due=form.cleaned_data.get("next_service_due"),
             actor=request.user,
         )
     except ScheduleError as exc:
@@ -402,6 +431,7 @@ def instructors(request):
 
 @require_role("admin")
 @require_POST
+@transaction.atomic
 def instructor_create(request):
     rejected = _reject_uploads_or_sensitive(request)
     if rejected is not None:
@@ -428,12 +458,14 @@ def instructor_create(request):
         context = instructors_overview(shift_filter="all")
         context["create_form"] = form
         return render(request, "timetable/instructors.html", context, status=400)
+    access.invite(request, instructor)
     messages.success(request, f"Instructor {instructor.code} added.")
     return redirect("timetable:instructor_detail", instructor_id=instructor.pk)
 
 
 @require_role("admin")
 @require_http_methods(["GET", "POST"])
+@never_cache
 def instructor_detail(request, instructor_id):
     instructor = get_object_or_404(Instructor, pk=instructor_id)
     if request.method == "POST":
@@ -462,12 +494,16 @@ def instructor_detail(request, instructor_id):
                 _instructor_detail_context(instructor, form=form),
                 status=400,
             )
+        recovery.sweep(scope={"instructor": instructor}, actor=request.user)
+        instructor.refresh_from_db()
+        if instructor.profile.active and not instructor.user_id and instructor.profile.phone:
+            access.invite(request, instructor)
         messages.success(request, f"Saved details for {instructor.code}.")
         return redirect("timetable:instructor_detail", instructor_id=instructor.pk)
     return render(
         request,
         "timetable/instructor_detail.html",
-        _instructor_detail_context(instructor),
+        {**_instructor_detail_context(instructor), "invitation": access.take_invitation(request, instructor)},
     )
 
 
@@ -477,19 +513,5 @@ def instructor_detail(request, instructor_id):
 @transaction.atomic
 def instructor_login(request, instructor_id):
     instructor = get_object_or_404(Instructor.objects.select_for_update(), pk=instructor_id)
-    username = f"coach_{instructor.code.lower()}"
-    if instructor.user_id or User.objects.filter(username=username).exists():
-        messages.error(request, "This instructor or username already has an account.")
-    else:
-        form = SetPasswordForm(User(username=username), request.POST)
-        if form.is_valid():
-            user = form.save()
-            user.groups.add(Group.objects.get_or_create(name="instructor")[0])
-            instructor.user = user
-            instructor.save(update_fields=["user"])
-            messages.success(request, f"Login created for {username}.")
-        else:
-            for errors in form.errors.values():
-                for error in errors:
-                    messages.error(request, error)
+    access.invite(request, instructor)
     return redirect("timetable:instructor_detail", instructor_id=instructor.pk)

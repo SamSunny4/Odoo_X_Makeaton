@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Set your password{% endblock %}
+{% block content %}
+<form method="post" class="panel sign-in">
+  {% csrf_token %}
+  {% if version %}
+    <h1>Set your password</h1>
+    <input type="hidden" name="version" value="{{ version }}">
+    <p>Phone verified. Use <strong>{{ username }}</strong> to sign in.</p>
+  {% else %}
+    <h1>Change your password</h1>
+    <p>Saving a new password signs you out on other devices.</p>
+  {% endif %}
+  {{ form.as_p }}
+  <button class="btn">Save password</button>
+</form>
+{% endblock %}

@@ -37,12 +37,15 @@
     {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
     {% if is_admin and learner.stage == 'trial' and not learner.course_exit %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
     {% if learner.stage == 'enrolled' and not learner.course_exit and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
-    {% if is_admin and not learner.user_id %}
-      <details><summary>Create student login</summary><form method="post" action="{% url 'walkin' learner.pk %}">{% csrf_token %}
-      <label>Password <input name="new_password1" type="password" autocomplete="new-password" required></label>
-      <label>Confirm <input name="new_password2" type="password" autocomplete="new-password" required></label>
-      <button class="btn">Create student_{{ learner.pk }}</button></form></details>
-    {% elif is_admin %}Login · {{ learner.user.username }}{% endif %}
+    {% if is_admin %}
+      {% if learner.user_id %}Login · {{ learner.user.username }}{% if not learner.user.is_active %} · Pending activation{% endif %}{% endif %}
+      {% if not learner.registration and learner.course_exit != "withdrawn" %}
+        <form method="post" action="{% url 'walkin' learner.pk %}">{% csrf_token %}
+          <button class="btn">{% if not learner.user_id %}Invite student{% elif learner.user.is_active %}Issue reset code{% else %}Replace invitation{% endif %}</button>
+        </form>
+      {% endif %}
+      {% include "registration/invitation.html" %}
+    {% endif %}
   </div>
   {% if is_admin and not learner.course_exit %}
     <details class="panel course-exit">
@@ -56,7 +59,10 @@
             <option value="withdrawn">Student quit</option>
           </select>
         </label>
-        <label><input type="checkbox" name="confirm" value="yes" required> Permanently delete {{ learner.name }}’s passport photo. Existing bookings and payments stay on record.</label>
+        <label><input type="checkbox" name="confirm" value="yes" required> Permanently delete {{ learner.name }}’s passport photo. On withdrawal, future lessons are released, in-progress classes go to office review, and waitlists/share links/open callbacks close.</label>
+        {% if closure_preview.future_lessons or closure_preview.in_progress or closure_preview.waitlist or closure_preview.callbacks or closure_preview.family_share %}
+          <p class="office-meta">Currently active: {{ closure_preview.future_lessons }} future lesson(s), {{ closure_preview.in_progress }} in progress, {{ closure_preview.waitlist }} waitlist entry/entries, {{ closure_preview.callbacks }} open callback(s){% if closure_preview.family_share %}, 1 active parent share link{% endif %}.</p>
+        {% endif %}
         <button class="btn office-btn-danger">Close course and delete photo</button>
       </form>
     </details>
@@ -168,7 +174,7 @@
             <select id="preferred-coach" name="coach">
               <option value="">Any available instructor</option>
               {% if learner.preferred_instructor and learner.preferred_instructor not in coach_choices %}
-                <option disabled selected value="">Currently unavailable · {{ learner.preferred_instructor }}</option>
+                <option selected value="__keep__">Currently unavailable · {{ learner.preferred_instructor }} (keep saved)</option>
               {% endif %}
               {% for coach in coach_choices %}
                 <option value="{{ coach.pk }}"{% if learner.preferred_instructor_id == coach.pk %} selected{% endif %}>{{ coach.name }} · {{ coach.code }}</option>
@@ -252,8 +258,21 @@
               {% for charge in charges %}
                 <tr>
                   <td>{{ charge.charged_on|date:"d M Y" }}</td>
-                  <td>{{ charge.label }}</td>
-                  <td class="office-num">{{ charge.amount_paise|rupees }}</td>
+                  <td>
+                    {% if charge.voided_at %}<s>{{ charge.label }}</s> <span class="badge office-badge-danger">Voided</span>{% if charge.void_reason %}<div class="office-meta">{{ charge.void_reason }}</div>{% endif %}
+                    {% else %}{{ charge.label }}
+                      {% if is_admin %}
+                        <details><summary class="office-meta">Void</summary>
+                          <form method="post" action="{% url 'office:void_charge' charge.pk %}" class="office-cb-actions">
+                            {% csrf_token %}
+                            <input type="text" name="reason" maxlength="200" placeholder="Reason" required>
+                            <button class="btn office-btn-danger office-btn-sm" type="submit">Void charge</button>
+                          </form>
+                        </details>
+                      {% endif %}
+                    {% endif %}
+                  </td>
+                  <td class="office-num">{% if charge.voided_at %}<s>{{ charge.amount_paise|rupees }}</s>{% else %}{{ charge.amount_paise|rupees }}{% endif %}</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -306,7 +325,17 @@
               {% for payment in payments %}
                 <tr>
                   <td>{{ payment.paid_on|date:"d M Y" }}</td>
-                  <td>{{ payment.get_mode_display }}</td>
+                  <td>{{ payment.get_mode_display }}
+                    {% if is_admin %}
+                      <details><summary class="office-meta">Reverse</summary>
+                        <form method="post" action="{% url 'office:reverse_payment' payment.pk %}" class="office-cb-actions">
+                          {% csrf_token %}
+                          <input type="text" name="reason" maxlength="200" placeholder="Reason" required>
+                          <button class="btn office-btn-danger office-btn-sm" type="submit">Reverse payment</button>
+                        </form>
+                      </details>
+                    {% endif %}
+                  </td>
                   <td class="office-num">{{ payment.amount_paise|rupees }}</td>
                 </tr>
               {% endfor %}
@@ -314,7 +343,19 @@
           </table>
         </div>
       {% else %}
-        <p class="office-meta">No payments recorded yet.</p>
+        <p class="office-meta">No confirmed payments recorded yet.</p>
+      {% endif %}
+      {% if demo_payments %}
+        <details style="margin-top: .75rem;">
+          <summary class="office-meta">Simulated demo checkouts ({{ demo_payments|length }}) — not counted in balance or collections</summary>
+          <ul class="office-meta">{% for p in demo_payments %}<li>{{ p.paid_on|date:"d M Y" }} · {{ p.get_mode_display }} · {{ p.amount_paise|rupees }} (simulated)</li>{% endfor %}</ul>
+        </details>
+      {% endif %}
+      {% if reversed_payments %}
+        <details style="margin-top: .5rem;">
+          <summary class="office-meta">Reversed payments ({{ reversed_payments|length }})</summary>
+          <ul class="office-meta">{% for p in reversed_payments %}<li>{{ p.paid_on|date:"d M Y" }} · {{ p.get_mode_display }} · <s>{{ p.amount_paise|rupees }}</s> — {{ p.reversal_reason }}</li>{% endfor %}</ul>
+        </details>
       {% endif %}
 
       {% if is_admin and learner.stage == "enrolled" %}
@@ -347,7 +388,7 @@
           <div id="pay-online">
             <h3>Pay balance online</h3>
             <p class="office-info-box" style="margin: .4rem 0 .85rem; font-size: .9rem;">
-              <strong>Demo checkout:</strong> Clicking <strong>Proceed to pay</strong> completes this payment immediately with no real charge. Razorpay integration will be implemented later.
+              <strong>Demo checkout (simulated only):</strong> Clicking <strong>Proceed to pay</strong> records a simulated test entry only — no real charge happens, and your balance and school collections remain unchanged until the office confirms payment.
             </p>
             <form class="office-form" action="{% url 'office:learner_pay' learner.pk %}" method="post" novalidate>
               {% csrf_token %}
@@ -435,10 +476,12 @@
                           </form>
                         {% endif %}
                         {% if cb.outcome != "retry" %}
-                          <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                          <form action="{% url 'office:callback_update' cb.pk %}" method="post" class="office-cb-retry">
                             {% csrf_token %}
                             <input type="hidden" name="next" value="detail">
                             <input type="hidden" name="outcome" value="retry">
+                            <input type="date" name="due_date" value="{{ today|date:'Y-m-d' }}" aria-label="Retry date">
+                            <input type="text" name="note" maxlength="200" value="{{ cb.note }}" placeholder="Note" aria-label="Callback note">
                             <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
                           </form>
                         {% endif %}

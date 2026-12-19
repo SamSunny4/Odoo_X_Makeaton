@@ -6,10 +6,10 @@
 <form class="panel" method="post">{% csrf_token %}<h2>Fuel purchase</h2>{{ fuel.as_p }}<button name="action" value="fuel" class="btn">Save fuel purchase</button></form>
 <form class="panel" method="post">{% csrf_token %}<h2>Trace a traffic fine</h2><p>Use the incident time in Pune. Check the driver separately before confirming.</p>{{ fine.as_p }}<button name="action" value="fine" class="btn">Log fine &amp; find lesson</button></form>
 </div>
-<section class="panel"><h2>Fines</h2>
+<section class="panel"><div class="line"><h2>Fines</h2><form method="post">{% csrf_token %}<button class="btn" name="action" value="rematch">Retry match</button></form></div>
 {% for item in fines %}<div class="row"><strong>{{ item.vehicle.code }} · {{ item.occurred|date:"d M Y H:i" }} · {{ item.paise|rupees }}</strong>
 {% if item.lesson %}<p>{{ item.lesson.learner.name }} with {{ item.lesson.instructor.name }} · {{ item.get_driver_display }}</p>
-<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="fine" value="{{ item.pk }}"><select aria-label="Confirmed driver" name="driver" required><option value="">Confirmed driver</option><option value="learner">{{ item.lesson.learner.name }}</option><option value="instructor">{{ item.lesson.instructor.name }}</option></select><button name="action" value="confirm">Confirm driver</button></form>
+<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="fine" value="{{ item.pk }}"><select aria-label="Confirmed driver" name="driver" required><option value="">Confirmed driver</option><option value="learner">{{ item.lesson.learner.name }}</option><option value="instructor">{{ item.lesson.instructor.name }}</option><option value="unknown">Reset to unconfirmed</option></select><button name="action" value="confirm">Save driver</button></form>
 {% else %}<p>No matching completed lesson · Driver unknown</p>{% endif %}</div>{% empty %}No fines logged.{% endfor %}</section>
 <section class="panel"><h2>Service forecast</h2><p>Plan for the earlier of the scheduled date and the mileage estimate. Estimates need increasing fuel odometer readings on two different dates.</p>
 {% for item in predictions %}<div class="line row"><a href="{% url 'timetable:vehicle_detail' item.vehicle.pk %}">{{ item.vehicle.code }}</a>

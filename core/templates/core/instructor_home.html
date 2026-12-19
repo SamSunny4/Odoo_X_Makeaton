@@ -16,7 +16,7 @@
     <section class="focus-lesson">
       <div>
         {% if next_lesson %}
-          <h2>{% if next_lesson.weather_hold %}Weather hold{% elif next_lesson.start <= now %}In progress{% else %}Next lesson{% endif %}</h2>
+          <h2>{% if next_lesson.change_pending %}Awaiting confirmation{% elif next_lesson.weather_hold %}Weather hold{% elif next_lesson.start <= now %}In progress{% else %}Next lesson{% endif %}</h2>
           <div class="student-identity">
             {% include "core/portrait.html" with student=next_lesson.learner size="large" %}
             <strong>{{ next_lesson.learner.name }}</strong>

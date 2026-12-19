@@ -187,15 +187,36 @@
                 <th scope="col">Reason</th>
                 <th scope="col">Due</th>
                 <th scope="col">Status</th>
+                <th scope="col">Update outcome</th>
               </tr>
             </thead>
             <tbody>
               {% for cb in upcoming %}
                 <tr>
-                  <td><a href="{% url 'office:detail' cb.learner_id %}"><strong>{{ cb.learner.name }}</strong></a></td>
+                  <td><a href="{% url 'office:detail' cb.learner_id %}"><strong>{{ cb.learner.name }}</strong></a>{% if cb.note %}<div class="office-meta">{{ cb.note }}</div>{% endif %}</td>
                   <td>{{ cb.get_reason_display }}</td>
                   <td>{{ cb.due_date|date:"d M Y" }}</td>
                   <td><span class="badge office-badge-muted">{{ cb.get_outcome_display }}</span></td>
+                  <td>
+                    <div class="office-cb-actions">
+                      <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="outcome" value="reached">
+                        <button class="btn office-btn-sm" type="submit">Reached</button>
+                      </form>
+                      <form class="office-cb-retry" action="{% url 'office:callback_update' cb.pk %}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="outcome" value="retry">
+                        <input type="date" name="due_date" value="{{ cb.due_date|date:'Y-m-d' }}" aria-label="New due date">
+                        <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
+                      </form>
+                      <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="outcome" value="declined">
+                        <button class="btn office-btn-danger office-btn-sm" type="submit">Decline</button>
+                      </form>
+                    </div>
+                  </td>
                 </tr>
               {% endfor %}
             </tbody>

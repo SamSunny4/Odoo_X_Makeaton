@@ -29,6 +29,10 @@
       <p class="fleet-meta">Compliance reminders</p>
       <p class="fleet-kpi">{{ stats.alerts }}</p>
     </div>
+    <div class="panel">
+      <p class="fleet-meta">Needs login setup</p>
+      <p class="fleet-kpi">{{ stats.needs_onboarding }}</p>
+    </div>
   </div>
 
   <section class="panel" aria-labelledby="choose-instructor-heading">
@@ -76,6 +80,7 @@
               <td><a href="{% url 'timetable:instructor_detail' row.instructor.pk %}"><strong>{{ row.instructor.code }}</strong></a></td>
               <td>
                 {{ row.instructor.name }}
+                <div class="fleet-meta">{% if row.onboarding_code == 'active' %}Login active{% elif row.onboarding_code == 'disabled' %}Access disabled{% else %}<span class="badge warning">{{ row.onboarding_label }}</span>{% endif %}</div>
                 {% if row.profile and row.profile.phone %}<div class="fleet-meta">{{ row.profile.phone }}</div>{% endif %}
               </td>
               <td>{{ row.instructor.shift_start|time:"H:i" }}–{{ row.instructor.shift_end|time:"H:i" }}</td>
@@ -110,6 +115,7 @@
 
   <section class="panel" aria-labelledby="add-instructor-heading">
     <h2 id="add-instructor-heading">Add instructor</h2>
+    <p>Include a unique mobile number to create a login and a private invitation. {% if offline %}Use a fictional 10-digit number starting with 000 in this demo.{% endif %}</p>
     <p class="fleet-meta">Shift must fall inside 06:00–20:00.</p>
     <form class="fleet-form" method="post" action="{% url 'timetable:instructor_create' %}" novalidate>
       {% csrf_token %}

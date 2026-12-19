@@ -19,7 +19,7 @@ from core.models import Instructor, Learner, Vehicle
 from core.roles import require_role, role_of
 from office.models import Charge, Payment, TestAttempt
 from office.services import ledger_totals
-from timetable.models import Lesson, VehicleOutage, VehicleProfile
+from timetable.models import Lesson, ServiceLog, VehicleOutage, VehicleProfile
 from timetable.services import _local_bounds
 from .booking import profile
 from .models import Fine, Fuel, Review
@@ -28,6 +28,7 @@ from .models import Fine, Fuel, Review
 class ExpenseForm(forms.Form):
     vehicle = forms.ModelChoiceField(queryset=Vehicle.objects.order_by("code"))
     amount = forms.DecimalField(label="Amount in INR", decimal_places=2, min_value=Decimal("0.01"), max_value=1000000)
+    request_key = forms.CharField(max_length=64, required=False, widget=forms.HiddenInput)
 
 
 class FuelForm(ExpenseForm):
@@ -65,7 +66,7 @@ def statement(request, pk):
     person = profile(request, pk)
     form = FeeForm()
     if request.method == "POST":
-        if role_of(request.user) != "admin" or person.stage != "enrolled":
+        if role_of(request.user) != "admin" or person.stage != "enrolled" or person.course_exit == Learner.Exit.WITHDRAWN:
             raise Http404
         form = FeeForm(request.POST)
         if form.is_valid():
@@ -76,8 +77,9 @@ def statement(request, pk):
                 kind=data["kind"], created_by=request.user))
             return redirect("statement", pk)
     return render(request, "academy/statement.html", dict(person=person, form=form,
-        charges=person.charges.filter(charged_on__lte=timezone.localdate()),
-        payments=Payment.objects.filter(learner=person, paid_on__lte=timezone.localdate()),
+        payments=Payment.objects.filter(learner=person, status=Payment.Status.CONFIRMED, paid_on__lte=timezone.localdate()),
+        demo_payments=Payment.objects.filter(learner=person, status=Payment.Status.DEMO, paid_on__lte=timezone.localdate()),
+        charges=person.charges.filter(voided_at__isnull=True, charged_on__lte=timezone.localdate()),
         today=timezone.localdate(), **ledger_totals(person)))
 
 
@@ -102,45 +104,96 @@ def forecast():
     return rows
 
 
+def match_fines_for_lesson(lesson):
+    """Link any unmatched fines overlapping a newly completed lesson (driver stays unconfirmed)."""
+    if lesson.status != Lesson.Status.COMPLETED:
+        return 0
+    return Fine.objects.filter(
+        vehicle_id=lesson.vehicle_id,
+        lesson__isnull=True,
+        occurred__gte=lesson.start,
+        occurred__lt=lesson.end,
+    ).update(lesson=lesson)
+
+
+def _update_avg_kmpl(profile):
+    rows = list(Fuel.objects.filter(vehicle=profile.vehicle).order_by("day", "odometer"))
+    if len(rows) < 2:
+        return
+    distance = rows[-1].odometer - rows[0].odometer
+    litres = sum(r.litres for r in rows[1:])
+    if distance > 0 and litres > 0:
+        avg = (Decimal(distance) / litres).quantize(Decimal("0.1"))
+        if Decimal("1.0") <= avg <= Decimal("200.0"):
+            profile.avg_kmpl = avg
+            profile.save(update_fields=["avg_kmpl"])
+
+
 @never_cache
 @require_role("admin")
 @require_http_methods(["GET", "POST"])
 def operations(request):
     action = request.POST.get("action")
-    fuel = FuelForm(request.POST if action == "fuel" else None)
-    fine = FineForm(request.POST if action == "fine" else None)
+    fuel = FuelForm(request.POST if action == "fuel" else None, initial={"request_key": f"fuel-{uuid.uuid4().hex}"})
+    fine = FineForm(request.POST if action == "fine" else None, initial={"request_key": f"fine-{uuid.uuid4().hex}"})
     if request.method == "POST":
         with transaction.atomic():
             if action == "fuel" and fuel.is_valid():
                 data = fuel.cleaned_data
+                key = data.pop("request_key", "") or f"fuel-{uuid.uuid4().hex}"
+                if Fuel.objects.filter(request_key=key).exists():
+                    messages.info(request, "Duplicate fuel entry ignored.")
+                    return redirect("operations")
                 p = get_object_or_404(VehicleProfile, vehicle=data["vehicle"])
                 logs = Fuel.objects.filter(vehicle=p.vehicle)
+                slogs = ServiceLog.objects.filter(vehicle=p.vehicle)
                 km = data["odometer"]
                 if (logs.filter(day__lt=data["day"], odometer__gt=km).exists()
-                        or logs.filter(day__gt=data["day"], odometer__lt=km).exists()):
-                    fuel.add_error("odometer", "Reading conflicts with the fuel log.")
+                        or logs.filter(day__gt=data["day"], odometer__lt=km).exists()
+                        or slogs.filter(service_date__lt=data["day"], odometer_km__gt=km).exists()
+                        or slogs.filter(service_date__gt=data["day"], odometer_km__lt=km).exists()):
+                    fuel.add_error("odometer", "Reading conflicts with the fuel or service odometer log.")
                 else:
-                    Fuel.objects.create(paise=int(data.pop("amount") * 100), **data)
-                    p.odometer_km = max(km, p.odometer_km)
-                    p.save(update_fields=["odometer_km"])
+                    Fuel.objects.create(request_key=key, paise=int(data.pop("amount") * 100), **data)
+                    if km > p.odometer_km:
+                        p.odometer_km = km
+                        p.save(update_fields=["odometer_km"])
+                    _update_avg_kmpl(p)
                     return redirect("operations")
             elif action == "fine" and fine.is_valid():
                 data = fine.cleaned_data
+                key = data.pop("request_key", "") or f"fine-{uuid.uuid4().hex}"
+                if Fine.objects.filter(request_key=key).exists():
+                    messages.info(request, "Duplicate fine entry ignored.")
+                    return redirect("operations")
                 lesson = Lesson.objects.filter(vehicle=data["vehicle"], status="completed",
                     start__lte=data["occurred"], end__gt=data["occurred"]).first()
-                Fine.objects.create(lesson=lesson, paise=int(data.pop("amount") * 100), **data)
+                Fine.objects.create(request_key=key, lesson=lesson, paise=int(data.pop("amount") * 100), **data)
                 messages.info(request, "Check the matched lesson before confirming the driver." if lesson
-                              else "No completed lesson matched. Driver remains unconfirmed.")
+                              else "No completed lesson matched yet. It will re-check when lessons are completed.")
+                return redirect("operations")
+            elif action == "rematch":
+                matched = 0
+                for item in Fine.objects.filter(lesson__isnull=True):
+                    lesson = Lesson.objects.filter(
+                        vehicle=item.vehicle, status="completed",
+                        start__lte=item.occurred, end__gt=item.occurred,
+                    ).first()
+                    if lesson:
+                        item.lesson = lesson
+                        item.save(update_fields=["lesson"])
+                        matched += 1
+                messages.info(request, f"Matched {matched} fine(s) to completed lessons.")
                 return redirect("operations")
             elif action == "confirm":
                 key = request.POST.get("fine", "")
                 if not key.isdecimal() or len(key) > 18:
                     raise Http404
                 record = get_object_or_404(Fine, pk=key, lesson__isnull=False)
-                if request.POST.get("driver") not in ("learner", "instructor"):
+                if request.POST.get("driver") not in ("learner", "instructor", "unknown"):
                     raise Http404
                 record.driver = request.POST["driver"]
-                record.confirmed_by = request.user
+                record.confirmed_by = None if record.driver == "unknown" else request.user
                 record.save()
                 return redirect("operations")
     return render(request, "academy/operations.html", dict(
@@ -160,27 +213,54 @@ def report_data(days):
     results = {}
     for learner_id, result in attempts:
         results.setdefault(learner_id, result)
-    paid = dict(Payment.objects.filter(paid_on__range=(start, today))
+    paid = dict(Payment.objects.filter(status=Payment.Status.CONFIRMED, paid_on__range=(start, today))
                 .values("learner__course_code").annotate(total=Sum("amount_paise"))
                 .values_list("learner__course_code", "total"))
     minutes = Counter()
-    for coach, a, b in Lesson.objects.filter(status="completed", start__gte=lower, start__lt=upper
-            ).exclude(purpose="test").values_list("instructor_id", "start", "end"):
-        minutes[coach] += int((b - a).total_seconds() / 60)
-    payroll = []
-    for coach in Instructor.objects.select_related("profile").order_by("code"):
-        rate = getattr(getattr(coach, "profile", None), "hourly_paise", 0)
-        payroll.append((coach.code, minutes[coach.pk], rate, (minutes[coach.pk] * rate + 30) // 60))
+    pay_paise = Counter()
+    rates = {
+        coach.pk: getattr(getattr(coach, "profile", None), "hourly_paise", 0) or 0
+        for coach in Instructor.objects.select_related("profile").order_by("code")
+    }
+    for coach, a, b, snapshot in Lesson.objects.filter(
+        status="completed", start__gte=lower, start__lt=upper
+    ).values_list("instructor_id", "start", "end", "instructor_rate_paise"):
+        mins = int((b - a).total_seconds() / 60)
+        rate = snapshot if snapshot is not None else rates.get(coach, 0)
+        minutes[coach] += mins
+        pay_paise[coach] += (mins * rate + 30) // 60
+    payroll = [
+        (coach.code, minutes[coach.pk], rates.get(coach.pk, 0), pay_paise[coach.pk])
+        for coach in Instructor.objects.select_related("profile").order_by("code")
+    ]
     outages = Counter(VehicleOutage.objects.filter(starts_at__gte=lower, starts_at__lt=upper)
                       .values_list("vehicle_id", flat=True))
     fuel = dict(Fuel.objects.filter(day__range=(start, today)).values("vehicle_id")
                 .annotate(cost=Sum("paise")).values_list("vehicle_id", "cost"))
-    return dict(days=days, start=start, today=today, leads=cohort.count(),
-        converted=cohort.filter(stage="enrolled").count(), tested=len(results),
-        passed=sum(r == "pass" for r in results.values()), payroll=payroll,
-        total_pay=sum(r[-1] for r in payroll), fuel_total=sum(fuel.values()),
+    service = dict(ServiceLog.objects.filter(service_date__range=(start, today)).values("vehicle_id")
+                   .annotate(cost=Sum("cost_paise")).values_list("vehicle_id", "cost"))
+    fines = dict(Fine.objects.filter(occurred__gte=lower, occurred__lt=upper).values("vehicle_id")
+                 .annotate(cost=Sum("paise")).values_list("vehicle_id", "cost"))
+    fleet = [
+        (
+            v.code, outages[v.pk], fuel.get(v.pk, 0),
+            service.get(v.pk, 0), fines.get(v.pk, 0),
+            fuel.get(v.pk, 0) + service.get(v.pk, 0) + fines.get(v.pk, 0),
+        )
+        for v in Vehicle.objects.order_by("code")
+    ]
+    return dict(
+        days=days, start=start, today=today, leads=cohort.count(),
+        converted=cohort.filter(stage="enrolled").exclude(course_exit=Learner.Exit.WITHDRAWN).count(),
+        withdrawn_cohort=cohort.filter(stage="enrolled", course_exit=Learner.Exit.WITHDRAWN).count(),
+        tested=len(results), passed=sum(r == "pass" for r in results.values()),
+        payroll=payroll, total_pay=sum(r[-1] for r in payroll),
+        fuel_total=sum(fuel.values()), service_total=sum(service.values()),
+        fine_total=sum(fines.values()),
+        combined_fleet_total=sum(r[-1] for r in fleet),
         courses=[(v["label"], paid.get(k, 0)) for k, v in COURSES.items()],
-        fleet=[(v.code, outages[v.pk], fuel.get(v.pk, 0)) for v in Vehicle.objects.order_by("code")])
+        fleet=fleet,
+    )
 
 
 @never_cache
@@ -197,7 +277,7 @@ def reports(request):
         writer.writerow([data[k] for k in ("start", "today", "leads", "converted", "tested", "passed")])
         for key, columns in (("courses", ["Course", "Collected paise"]),
                 ("payroll", ["Coach", "Minutes", "Rate paise/hr", "Pay paise"]),
-                ("fleet", ["Vehicle", "Outages", "Fuel paise"])):
+                ("fleet", ["Vehicle", "Outages", "Fuel paise", "Service paise", "Fine paise", "Combined paise"])):
             writer.writerow(columns)
             for row in data[key]:
                 writer.writerow(["'" + x if isinstance(x, str) and x.startswith(("=", "-", "+", "@")) else x for x in row])

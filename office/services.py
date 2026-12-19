@@ -3,11 +3,12 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from core.courses import COURSES
-from core.models import Learner
+from core.forms import student_phone
+from core.models import AccountAccess, Learner
 from core.roles import role_of
 
 from .models import Callback, Charge, LicenceRecord, Payment
@@ -124,17 +125,19 @@ def count_expiry_alerts(today=None):
 
 
 def ledger_totals(learner):
-    # Aggregate charges and payments separately so joins cannot multiply totals.
+    # Aggregate charges and confirmed payments separately so joins cannot multiply totals.
     charged = (
-        Charge.objects.filter(learner=learner, charged_on__lte=timezone.localdate()).aggregate(total=Sum("amount_paise"))[
-            "total"
-        ]
+        Charge.objects.filter(
+            learner=learner, voided_at__isnull=True, charged_on__lte=timezone.localdate()
+        ).aggregate(total=Sum("amount_paise"))["total"]
         or 0
     )
     collected = (
-        Payment.objects.filter(learner=learner, paid_on__lte=timezone.localdate()).aggregate(total=Sum("amount_paise"))[
-            "total"
-        ]
+        Payment.objects.filter(
+            learner=learner,
+            status=Payment.Status.CONFIRMED,
+            paid_on__lte=timezone.localdate(),
+        ).aggregate(total=Sum("amount_paise"))["total"]
         or 0
     )
     return {
@@ -166,10 +169,36 @@ def update_intake(
     instructor_preference,
     course_code=None,
     pickup_minutes=None,
+    name=None,
+    phone=None,
+    source=None,
 ):
     with transaction.atomic():
-        learner = Learner.objects.get(pk=learner_id)
+        learner = Learner.objects.select_for_update().get(pk=learner_id)
+        if learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn. Details are locked.")
         update_fields = ["has_ll", "preferred_time", "pickup", "instructor_preference"]
+        if name is not None and name.strip() and name.strip() != learner.name:
+            learner.name = name.strip()
+            update_fields.append("name")
+        if source is not None and source in Learner.Source.values and source != learner.source:
+            learner.source = source
+            update_fields.append("source")
+        if phone is not None and phone.strip():
+            normalized = student_phone(phone) or phone.strip()
+            if normalized != learner.phone:
+                old_phone = learner.phone
+                learner.phone = normalized
+                update_fields.append("phone")
+                if learner.user_id and not hasattr(learner, "registration"):
+                    if student_phone(old_phone) != student_phone(normalized):
+                        AccountAccess.objects.filter(user_id=learner.user_id).update(
+                            digest="", expires=None, verified_phone=""
+                        )
+                        user = learner.user
+                        user.is_active = False
+                        user.set_unusable_password()
+                        user.save(update_fields=["is_active", "password"])
         if pickup_minutes is not None and pickup_minutes != learner.pickup_minutes:
             if pickup_minutes > learner.pickup_minutes and learner.lessons.filter(
                 status__in=["booked", "needs_reschedule"], end__gt=timezone.now()
@@ -261,14 +290,31 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
             charge = Charge.objects.get(learner=learner, kind=Charge.Kind.INITIAL)
             return learner, charge, False
 
+        Callback.objects.filter(
+            learner=learner,
+            reason=Callback.Reason.ENQUIRY,
+            outcome__in=Callback.ACTIVE_OUTCOMES,
+        ).update(outcome=Callback.Outcome.REACHED, updated_by=actor, updated_at=timezone.now())
         return learner, charge, True
 
 
-def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=None):
+def record_payment(
+    learner_id,
+    amount_paise,
+    mode,
+    paid_on,
+    request_key,
+    actor=None,
+    *,
+    status=Payment.Status.CONFIRMED,
+    allow_withdrawn=True,
+):
     if paid_on > timezone.localdate():
         raise ValidationError("Payment date cannot be in the future.")
     if mode not in {choice for choice, _ in Payment.Mode.choices}:
         raise ValidationError("Select a valid payment mode.")
+    if status not in (Payment.Status.CONFIRMED, Payment.Status.DEMO):
+        raise ValidationError("Invalid payment status.")
     if (
         isinstance(amount_paise, bool)
         or not isinstance(amount_paise, int)
@@ -278,7 +324,9 @@ def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=N
         raise ValidationError("Amount must be a positive integer paise value within limit.")
 
     with transaction.atomic():
-        learner = Learner.objects.get(pk=learner_id)
+        learner = Learner.objects.select_for_update().get(pk=learner_id)
+        if not allow_withdrawn and learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn. Contact the office for account settlement.")
         if learner.stage != Learner.Stage.ENROLLED:
             raise ValidationError("Payments can only be recorded for enrolled learners.")
 
@@ -302,6 +350,7 @@ def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=N
                     learner=learner,
                     amount_paise=amount_paise,
                     mode=mode,
+                    status=status,
                     paid_on=paid_on,
                     request_key=request_key,
                     recorded_by=actor,
@@ -315,6 +364,50 @@ def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=N
             return existing, False
 
         return payment, True
+
+
+def reverse_payment(payment_id, reason, actor):
+    clean = (reason or "").strip()
+    if not clean:
+        raise ValidationError("Enter a short reason for reversing this payment.")
+    with transaction.atomic():
+        payment = Payment.objects.select_for_update().get(pk=payment_id)
+        if payment.status == Payment.Status.REVERSED:
+            raise ValidationError("This payment has already been reversed.")
+        if payment.status == Payment.Status.DEMO:
+            raise ValidationError("Demo checkouts are simulated and do not count toward collections.")
+        payment.status = Payment.Status.REVERSED
+        payment.reversed_at = timezone.now()
+        payment.reversed_by = actor
+        payment.reversal_reason = clean[:200]
+        payment.save(update_fields=["status", "reversed_at", "reversed_by", "reversal_reason"])
+        return payment
+
+
+def void_charge(charge_id, reason, actor):
+    clean = (reason or "").strip()
+    if not clean:
+        raise ValidationError("Enter a short reason for voiding this charge.")
+    with transaction.atomic():
+        charge = Charge.objects.select_for_update().select_related("learner").get(pk=charge_id)
+        if charge.voided_at is not None:
+            raise ValidationError("This charge has already been voided.")
+        learner = Learner.objects.select_for_update().get(pk=charge.learner_id)
+        if charge.kind == Charge.Kind.INITIAL:
+            if learner.lessons.filter(purpose="practice", status__in=["booked", "needs_reschedule", "completed", "late_cancelled", "no_show"]).exists():
+                raise ValidationError("Cannot void the initial course fee after lessons are booked or used.")
+        if charge.kind in (Charge.Kind.EXTRA, Charge.Kind.REFRESHER):
+            from timetable.services import _credit_totals
+            if _credit_totals(learner)["available"] <= 0:
+                raise ValidationError("Cannot void this add-on charge because the credit is already reserved or used.")
+            Learner.objects.filter(pk=learner.pk, added_credits__gt=0).update(
+                added_credits=F("added_credits") - 1
+            )
+        charge.voided_at = timezone.now()
+        charge.voided_by = actor
+        charge.void_reason = clean[:200]
+        charge.save(update_fields=["voided_at", "voided_by", "void_reason"])
+        return charge
 
 
 def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
@@ -371,6 +464,9 @@ def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
                 Learner.objects.filter(pk=learner.pk).update(
                     added_credits=F("added_credits") + 1
                 )
+                if learner.course_exit == Learner.Exit.COMPLETED:
+                    learner.course_exit = ""
+                    learner.save(update_fields=["course_exit"])
         except IntegrityError:
             existing = Charge.objects.get(request_key=request_key)
             if existing.learner_id != learner.pk or existing.kind != kind:
@@ -386,12 +482,14 @@ def collections_overview(today=None):
     today = today or timezone.localdate()
     # Compute sums independently per learner so multiple charges/payments never multiply.
     charge_by_learner = dict(
-        Charge.objects.filter(charged_on__lte=today).values("learner_id")
+        Charge.objects.filter(voided_at__isnull=True, charged_on__lte=today)
+        .values("learner_id")
         .annotate(total=Sum("amount_paise"))
         .values_list("learner_id", "total")
     )
     payment_by_learner = dict(
-        Payment.objects.filter(paid_on__lte=today).values("learner_id")
+        Payment.objects.filter(status=Payment.Status.CONFIRMED, paid_on__lte=today)
+        .values("learner_id")
         .annotate(total=Sum("amount_paise"))
         .values_list("learner_id", "total")
     )
@@ -408,42 +506,108 @@ def collections_overview(today=None):
         for code, course in COURSES.items()
     }
     unpaid_learners = []
+    withdrawn_unpaid = []
 
     learners = Learner.objects.filter(stage=Learner.Stage.ENROLLED).order_by("name", "pk")
     for learner in learners:
         charged = charge_by_learner.get(learner.pk, 0)
         collected = payment_by_learner.get(learner.pk, 0)
         outstanding = charged - collected
+        is_withdrawn = learner.course_exit == Learner.Exit.WITHDRAWN
         bucket = course_totals.get(learner.course_code)
         if bucket is not None:
             bucket["enrolled_count"] += 1
             bucket["charged_paise"] += charged
             bucket["collected_paise"] += collected
-            bucket["outstanding_paise"] += outstanding
+            if not is_withdrawn:
+                bucket["outstanding_paise"] += max(0, outstanding)
         if outstanding > 0:
-            unpaid_learners.append(
-                {
-                    "learner": learner,
-                    "course_label": COURSES.get(learner.course_code, {}).get(
-                        "label", learner.course_code
-                    ),
-                    "charged_paise": charged,
-                    "collected_paise": collected,
-                    "outstanding_paise": outstanding,
-                }
-            )
+            row = {
+                "learner": learner,
+                "course_label": COURSES.get(learner.course_code, {}).get(
+                    "label", learner.course_code
+                ),
+                "charged_paise": charged,
+                "collected_paise": collected,
+                "outstanding_paise": outstanding,
+            }
+            if is_withdrawn:
+                withdrawn_unpaid.append(row)
+            else:
+                unpaid_learners.append(row)
 
     rows = list(course_totals.values())
     totals = {
         "charged_paise": sum(r["charged_paise"] for r in rows),
         "collected_paise": sum(r["collected_paise"] for r in rows),
         "outstanding_paise": sum(r["outstanding_paise"] for r in rows),
+        "withdrawn_outstanding_paise": sum(r["outstanding_paise"] for r in withdrawn_unpaid),
     }
     return {
         "course_rows": rows,
         "unpaid_learners": unpaid_learners,
+        "withdrawn_unpaid": withdrawn_unpaid,
         "totals": totals,
     }
+
+
+def close_course_records(learner_id, reason, actor=None, now=None):
+    """Close a course and handle future lessons, offers, waitlists, shares, and callbacks."""
+    from academy.models import FamilyAccess
+    from academy.portraits import end_course
+    from timetable import services as tt
+    from timetable.models import Lesson, WaitEntry
+
+    now = now or timezone.now()
+    summary = {
+        "cancelled_future": 0,
+        "review_in_progress": 0,
+        "waitlist_cleared": 0,
+        "family_revoked": 0,
+        "callbacks_closed": 0,
+    }
+    with transaction.atomic():
+        end_course(learner_id, reason)
+        summary["waitlist_cleared"] = WaitEntry.objects.filter(learner_id=learner_id).delete()[0]
+        summary["family_revoked"] = FamilyAccess.objects.filter(learner_id=learner_id).delete()[0]
+        if reason == Learner.Exit.WITHDRAWN:
+            future_ids = list(
+                Lesson.objects.select_for_update()
+                .filter(
+                    learner_id=learner_id,
+                    status__in=tt.ACTIVE_STATUSES,
+                    start__gt=now,
+                )
+                .values_list("pk", flat=True)
+            )
+            for lesson_id in future_ids:
+                tt.cancel_lesson(
+                    lesson_id=lesson_id,
+                    school=True,
+                    reason="Learner withdrawn",
+                    now=now,
+                    actor=actor,
+                )
+                summary["cancelled_future"] += 1
+            summary["review_in_progress"] = Lesson.objects.filter(
+                learner_id=learner_id,
+                status=Lesson.Status.BOOKED,
+                start__lte=now,
+                end__gt=now,
+            ).update(
+                outcome_review_needed=True,
+                outcome_review_reason="Learner withdrew during lesson",
+                updated_at=now,
+            )
+            for cb in Callback.objects.filter(
+                learner_id=learner_id, outcome__in=Callback.ACTIVE_OUTCOMES
+            ):
+                cb.outcome = Callback.Outcome.DECLINED
+                cb.note = (cb.note + " · Closed on withdrawal").strip(" ·")[:200]
+                cb.updated_by = actor
+                cb.save(update_fields=["outcome", "note", "updated_by", "updated_at"])
+                summary["callbacks_closed"] += 1
+    return summary
 
 
 def schedule_callback(learner_id, reason, due_date, request_key, note="", actor=None):
@@ -571,8 +735,8 @@ def revenue_summary(*, days=30, today=None):
             else 0
         )
 
-    charges_qs = Charge.objects.filter(charged_on__lte=today)
-    payments_qs = Payment.objects.filter(paid_on__lte=today)
+    charges_qs = Charge.objects.filter(voided_at__isnull=True, charged_on__lte=today)
+    payments_qs = Payment.objects.filter(status=Payment.Status.CONFIRMED, paid_on__lte=today)
     if cutoff is not None:
         charges_qs = charges_qs.filter(charged_on__gte=cutoff)
         payments_qs = payments_qs.filter(paid_on__gte=cutoff)
@@ -635,10 +799,16 @@ def revenue_summary(*, days=30, today=None):
         "window_charged_paise": window_charged_paise,
         "window_collected_paise": window_collected_paise,
         "trend": trend(window_charges, window_payments, today, cutoff),
-        "paid_comparison": compare(Payment, "paid_on", window_collected_paise, cutoff, days),
-        "bill_comparison": compare(Charge, "charged_on", window_charged_paise, cutoff, days),
+        "paid_comparison": compare(
+            Payment, "paid_on", window_collected_paise, cutoff, days, status=Payment.Status.CONFIRMED
+        ),
+        "bill_comparison": compare(
+            Charge, "charged_on", window_charged_paise, cutoff, days, voided_at__isnull=True
+        ),
         "by_mode": by_mode,
         "by_charge_kind": by_charge_kind,
         "course_rows": overview["course_rows"],
         "unpaid_learners": overview["unpaid_learners"],
+        "withdrawn_unpaid": overview["withdrawn_unpaid"],
+        "withdrawn_outstanding_paise": overview["totals"]["withdrawn_outstanding_paise"],
     }

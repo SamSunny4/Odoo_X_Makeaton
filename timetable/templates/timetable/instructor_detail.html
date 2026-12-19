@@ -23,18 +23,18 @@
   </div>
 
   <section class="panel">
-    {% if instructor.user_id %}
-      Instructor login <strong>{{ instructor.user.username }}</strong>
+    <h2>Instructor access</h2>
+    {% if instructor.user_id %}<p>Username <strong>{{ instructor.user.username }}</strong></p>{% endif %}
+    {% if not profile.active %}
+      <p>Access disabled. Activate this instructor and issue a new invitation to restore access.</p>
     {% else %}
-      <details>
-        <summary>Create instructor login for coach_{{ instructor.code|lower }}</summary>
-        <form method="post" action="{% url 'timetable:instructor_login' instructor.pk %}" class="fleet-chooser">
-          {% csrf_token %}
-          <label>Password <input type="password" name="new_password1" required autocomplete="new-password"></label>
-          <label>Confirm password <input type="password" name="new_password2" required autocomplete="new-password"></label>
-          <button class="btn" type="submit">Create login</button>
-        </form>
-      </details>
+      <p>{% if instructor.user.is_active %}Active login{% elif instructor.user.access.expires %}{% if instructor.user.access.expires <= now %}Invitation expired{% else %}Invitation expires {{ instructor.user.access.expires|date:"j M H:i" }}{% endif %}{% else %}Awaiting activation{% endif %}</p>
+      {% include "registration/invitation.html" %}
+      <form method="post" action="{% url 'timetable:instructor_login' instructor.pk %}" class="fleet-chooser">
+        {% csrf_token %}
+        <button class="btn">{% if instructor.user.is_active %}Issue reset code{% elif instructor.user.access.expires %}Replace invitation{% else %}Invite instructor{% endif %}</button>
+      </form>
+      <p class="fleet-meta">A new code replaces the previous one. Changing the phone or clearing Active instructor signs this instructor out and disables the password.</p>
     {% endif %}
   </section>
   <section class="panel" aria-label="Switch instructor">
@@ -89,6 +89,7 @@
         <label>{{ form.woman_instructor }} {{ form.woman_instructor.label }}</label>
         <label class="fleet-checkbox" for="{{ form.teaches_scooter.id_for_label }}">{{ form.teaches_scooter }} {{ form.teaches_scooter.label }}</label>
         <label class="fleet-checkbox" for="{{ form.active.id_for_label }}">{{ form.active }} {{ form.active.label }}</label>
+        {% if open_outcomes %}<p class="fleet-meta">Note: {{ open_outcomes }} started/in-progress lesson(s) will route to the office outcome review queue if deactivated.</p>{% endif %}
 
         <hr class="fleet-hr">
         <h3 class="fleet-section-title">CMVR Rule 24 / 27 qualifications</h3>
@@ -140,8 +141,11 @@
           <ul class="fleet-check-list">
             {% for leave in leaves %}
               <li>
-                <span><strong>{{ leave.date|date:"d M Y" }}</strong></span>
-                <span class="fleet-meta">{{ leave.reason|default:"On leave" }}</span>
+                <span><strong>{{ leave.date|date:"d M Y" }}</strong> · <span class="fleet-meta">{{ leave.reason|default:"On leave" }}</span></span>
+                <form method="post" action="{% url 'timetable:reverse_leave' leave.pk %}">
+                  {% csrf_token %}<input type="hidden" name="next" value="instructor">
+                  <button class="btn fleet-btn-secondary fleet-btn-sm" type="submit">Reverse</button>
+                </form>
               </li>
             {% endfor %}
           </ul>

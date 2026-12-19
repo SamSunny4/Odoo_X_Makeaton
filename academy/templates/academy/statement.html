@@ -5,8 +5,9 @@
 <button class="btn screen" onclick="window.print()">Print or save PDF</button></header>
 <section class="panel"><h2>Charges</h2>{% for row in charges %}<div class="line row">{{ row.charged_on|date:"d M Y" }} <span>{{ row.label }}</span><strong>{{ row.amount_paise|rupees }}</strong></div>{% endfor %}
 <div class="line row">Total billed<strong>{{ charged_paise|rupees }}</strong></div></section>
-<section class="panel"><h2>Payments</h2>{% for row in payments %}<div class="line row">{{ row.paid_on|date:"d M Y" }} {{ row.get_mode_display }} <strong>{{ row.amount_paise|rupees }}</strong></div>{% endfor %}
+<section class="panel"><h2>Payments</h2>{% for row in payments %}<div class="line row">{{ row.paid_on|date:"d M Y" }} {{ row.get_mode_display }} <strong>{{ row.amount_paise|rupees }}</strong></div>{% empty %}<p>No confirmed payments yet.</p>{% endfor %}
+{% if demo_payments %}<p class="sub">Simulated demo checkouts excluded from balance and totals: {{ demo_payments|length }}.</p>{% endif %}
 <div class="line row">Total received<strong>{{ collected_paise|rupees }}</strong></div></section>
 <section class="panel lead line">Balance due<strong class="metric">{{ outstanding_paise|rupees }}</strong></section>
-{% if role == 'admin' and person.stage == 'enrolled' %}<form class="screen panel actions" method="post">{% csrf_token %}{{ form.as_p }}<button class="btn">Add separate fee</button></form>{% endif %}
+{% if role == 'admin' and person.stage == 'enrolled' and person.course_exit != 'withdrawn' %}<form class="screen panel actions" method="post">{% csrf_token %}{{ form.as_p }}<button class="btn">Add separate fee</button></form>{% endif %}
 {% endblock %}

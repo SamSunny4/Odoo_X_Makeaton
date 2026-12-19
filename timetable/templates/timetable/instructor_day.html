@@ -93,7 +93,7 @@
         <a class="row" href="{% querystring date=lesson.start|date:'Y-m-d' %}">
           <time>{{ lesson.start|date:"j M" }}<small>{{ lesson.start|time:"H:i" }}</small></time>
           <span class="student-identity">{% include "core/portrait.html" with student=lesson.learner assignment=lesson %}<span><strong>{{ lesson.learner.name }}</strong><small>{{ lesson.vehicle.code }} · {{ lesson.learner.pickup|default:"Pickup not set" }}</small>
-            {% if lesson.status == "needs_reschedule" %}<span class="flag warning">{{ lesson.get_status_display }}</span>{% endif %}</span></span>
+            {% if lesson.change_pending %}<span class="flag warning">Awaiting confirmation</span>{% elif lesson.status == "needs_reschedule" %}<span class="flag warning">{{ lesson.get_status_display }}</span>{% endif %}</span></span>
           <svg aria-hidden="true"><use href="#chev"/></svg>
         </a>
       {% empty %}<p class="empty">No bookings on other days.</p>{% endfor %}

@@ -26,8 +26,8 @@
 {% include 'academy/quiz.html' %}
 {% endif %}
 <section class="panel" id="attendance"><h2>Class attendance</h2>
-{% for entry in attendance %}<p class="row">{{ entry.day|date:"d M Y" }} · {{ entry.get_subject_display }}</p>{% empty %}<p>No classes recorded yet.</p>{% endfor %}
-{% if role == 'admin' %}<form method="post">{% csrf_token %}{{ attendance_form.as_p }}<button class="btn" name="action" value="attendance">Record attendance</button></form>{% endif %}
+{% for entry in attendance %}<div class="line row"><span>{{ entry.day|date:"d M Y" }} · {{ entry.get_subject_display }}</span>{% if role == 'admin' %}<form method="post">{% csrf_token %}<input type="hidden" name="entry_id" value="{{ entry.pk }}"><button name="action" value="remove_attendance">Remove</button></form>{% endif %}</div>{% empty %}<p>No classes recorded yet.</p>{% endfor %}
+{% if role == 'admin' and person.stage == 'enrolled' and person.course_exit != 'withdrawn' %}<form method="post">{% csrf_token %}{{ attendance_form.as_p }}<button class="btn" name="action" value="attendance">Record attendance</button></form>{% endif %}
 </section>
 <section class="panel" id="documents"><h2>Enrolment documents</h2>
 <p>Use fictional samples only. The office and this learner can download these files. Uploading a replacement overwrites the previous copy.</p>
@@ -46,7 +46,8 @@
 {% endif %}
 {% for item in files %}<form method="post" action="{% url 'documents' person.pk %}" class="line row">{% csrf_token %}
 <a href="{% url 'download' person.pk item.kind %}">{{ item.get_kind_display }} · {{ item.updated|date:"d M Y" }}</a>
-<input type="hidden" name="kind" value="{{ item.kind }}"><button name="remove" value="yes">Remove</button></form>{% endfor %}
+{% if item.kind != 'signature' and person.course_exit != 'withdrawn' %}<input type="hidden" name="kind" value="{{ item.kind }}"><button name="remove" value="yes">Remove</button>{% endif %}</form>{% endfor %}
+{% if person.course_exit != 'withdrawn' %}
 <form class="actions row" method="post" enctype="multipart/form-data" action="{% url 'documents' person.pk %}">{% csrf_token %}
 <label>Document<select name="kind"><option value="id">Identity proof</option><option value="address">Address proof</option></select></label>
 <label>JPEG, PNG or PDF up to 2 MB<input type="file" name="proof" accept="image/jpeg,image/png,application/pdf" required></label><button class="btn">Save document</button></form>
@@ -54,7 +55,8 @@
 <input type="hidden" name="kind" value="signature">
 <label>Electronic signature<input required name="name" placeholder="Type your registered name"></label>
 <label class="option"><input type="checkbox" name="consent" required>I confirm my enrolment in {{ person.get_course_code_display }}.</label>
-<button class="btn">Sign enrolment</button></form>{% endif %}</section>
+<button class="btn">Sign enrolment</button></form>{% endif %}
+{% else %}<p>Course withdrawn. Documents are read-only.</p>{% endif %}</section>
 {% if role == 'learner' %}
 <section class="panel" id="family"><h2>Parent access</h2>
 <p>Anyone with this link can read scores and practice recommendations for seven days. Share only with someone you trust.</p>

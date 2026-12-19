@@ -1,3 +1,4 @@
+import hashlib
 import json
 import uuid
 
@@ -16,7 +17,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from academy.portraits import save_photo, end_course
+from academy.portraits import save_photo
 from chatbox.assistant import reply_to_message
 from core.courses import COURSES
 from core.forms import student_phone
@@ -43,15 +44,18 @@ from .services import (
     active_callback_count,
     add_extra_charge,
     callback_dashboard,
+    close_course_records,
     collections_overview,
     enrol_learner,
     ledger_totals,
     licence_status,
     mark_trial,
     record_payment,
+    reverse_payment,
     schedule_callback,
     update_callback_outcome,
     update_intake,
+    void_charge,
 )
 
 PUBLIC_ALLOWED_FIELDS = frozenset(
@@ -120,6 +124,9 @@ def _detail_context(
     status = licence_status(licence)
     charges = list(Charge.objects.filter(learner=learner))
     payments = list(Payment.objects.filter(learner=learner))
+    confirmed_payments = [p for p in payments if p.status == Payment.Status.CONFIRMED]
+    demo_payments = [p for p in payments if p.status == Payment.Status.DEMO]
+    reversed_payments = [p for p in payments if p.status == Payment.Status.REVERSED]
     totals = ledger_totals(learner)
     included = course["included"] if course and learner.stage == Learner.Stage.ENROLLED else 0
     from timetable.services import instructor_choices
@@ -131,20 +138,42 @@ def _detail_context(
         "licence": licence,
         "licence_status": status,
         "charges": charges,
-        "payments": payments,
+        "payments": confirmed_payments,
+        "demo_payments": demo_payments,
+        "reversed_payments": reversed_payments,
         "totals": totals,
         "included_lessons": included,
         "coach_choices": instructor_choices(learner) if not is_admin and course else [],
         "entitled_lessons": included + learner.added_credits if learner.stage == Learner.Stage.ENROLLED else 0,
     }
     if is_admin:
+        from academy.models import FamilyAccess
+        from timetable.models import Lesson, WaitEntry
+        now = timezone.now()
+        closure_preview = {
+            "future_lessons": Lesson.objects.filter(
+                learner=learner, status__in=["booked", "needs_reschedule"], start__gt=now
+            ).count(),
+            "in_progress": Lesson.objects.filter(
+                learner=learner, status="booked", start__lte=now, end__gt=now
+            ).count(),
+            "waitlist": WaitEntry.objects.filter(learner=learner).count(),
+            "callbacks": Callback.objects.filter(
+                learner=learner, outcome__in=Callback.ACTIVE_OUTCOMES
+            ).count(),
+            "family_share": FamilyAccess.objects.filter(learner=learner, expires__gt=now).exists(),
+        }
         context.update(
             {
+                "closure_preview": closure_preview,
                 "phone_matches": Learner.objects.filter(phone=learner.phone).exclude(pk=learner.pk),
                 "intake_form": intake_form
                 or IntakeUpdateForm(
                     enrolled=(learner.stage == Learner.Stage.ENROLLED),
                     initial={
+                        "name": learner.name,
+                        "phone": learner.phone,
+                        "source": learner.source,
                         "course_code": learner.course_code,
                         "has_ll": learner.has_ll,
                         "preferred_time": learner.preferred_time,
@@ -282,7 +311,7 @@ def _student(phone):
     registration = SchoolRegistration.objects.select_related("learner__user").filter(
         learner__phone=phone, learner__user__username=phone,
         learner__user__is_staff=False, learner__user__is_superuser=False,
-    ).first()
+    ).exclude(learner__course_exit=Learner.Exit.WITHDRAWN).first()
     if registration and role_of(registration.learner.user) == "learner":
         return registration
     return None
@@ -296,7 +325,7 @@ def _create_registration(data, photo, enquiry_id=None):
     # Reuse only this browser's own unconverted request after phone verification.
     # Never attach a walk-in, an enrolled account or another family's record by phone.
     learner = Learner.objects.filter(
-        pk=enquiry_id, phone=data["phone"], name__iexact=data["name"], course_exit="",
+        pk=enquiry_id, phone=data["phone"], course_exit="",
         source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
         user__isnull=True, registration__isnull=True, licence_record__isnull=True,
     ).first()
@@ -482,11 +511,26 @@ def chat(request):
         return JsonResponse({"error": "Invalid message or state"}, status=400)
 
     def save_lead(lead):
-        key = "chat:" + uuid.uuid4().hex
+        phone = student_phone(lead["phone"]) or lead["phone"]
+        fingerprint = json.dumps(
+            {
+                "name": lead["name"].strip().lower(),
+                "phone": phone,
+                "course_code": lead["course_code"],
+                "preferred_time": lead["preferred_time"],
+                "day": timezone.localdate().isoformat(),
+            },
+            sort_keys=True,
+        )
+        key = "chat:" + hashlib.sha256(fingerprint.encode()).hexdigest()[:48]
         with transaction.atomic():
+            existing = Callback.objects.filter(request_key=key).select_related("learner").first()
+            if existing:
+                request.session["web_enquiry"] = existing.learner_id
+                return
             learner = Learner.objects.create(
                 name=lead["name"],
-                phone=lead["phone"],
+                phone=phone,
                 course_code=lead["course_code"],
                 preferred_time=lead["preferred_time"],
                 has_ll=bool(lead.get("has_ll")),
@@ -500,6 +544,7 @@ def chat(request):
                 key,
                 note="Captured via website chatbox",
             )
+            request.session["web_enquiry"] = learner.pk
 
     result = reply_to_message(message, state, on_save_lead=save_lead)
     return JsonResponse(result)
@@ -615,12 +660,17 @@ def lead_create(request):
 
 @require_role("admin", "learner")
 @require_safe
+@never_cache
 def detail(request, learner_id):
     records = Learner.objects.all()
     if role_of(request.user) == "learner":
         records = records.filter(user=request.user)
     learner = get_object_or_404(records, pk=learner_id)
-    return render(request, "office/detail.html", _detail_context(request, learner))
+    context = _detail_context(request, learner)
+    if context["is_admin"]:
+        from core.access import take_invitation
+        context["invitation"] = take_invitation(request, learner)
+    return render(request, "office/detail.html", context)
 
 
 @require_role("admin")
@@ -633,10 +683,16 @@ def close_course(request, learner_id):
         return HttpResponseBadRequest("Choose a reason and confirm permanent photo deletion.")
     if reason == Learner.Exit.COMPLETED and learner.stage != Learner.Stage.ENROLLED:
         return HttpResponseBadRequest("Only an enrolled learner can complete a course.")
-    end_course(learner.pk, reason)
-    messages.success(request, "Course closed. The passport photo has been deleted.")
-    if learner.lessons.filter(status__in=["booked", "needs_reschedule"]).exists():
-        messages.warning(request, "Review remaining reservations in the timetable. No lessons were cancelled.")
+    summary = close_course_records(learner.pk, reason, actor=request.user)
+    messages.success(request, "Course closed. The passport photo has been deleted and share links/waitlists cleared.")
+    if summary["cancelled_future"]:
+        messages.info(request, f"{summary['cancelled_future']} future lesson(s) released without charge.")
+    if summary["review_in_progress"]:
+        messages.warning(request, f"{summary['review_in_progress']} lesson in progress routed to office outcome review.")
+    if summary["callbacks_closed"]:
+        messages.info(request, f"{summary['callbacks_closed']} open callback(s) closed.")
+    if reason == Learner.Exit.COMPLETED and learner.lessons.filter(status__in=["booked", "needs_reschedule"]).exists():
+        messages.warning(request, "Review remaining reservations in the timetable.")
     return redirect("office:detail", learner_id=learner.pk)
 
 
@@ -646,11 +702,24 @@ def intake_update(request, learner_id):
     rejected = _reject_uploads_or_forbidden(request)
     if rejected is not None:
         return rejected
-    if "stage" in request.POST or "source" in request.POST:
+    if "stage" in request.POST:
         return HttpResponseBadRequest("Unexpected fields were rejected.")
 
     learner = get_object_or_404(Learner, pk=learner_id)
-    form = IntakeUpdateForm(request.POST, enrolled=False)
+    form = IntakeUpdateForm(request.POST, enrolled=(learner.stage == Learner.Stage.ENROLLED))
+    if (
+        learner.stage == Learner.Stage.ENROLLED
+        and request.POST.get("course_code")
+        and request.POST.get("course_code") != learner.course_code
+    ):
+        form.is_valid()
+        form.add_error("course_code", "Course and stage cannot change after enrolment.")
+        return render(
+            request,
+            "office/detail.html",
+            _detail_context(request, learner, intake_form=form),
+            status=400,
+        )
     if not form.is_valid():
         return render(
             request,
@@ -668,6 +737,9 @@ def intake_update(request, learner_id):
             instructor_preference=form.cleaned_data["instructor_preference"],
             course_code=form.cleaned_data.get("course_code") or None,
             pickup_minutes=form.cleaned_data.get("pickup_minutes"),
+            name=form.cleaned_data.get("name") or None,
+            phone=form.cleaned_data.get("phone") or None,
+            source=form.cleaned_data.get("source") or None,
         )
     except ValidationError as exc:
         form.add_error("course_code", exc.messages[0])
@@ -747,15 +819,20 @@ def licence_update(request, learner_id):
     instance = LicenceRecord.objects.filter(learner=learner).first()
     form = LicenceRecordForm(request.POST, instance=instance)
     reserved = learner.lessons.filter(purpose="test", status__in=["booked", "needs_reschedule"]).first()
-    if form.is_valid() and reserved:
-        if form.cleaned_data["test_date"] != timezone.localdate(reserved.start):
-            form.add_error("test_date", "Move or release the test reservation in the timetable first.")
-        elif not form.cleaned_data["ll_issue_date"] or any(
-            w["code"] in ("early_test", "test_after_expiry") for w in licence_status(form.instance)["warnings"]
-        ):
-            form.add_error("ll_issue_date", "The licence must cover the reserved test.")
-        elif form.cleaned_data["test_result"] != "pending" and reserved.end > timezone.now():
-            form.add_error("test_result", "Record the result after the reserved test ends.")
+    if form.is_valid():
+        if learner.course_exit == Learner.Exit.WITHDRAWN and form.cleaned_data["test_result"] != "pending":
+            form.add_error("test_result", "Cannot record a test result for a withdrawn learner.")
+        elif reserved:
+            if form.cleaned_data["test_date"] != timezone.localdate(reserved.start):
+                form.add_error("test_date", "Move or release the test reservation in the timetable first.")
+            elif not form.cleaned_data["ll_issue_date"] or any(
+                w["code"] in ("early_test", "test_after_expiry") for w in licence_status(form.instance)["warnings"]
+            ):
+                form.add_error("ll_issue_date", "The licence must cover the reserved test.")
+            elif form.cleaned_data["test_result"] != "pending" and (reserved.change_pending or reserved.status != "booked"):
+                form.add_error("test_result", "Resolve the unconfirmed test booking first.")
+            elif form.cleaned_data["test_result"] != "pending" and reserved.end > timezone.now():
+                form.add_error("test_result", "Record the result after the reserved test ends.")
     if not form.is_valid():
         return render(
             request,
@@ -770,12 +847,26 @@ def licence_update(request, learner_id):
     record.checked_at = timezone.now()
     record.save()
     if record.test_result == LicenceRecord.TestResult.PASS:
-        end_course(learner.pk, Learner.Exit.COMPLETED)
+        close_course_records(learner.pk, Learner.Exit.COMPLETED, actor=request.user)
+        if learner.lessons.filter(purpose="practice", status__in=["booked", "needs_reschedule"]).exists():
+            messages.warning(request, "Test passed — review remaining practice bookings in the timetable.")
+        if learner.course_code != "plus":
+            from timetable.services import _credit_totals
+            unused = _credit_totals(learner)["unused"]
+            if unused > 0:
+                messages.warning(request, f"Course closed with {unused} unused practice credit(s) remaining.")
     if record.test_date and record.test_result != LicenceRecord.TestResult.PENDING:
         if reserved:
             reserved.status = "cancelled" if record.test_result == "absent" else "completed"
             reserved.completed_at = timezone.now() if reserved.status == "completed" else None
+            if reserved.status == "completed":
+                profile = getattr(reserved.instructor, "profile", None)
+                reserved.instructor_rate_paise = getattr(profile, "hourly_paise", 0) or 0
+            reserved.resolved_by = request.user
             reserved.save()
+            if reserved.status == "completed":
+                from academy.operations import match_fines_for_lesson
+                match_fines_for_lesson(reserved)
         if record.test_result in ("fail", "absent"):
             schedule_callback(learner.pk, Callback.Reason.ENQUIRY, timezone.localdate(),
                               f"retest:{learner.pk}:{record.test_date}",
@@ -785,6 +876,32 @@ def licence_update(request, learner_id):
         )
     messages.success(request, "Document checklist and licence dates updated.")
     return redirect("office:detail", learner_id=learner.pk)
+
+
+@require_role("admin")
+@require_POST
+def payment_reverse(request, payment_id):
+    payment = get_object_or_404(Payment, pk=payment_id)
+    try:
+        reverse_payment(payment.pk, request.POST.get("reason", ""), request.user)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Payment reversed and excluded from collections and balance.")
+    return redirect("office:detail", learner_id=payment.learner_id)
+
+
+@require_role("admin")
+@require_POST
+def charge_void(request, charge_id):
+    charge = get_object_or_404(Charge, pk=charge_id)
+    try:
+        void_charge(charge.pk, request.POST.get("reason", ""), request.user)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Charge voided and excluded from totals.")
+    return redirect("office:detail", learner_id=charge.learner_id)
 
 
 @require_role("admin")
@@ -854,6 +971,8 @@ def learner_pay(request, learner_id):
             paid_on=timezone.localdate(),
             request_key=form.cleaned_data["request_key"],
             actor=request.user,
+            status=Payment.Status.DEMO,
+            allow_withdrawn=False,
         )
     except ValidationError as exc:
         form.add_error(None, exc.messages[0])
@@ -867,13 +986,13 @@ def learner_pay(request, learner_id):
     if created:
         whole, frac = divmod(payment.amount_paise, 100)
         amt = f"₹{whole:,}.{frac:02d}" if frac else f"₹{whole:,}"
-        messages.success(
+        messages.info(
             request,
-            f"Demo payment of {amt} recorded via {payment.get_mode_display()}. "
-            "No real money was charged — Razorpay integration will be implemented later.",
+            f"Simulated demo checkout of {amt} ({payment.get_mode_display()}) logged. "
+            "No real money was charged, and your balance and school collections are unchanged until the office confirms payment.",
         )
     else:
-        messages.info(request, "Duplicate payment submission ignored.")
+        messages.info(request, "Duplicate demo checkout ignored.")
     return redirect("office:detail", learner_id=learner.pk)
 
 
@@ -885,6 +1004,7 @@ def extra_create(request, learner_id):
         return rejected
 
     learner = get_object_or_404(Learner, pk=learner_id)
+    was_completed = learner.course_exit == Learner.Exit.COMPLETED
     form = ExtraChargeForm(request.POST, course_code=learner.course_code)
     if not form.is_valid():
         return render(
@@ -912,7 +1032,10 @@ def extra_create(request, learner_id):
         )
 
     if created:
-        messages.success(request, "Add-on charge recorded and 1 lesson credit added.")
+        if was_completed:
+            messages.success(request, "Add-on charge recorded, 1 credit added, and course reopened for booking.")
+        else:
+            messages.success(request, "Add-on charge recorded and 1 lesson credit added.")
     else:
         messages.info(request, "Duplicate add-on submission ignored.")
     return redirect("office:detail", learner_id=learner.pk)

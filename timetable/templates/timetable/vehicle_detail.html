@@ -156,6 +156,7 @@
           {{ profile_form.notes }}
           {% if profile_form.notes.errors %}<div class="error">{{ profile_form.notes.errors }}</div>{% endif %}
         </div>
+        <label class="fleet-checkbox" for="{{ profile_form.confirm_odometer_reset.id_for_label }}">{{ profile_form.confirm_odometer_reset }} {{ profile_form.confirm_odometer_reset.label }}</label>
 
         <div class="fleet-actions">
           <button class="btn" type="submit">Save vehicle details</button>
@@ -278,7 +279,14 @@
               {% for outage in outages %}
                 <tr>
                   <td>{{ outage.starts_at|date:"d M, H:i" }}</td>
-                  <td>{% if outage.ends_at %}{{ outage.ends_at|date:"d M, H:i" }}{% else %}<span class="badge fleet-badge-danger">Open</span>{% endif %}</td>
+                  <td>
+                    {% if not outage.ends_at or outage.ends_at > now %}{% if outage.ends_at %}{{ outage.ends_at|date:"d M, H:i" }} {% endif %}<span class="badge fleet-badge-danger">Active</span>
+                      <form method="post" action="{% url 'timetable:close_outage' outage.pk %}" style="margin-top:.25rem">
+                        {% csrf_token %}<input type="hidden" name="next" value="vehicle">
+                        <button class="btn fleet-btn-secondary fleet-btn-sm" type="submit">Close outage</button>
+                      </form>
+                    {% else %}{{ outage.ends_at|date:"d M, H:i" }}{% endif %}
+                  </td>
                   <td>{{ outage.reason }}</td>
                 </tr>
               {% endfor %}
@@ -327,6 +335,14 @@
                       <span class="badge fleet-badge-danger">Issue</span>
                       {% if item.outage_id %}<span class="badge warning">Outage logged</span>{% endif %}
                       {{ item.issue_note }}
+                      {% if item.reviewed_at %}
+                        <div class="fleet-meta">Reviewed {{ item.reviewed_at|date:"d M Y, H:i" }}</div>
+                      {% else %}
+                        <form method="post" action="{% url 'timetable:review_checklist_issue' item.pk %}" style="margin-top:.25rem">
+                          {% csrf_token %}
+                          <button class="btn fleet-btn-sm" type="submit">Mark issue reviewed</button>
+                        </form>
+                      {% endif %}
                     </div>
                   {% endif %}
                   {% if item.notes %}<div class="fleet-meta">{{ item.notes }}</div>{% endif %}

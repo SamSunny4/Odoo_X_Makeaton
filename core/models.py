@@ -4,6 +4,17 @@ from django.db import models
 from .courses import COURSES
 
 
+class AccountAccess(models.Model):
+    """Office-issued access for instructors and walk-in students."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="access")
+    invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    issued = models.DateTimeField(null=True)
+    expires = models.DateTimeField(null=True)
+    digest = models.CharField(max_length=64, blank=True)
+    verified_at = models.DateTimeField(null=True)
+    verified_phone = models.CharField(max_length=10, blank=True)
+
+
 class Learner(models.Model):
     class Source(models.TextChoices):
         WEB = "web", "Web"

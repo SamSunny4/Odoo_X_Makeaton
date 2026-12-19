@@ -88,6 +88,15 @@ class Charge(models.Model):
     amount_paise = models.PositiveIntegerField()
     charged_on = models.DateField()
     request_key = models.CharField(max_length=64, unique=True)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    void_reason = models.CharField(max_length=200, blank=True, default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -121,6 +130,11 @@ class Payment(models.Model):
         CARD = "card", "Card"
         UPI = "upi", "UPI"
 
+    class Status(models.TextChoices):
+        CONFIRMED = "confirmed", "Confirmed"
+        DEMO = "demo", "Demo (simulated)"
+        REVERSED = "reversed", "Reversed"
+
     learner = models.ForeignKey(
         "core.Learner",
         on_delete=models.PROTECT,
@@ -128,8 +142,20 @@ class Payment(models.Model):
     )
     amount_paise = models.PositiveIntegerField()
     mode = models.CharField(max_length=8, choices=Mode)
+    status = models.CharField(
+        max_length=12, choices=Status, default=Status.CONFIRMED, db_index=True
+    )
     paid_on = models.DateField()
     request_key = models.CharField(max_length=64, unique=True)
+    reversed_at = models.DateTimeField(null=True, blank=True)
+    reversed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    reversal_reason = models.CharField(max_length=200, blank=True, default="")
     recorded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

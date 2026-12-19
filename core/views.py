@@ -82,7 +82,7 @@ def home(request):
     from datetime import timedelta
     from timetable.models import Lesson
     tomorrow = context["today"] + timedelta(days=1)
-    reminders = Lesson.objects.filter(start__date=tomorrow, status="booked").select_related(
+    reminders = Lesson.objects.filter(start__date=tomorrow, status="booked", change_pending=False).select_related(
         "vehicle", "instructor", "learner")
     if role == "learner":
         reminders = reminders.filter(learner=profile)
@@ -93,7 +93,23 @@ def home(request):
     schedule = timetable.summary(request.user)
     context["schedule"] = schedule
     if role == "admin":
+        from django.db.models import Q
+        from timetable.models import LeaveRequest, TestChecklist, VehicleIssue
+        now = timezone.now()
         context["alerts"] = office.summary(request.user)["expiry_alerts"]
+        context["actionable_callbacks"] = office.active_callback_count(context["today"])
+        context["pending_leave_count"] = LeaveRequest.objects.filter(
+            status="pending", date__gte=context["today"], instructor__profile__active=True
+        ).count()
+        context["open_issues_count"] = (
+            VehicleIssue.objects.filter(reviewed_at__isnull=True).count()
+            + TestChecklist.objects.filter(has_issue=True, reviewed_at__isnull=True).count()
+        )
+        context["overdue_outcomes_count"] = Lesson.objects.filter(
+            status=Lesson.Status.BOOKED, change_pending=False
+        ).filter(
+            Q(outcome_review_needed=True) | Q(end__lte=now - timedelta(hours=2))
+        ).count()
     elif role == "instructor":
         from timetable import weather
         from timetable.fleet import instructor_compliance

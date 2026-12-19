@@ -54,16 +54,26 @@
           <td>{{ lesson.learner.preferred_time|default:"—" }}{% if lesson.learner.instructor_preference %}<div class="muted">Instructor: {{ lesson.learner.instructor_preference }}</div>{% endif %}</td>
           <td>{{ lesson.instructor.code }}</td>
           <td>{{ lesson.vehicle.code }} · {{ lesson.get_purpose_display }}</td>
-          <td><span class="badge {% if lesson.status == 'needs_reschedule' or lesson.weather_hold %}warning{% endif %}">{% if lesson.weather_hold %}On hold{% else %}{{ lesson.get_status_display }}{% endif %}</span>{% if lesson.disruption_reason %}<div class="muted">{{ lesson.disruption_reason }}</div>{% endif %}</td>
+          <td><span class="badge {% if lesson.status == 'needs_reschedule' or lesson.weather_hold %}warning{% endif %}">{% if lesson.change_pending %}Awaiting confirmation{% elif lesson.weather_hold %}On hold{% else %}{{ lesson.get_status_display }}{% endif %}</span>{% if lesson.disruption_reason %}<div class="muted">{{ lesson.disruption_reason }}</div>{% endif %}</td>
           <td>
             {% include "timetable/weather_alert.html" %}
             <div class="tt-actions">
               {% if lesson.status == "booked" %}
+                {% if lesson.end > now %}
+                <details><summary>Instructor absent or late</summary>
+                <form method="post" action="{% url 'timetable:emergency' lesson.pk %}">
+                  {% csrf_token %}<input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
+                  <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+                  <label><input type="checkbox" name="not_started" required> Teaching has not started</label>
+                  <button class="btn">Find emergency cover</button>
+                </form></details>
+                {% endif %}
                 {% if lesson.start > now %}
                 <details>
                   <summary>Move / reassign</summary>
                   <form method="post" action="{% url 'timetable:move' lesson.pk %}">
                     {% csrf_token %}
+                    <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
                     <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
                     <label>Date <input type="date" name="date" value="{{ lesson.start|date:'Y-m-d' }}" required></label>
                     <label>Start <input type="time" name="start_time" value="{{ lesson.start|date:'H:i' }}" required></label>
@@ -77,14 +87,33 @@
                         {% for item in vehicles %}<option value="{{ item.pk }}" {% if item.pk == lesson.vehicle_id %}selected{% endif %}>{{ item.code }}</option>{% endfor %}
                       </select>
                     </label>
-                    <button class="btn" type="submit">Save move</button>
+                    <button class="btn" type="submit">Propose move</button>
                   </form>
                 </details>
+                {% if lesson.change_pending %}
                 <form method="post" action="{% url 'timetable:cancel' lesson.pk %}">
                   {% csrf_token %}
+                  <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
                   <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-                  <button class="btn" type="submit">Cancel lesson</button>
+                  <button class="btn" type="submit">Withdraw offer</button>
                 </form>
+                {% else %}
+                <details><summary>Learner cancellation</summary>
+                <form method="post" action="{% url 'timetable:cancel' lesson.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
+                  <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+                  <small>Inside 3 hours this uses 1 credit (and closes the course if it is the final credit).</small>
+                  <button class="btn" type="submit">Confirm learner cancellation</button>
+                </form></details>
+                <details><summary>School cancellation</summary>
+                <form method="post" action="{% url 'timetable:release' lesson.pk %}">
+                  {% csrf_token %}<input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
+                  <input type="hidden" name="reason" value="School cancellation">
+                  <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+                  <button class="btn secondary">Confirm school cancellation · no charge</button>
+                </form></details>
+                {% endif %}
                 {% elif not lesson.weather_hold %}Awaiting instructor outcome{% endif %}
               {% else %}
                 <span class="muted">—</span>
@@ -113,16 +142,90 @@
 </section>
 
 <section class="panel">
+  <h2>Schedule recovery</h2>
+  <p>{{ pending_changes|length }} awaiting a reply · {{ unresolved_lessons|length }} unresolved on {{ selected_date|date:"d M" }}</p>
+  {% for entry in repeat_absences %}<p class="badge warning">{{ entry.instructor__name }} · {{ entry.total }} disrupted lessons in 30 days</p>{% endfor %}
+  <details><summary>Recent schedule changes</summary>
+  {% for event in events %}<p>{{ event.at|date:"d M H:i" }} · {{ event.actor.username|default:"Automatic" }} · {{ event.lesson.learner.name }} · {{ event.action }}<br>
+    {% if event.previous %}{{ event.previous }} → {% endif %}{{ event.current }}</p>{% empty %}<p>No changes recorded.</p>{% endfor %}</details>
   {% for item in pending_changes %}
     {% if forloop.first %}<h2>Awaiting learner confirmation</h2>{% endif %}
-    <p>{{ item.learner.name }} · {{ item.start|date:"d M H:i" }} · {{ item.vehicle.code }} ·
-      <a href="{% url 'office:detail' item.learner_id %}">Follow up{% if not item.learner.user_id %} by phone{% endif %}</a></p>
+    <div class="panel">
+      <p>
+        <strong>{{ item.learner.name }}</strong> ·
+        {% if item.has_proposal %}
+          Current: {{ item.start|date:"d M H:i" }} ({{ item.instructor.code }} / {{ item.vehicle.code }}) →
+          <strong>Proposed: {{ item.offer_start|date:"d M H:i" }} ({{ item.offer_instructor.code }} / {{ item.offer_vehicle.code }})</strong>
+        {% else %}
+          {{ item.start|date:"d M H:i" }} · {{ item.instructor.code }} · {{ item.vehicle.code }}
+        {% endif %}
+        {% if item.recovery_due <= urgent %}<strong class="badge warning">Contact now</strong>{% endif %}
+        {% with attempts=item.contact_attempts.all %}
+          {% if attempts %}<span class="badge">Contacted ({{ attempts|length }})</span>{% else %}<span class="badge warning">Uncontacted</span>{% endif %}
+        {% endwith %}
+        · Reply by {{ item.recovery_due|date:"d M H:i" }} · <a href="{% url 'office:detail' item.learner_id %}">Follow up{% if not item.learner.user.is_active %} by phone{% endif %}</a>
+      </p>
+      <details><summary>Log call attempt</summary>
+        <form method="post" action="{% url 'timetable:log_contact' item.pk %}" class="tt-fields">
+          {% csrf_token %}<input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+          <input type="text" name="note" maxlength="200" placeholder="Call note (optional)">
+          <label><input type="checkbox" name="reached" value="yes"> Reached learner</label>
+          <button class="btn secondary" type="submit">Log attempt</button>
+        </form>
+      </details>
+      {% if not item.learner.user.is_active %}
+      <form method="post" action="{% url 'timetable:acknowledge' item.pk %}" class="tt-fields">
+        {% csrf_token %}<input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
+        <label><input type="checkbox" name="phone_consent" required> I spoke with this learner</label>
+        <button class="btn" name="decision" value="accept">Record acceptance</button>
+        <button class="btn secondary" name="decision" value="decline">Record decline</button>
+      </form>
+      {% endif %}
+    </div>
   {% endfor %}
+  {% if overdue_outcomes %}
+    <h2 id="outcomes">Lesson outcomes awaiting review ({{ overdue_outcomes|length }})</h2>
+    {% for item in overdue_outcomes %}
+      <article class="panel tt-stack">
+        <div>
+          <strong>{{ item.start|date:"D d M Y H:i" }}–{{ item.end|date:"H:i" }}</strong> ·
+          {{ item.learner.name }} · {{ item.instructor.code }} · {{ item.vehicle.code }} · {{ item.get_purpose_display }}
+          {% if item.outcome_review_reason %}<div class="muted">{{ item.outcome_review_reason }}</div>{% else %}<div class="muted">Ended without recorded outcome</div>{% endif %}
+        </div>
+        <form method="post" action="{% url 'timetable:resolve_outcome' item.pk %}" class="tt-fields">
+          {% csrf_token %}<input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+          <select name="outcome" required>
+            <option value="">Choose outcome…</option>
+            {% if item.purpose != "test" %}<option value="taught">Taught (complete + pay)</option>{% endif %}
+            {% if item.purpose == "practice" %}<option value="absent">Learner absent (uses 1 credit)</option>{% endif %}
+            <option value="interrupted">Interrupted (free replacement)</option>
+            <option value="released">Release without charge</option>
+          </select>
+          <input type="text" name="skill" list="skill-list" maxlength="100" placeholder="Skill (if taught)">
+          <select name="rating"><option value="3">3/5</option><option value="1">1/5</option><option value="2">2/5</option><option value="4">4/5</option><option value="5">5/5</option></select>
+          <input type="text" name="note" maxlength="400" placeholder="Audit note (optional)">
+          <button class="btn" type="submit">Save outcome</button>
+        </form>
+      </article>
+    {% endfor %}
+  {% endif %}
+  {% if active_blocks %}
+    <h2>Instructors marked unavailable</h2>
+    {% for block in active_blocks %}
+      <form method="post" action="{% url 'timetable:close_block' block.pk %}" class="tt-fields">
+        {% csrf_token %}<input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+        <span><strong>{{ block.instructor.code }}</strong> {{ block.starts_at|date:"d M H:i" }}{% if block.ends_at %} – {{ block.ends_at|date:"d M H:i" }}{% endif %} · {{ block.reason }}</span>
+        <button class="btn secondary" type="submit">Return to duty</button>
+      </form>
+    {% endfor %}
+  {% endif %}
   <h2 id="unresolved">Unresolved lessons</h2>
+  {% for day in other_days %}<a href="?date={{ day|date:'Y-m-d' }}#unresolved">{{ day|date:"d M Y" }}</a> {% endfor %}
   {% if unresolved_lessons %}<form method="post" action="{% url 'recover' %}">{% csrf_token %}
+    <input type="hidden" name="day" value="{{ selected_date|date:'Y-m-d' }}">
     {% for item in unresolved_lessons %}{% if item.start > now %}<input type="hidden" name="lesson" value="{{ item.pk }}">{% endif %}{% endfor %}
-    <button class="btn">Restore times with available cars and instructors</button>
-    <p>Keeps the same time and replaces unavailable cars or coaches. Unresolved lessons stay below.</p>
+    <button class="btn">Retry this day</button>
+    <p>Checks the original time first. Learners must accept each offer.</p>
   </form>{% endif %}
   {% for lesson in unresolved_lessons %}
     <article class="panel tt-stack">
@@ -130,7 +233,7 @@
         <strong>{{ lesson.start|date:"D d M Y H:i" }}–{{ lesson.end|date:"H:i" }}</strong> ·
         {{ lesson.learner.name }} · {{ lesson.instructor.code }} · {{ lesson.vehicle.code }}
         <span class="badge warning">{{ lesson.get_status_display }}</span>
-        <div class="muted">{{ lesson.disruption_reason }}</div>
+        <div class="muted">{{ lesson.disruption_reason }} · Release by {{ lesson.recovery_due|date:"d M H:i" }}</div>
         <a href="{% url 'slots' lesson.learner_id %}?move={{ lesson.pk }}">Suggest three alternative times</a>
       </div>
       {% if lesson.start <= now %}
@@ -143,6 +246,7 @@
         </ul>
         <form method="post" action="{% url 'timetable:resolve' lesson.pk %}" class="tt-fields">
           {% csrf_token %}
+          <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
           <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
           <p><label>Replacement vehicle
             <select name="vehicle">
@@ -163,6 +267,7 @@
         <summary>Rebook at a different time</summary>
         <form method="post" action="{% url 'timetable:resolve' lesson.pk %}" class="tt-fields">
           {% csrf_token %}
+          <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
           <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
           <label>Date <input type="date" name="date" min="{{ today|date:'Y-m-d' }}" required></label>
           <label>Start <input type="time" name="start_time" required></label>
@@ -173,6 +278,7 @@
       </details>
       <form method="post" action="{% url 'timetable:release' lesson.pk %}" class="tt-fields">
         {% csrf_token %}
+        <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
         <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
         <p><label>Release reason <input type="text" name="reason" maxlength="200" placeholder="School disruption"></label></p>
         <p><button class="btn" type="submit">Release without charging</button></p>
@@ -211,7 +317,7 @@
     <form method="post" action="{% url 'timetable:close_outage' item.pk %}" class="tt-fields">
       {% csrf_token %}
       <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-      <p><strong>{{ item.vehicle.code }}</strong> open since {{ item.starts_at|date:"D d M H:i" }} — {{ item.reason }}</p>
+      <p><strong>{{ item.vehicle.code }}</strong> since {{ item.starts_at|date:"D d M H:i" }}{% if item.ends_at %} until {{ item.ends_at|date:"D d M H:i" }}{% endif %} — {{ item.reason }}</p>
       <p><button class="btn" type="submit">Close outage</button></p>
     </form>
   {% endfor %}

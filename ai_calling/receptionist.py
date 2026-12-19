@@ -65,7 +65,7 @@ def draft(history):
             fields["phone"] = re.sub(r"\D", "", phone[0])
         if course(text):
             fields["course_code"] = course(text)
-        shift = re.search(r"\b(morning|afternoon)\b", text, re.I)
+        shift = re.search(r"\b(morning|afternoon|evening)\b", text, re.I)
         if shift:
             fields["preferred_time"] = shift[1].title()
         if re.search(r"\btrial\b", text, re.I):
@@ -105,7 +105,7 @@ def quick_reply(text, history):
             ("name", "What fictional name should I use for the callback?"),
             ("phone", "What is your ten-digit demo phone number starting with three zeros? You can type it."),
             ("course_code", FAQ["courses"]),
-            ("preferred_time", "Do you prefer morning or afternoon lessons?"),
+            ("preferred_time", "Do you prefer morning, afternoon, or evening lessons?"),
             ("has_ll", "Do you have a learner's licence? You can select Yes or No in the form."),
         ]:
             if key not in info:
@@ -131,7 +131,7 @@ def validate(fields):
         raise ValueError("Use exactly ten digits beginning with 000.")
     if fields.get("course_code") not in tuple(COURSES):
         raise ValueError("Select a course.")
-    if fields.get("preferred_time") not in ("Morning", "Afternoon"):
+    if fields.get("preferred_time") not in ("Morning", "Afternoon", "Evening"):
         raise ValueError("Choose a shift.")
     if fields.get("callback_reason") not in ("enquiry", "renewal"):
         raise ValueError("Choose a callback reason.")

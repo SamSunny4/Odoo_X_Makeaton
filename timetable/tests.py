@@ -13,7 +13,7 @@ from core.models import Instructor, Learner, Vehicle
 
 from . import fleet
 from . import seed as timetable_seed
-from . import services, weather
+from . import recovery, services, weather
 from .models import (
     InstructorLeave,
     InstructorProfile,
@@ -874,7 +874,9 @@ class TimetableViewTests(TestCase):
             302,
         )
         lesson.refresh_from_db()
-        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+        self.assertTrue(lesson.change_pending)
+        self.assertNotEqual(lesson.vehicle.code, "CAR07")
 
         csrf_client = Client(enforce_csrf_checks=True)
         csrf_client.force_login(self.admin)
@@ -948,7 +950,14 @@ class TimetableViewTests(TestCase):
             },
             follow=True,
         )
-        self.assertContains(move, "Lesson updated")
+        self.assertContains(move, "Move proposed")
+        lesson.refresh_from_db()
+        # Original booking remains intact until the learner accepts the proposed move.
+        self.assertTrue(lesson.has_proposal)
+        self.assertEqual(lesson.start, aware(day, time(7, 0)))
+        self.assertEqual(lesson.proposed_start, aware(day, time(7, 45)))
+        self.assertEqual(lesson.proposed_vehicle_id, self.car["CAR01"].pk)
+        recovery.respond(lesson.pk, self.learner, lesson.updated_at, "accept", self.learner_user)
         lesson.refresh_from_db()
         self.assertEqual(lesson.start, aware(day, time(7, 45)))
         self.assertEqual(lesson.vehicle_id, self.car["CAR01"].pk)
@@ -976,22 +985,12 @@ class TimetableViewTests(TestCase):
             },
             follow=True,
         )
-        self.assertContains(response, "flagged for reassignment")
+        self.assertContains(response, "Replacement offers: 1")
         lesson.refresh_from_db()
-        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
-        self.assertContains(self.client.get(reverse("timetable:day") + f"?date={day.isoformat()}"), "Unresolved lessons")
-        response = self.client.post(
-            reverse("timetable:resolve", args=[lesson.pk]),
-            {
-                "instructor": self.i02.pk,
-                "vehicle": self.car["CAR07"].pk,
-                "return_date": day.isoformat(),
-            },
-            follow=True,
-        )
-        self.assertContains(response, "reassigned")
-        lesson.refresh_from_db()
+        self.assertTrue(lesson.change_pending)
         self.assertEqual((lesson.status, lesson.instructor_id), (Lesson.Status.BOOKED, self.i02.pk))
+        self.assertEqual(lesson.vehicle.code, "CAR07")
+        version = lesson.updated_at
 
         outage_response = self.client.post(
             reverse("timetable:outage"),
@@ -1002,9 +1001,12 @@ class TimetableViewTests(TestCase):
             },
             follow=True,
         )
-        self.assertContains(outage_response, "need reassignment")
+        self.assertContains(outage_response, "Replacement offers: 1")
         lesson.refresh_from_db()
-        self.assertEqual(lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+        self.assertTrue(lesson.change_pending)
+        self.assertNotEqual(lesson.vehicle.code, "CAR07")
+        with self.assertRaises(services.ScheduleError):
+            recovery.respond(lesson.pk, self.learner, version, "accept", self.learner_user)
         release = self.client.post(
             reverse("timetable:release", args=[lesson.pk]),
             {"reason": "School disruption", "return_date": day.isoformat()},
@@ -1013,6 +1015,132 @@ class TimetableViewTests(TestCase):
         self.assertContains(release, "without charging")
         lesson.refresh_from_db()
         self.assertEqual(lesson.status, Lesson.Status.CANCELLED)
+
+    def test_decline_is_free_and_replay_cannot_accept(self):
+        row = self.make_lesson()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("timetable:emergency", args=[row.pk]),
+                         {"version": row.updated_at.isoformat(), "not_started": "on"})
+        row.refresh_from_db()
+        self.assertEqual(row.instructor, self.i02)
+        self.assertTrue(row.change_pending)
+        now = row.start - timedelta(minutes=1)
+        with self.assertRaises(services.ScheduleError):
+            recovery.respond(row.pk, self.peer, row.updated_at, "accept", self.admin, now)
+        with self.assertRaises(services.ScheduleError):
+            services.complete_lesson(lesson_id=row.pk, user=self.other_coach_user,
+                                     skill="Turns", rating=4, note="Good", now=row.end)
+        recovery.respond(row.pk, self.learner, row.updated_at, "decline", self.learner_user, now)
+        with self.assertRaises(services.ScheduleError):
+            recovery.respond(row.pk, self.learner, row.updated_at, "accept", self.learner_user, now)
+        self.assertEqual(services._credit_totals(self.learner)["used"], 0)
+        self.assertEqual(services._credit_totals(self.learner)["reserved"], 0)
+
+    def test_leave_approval_protects_in_progress_and_expires_once(self):
+        from .models import LeaveRequest
+        active = self.make_lesson()
+        later = self.make_lesson(clock=time(10))
+        day = self.future_day()
+        application = LeaveRequest.objects.create(instructor=self.i01, date=day)
+        self.client.force_login(self.admin)
+        with patch("django.utils.timezone.now", return_value=active.start + timedelta(minutes=10)):
+            self.client.post(reverse("timetable:leave_decide", args=[application.pk, "approve"]))
+        active.refresh_from_db()
+        later.refresh_from_db()
+        self.assertFalse(active.change_pending)
+        self.assertEqual(active.status, "booked")
+        self.assertTrue(later.change_pending)
+        self.assertEqual(later.instructor, self.i02)
+        for _ in range(2):
+            recovery.sweep(later.recovery_due)
+        later.refresh_from_db()
+        self.assertEqual(later.status, "cancelled")
+        self.assertEqual(later.events.filter(action="Offer expired").count(), 1)
+        self.assertEqual(services._credit_totals(self.learner)["reserved"], 1)
+
+    def test_waitlist_offers_only_once(self):
+        from .models import WaitEntry
+        row = self.make_lesson(self.peer)
+        self.client.force_login(self.learner_user)
+        for _ in range(2):
+            self.client.post(reverse("timetable:waitlist"), {"day": self.future_day()})
+        self.assertEqual(WaitEntry.objects.count(), 1)
+        services.cancel_lesson(lesson_id=row.pk, school=True)
+        offer = Lesson.objects.get(learner=self.learner)
+        self.assertTrue(offer.change_pending)
+        self.assertEqual(offer.start, row.start)
+        self.assertFalse(WaitEntry.objects.exists())
+        self.client.post(reverse("timetable:acknowledge", args=[offer.pk]),
+                         {"version": offer.updated_at.isoformat(), "decision": "accept"})
+        offer.refresh_from_db()
+        self.assertFalse(offer.change_pending)
+        self.assertIsNone(offer.recovery_due)
+
+    def test_no_cover_retry_after_leave_reversal(self):
+        row = self.make_lesson()
+        day = self.future_day()
+        for i in range(8):
+            for coach in [self.i01, self.i02]:
+                InstructorLeave.objects.create(instructor=coach, date=day + timedelta(days=i))
+        recovery.flag(row, "Instructor I01 on leave", self.now)
+        self.assertEqual(recovery.retry([row.pk]), 0)
+        leave = InstructorLeave.objects.get(instructor=self.i01, date=day)
+        self.client.force_login(self.admin)
+        self.client.post(reverse("timetable:reverse_leave", args=[leave.pk]))
+        row.refresh_from_db()
+        self.assertTrue(row.change_pending)
+        self.assertEqual(row.instructor, self.i01)
+
+    def test_shift_expiry_and_weather_avoid_conflicts(self):
+        row = self.make_lesson()
+        self.make_lesson(self.peer, self.i02, self.car["CAR01"])
+        InstructorProfile.objects.filter(instructor=self.i01).update(instructor_licence_valid_until=self.today)
+        hours = {datetime.combine(self.future_day(), time(7)): (95, 2000, 10)}
+        with patch("timetable.weather.forecast", return_value=hours):
+            recovery.sweep(row.start - timedelta(hours=1))
+        row.refresh_from_db()
+        self.assertTrue(row.change_pending)
+        self.assertEqual(row.instructor, self.i02)
+        self.assertEqual(timezone.localtime(row.start).time(), time(8))
+
+    def test_weather_cancellation_is_free_even_before_worker_runs(self):
+        row = self.make_lesson()
+        hours = {datetime.combine(self.future_day(), time(7)): (95, 2000, 10)}
+        self.client.force_login(self.learner_user)
+        with patch("timetable.weather.forecast", return_value=hours), patch(
+                "django.utils.timezone.now", return_value=row.start - timedelta(minutes=10)):
+            self.client.post(reverse("my_cancel", args=[row.pk]), {"version": row.updated_at.isoformat()})
+        row.refresh_from_db()
+        self.assertEqual(row.status, "cancelled")
+        self.assertEqual(services._credit_totals(self.learner)["used"], 0)
+
+    def test_no_eligible_car_releases_credit_at_deadline(self):
+        row = self.make_lesson(day=self.future_day(3))
+        VehicleProfile.objects.update(active=False)
+        recovery.sweep(self.now)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "needs_reschedule")
+        self.assertEqual(row.recovery_due, self.now + timedelta(days=1))
+        recovery.sweep(row.recovery_due)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "cancelled")
+        self.assertEqual(services._credit_totals(self.learner)["reserved"], 0)
+
+    def test_phone_consent_only_for_walkins(self):
+        row = self.make_lesson(self.peer)
+        self.client.force_login(self.admin)
+        self.client.post(reverse("timetable:leave"), {"instructor": self.i01.pk, "date": self.future_day()})
+        row.refresh_from_db()
+        self.assertTrue(row.change_pending)
+        url = reverse("timetable:acknowledge", args=[row.pk])
+        data = {"version": row.updated_at.isoformat(), "decision": "accept"}
+        self.client.post(url, data)
+        row.refresh_from_db()
+        self.assertTrue(row.change_pending)
+        self.client.post(url, {**data, "phone_consent": "on"})
+        row.refresh_from_db()
+        self.assertFalse(row.change_pending)
+        self.assertEqual(row.events.first().actor, self.admin)
 
     def test_weather_thresholds_and_overlapping_hours(self):
         lesson = self.make_lesson(clock=time(7, 30))
@@ -1628,7 +1756,10 @@ class FleetAndInstructorPanelTests(TestCase):
         password = "Coach-login-test-720!"
         self.client.post(login_url, {"new_password1": password, "new_password2": password})
         inst.refresh_from_db()
-        self.assertTrue(inst.user.check_password(password))
+        self.assertFalse(inst.user.check_password(password))
+        self.assertFalse(inst.user.is_active)
+        self.assertFalse(inst.user.has_usable_password())
+        self.assertEqual(inst.user.username, "coach_i11")
         self.assertTrue(inst.user.groups.filter(name="instructor").exists())
         detail = self.client.get(reverse("timetable:instructor_detail", args=[inst.pk]))
         self.assertContains(detail, "5+ years driving experience")

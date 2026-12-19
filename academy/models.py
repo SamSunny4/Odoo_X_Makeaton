@@ -54,12 +54,14 @@ class Fuel(models.Model):
     litres = models.DecimalField(max_digits=7, decimal_places=2)
     odometer = models.PositiveIntegerField()
     paise = models.PositiveIntegerField()
+    request_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
 
 
 class Fine(models.Model):
     vehicle = models.ForeignKey("core.Vehicle", on_delete=models.PROTECT)
     occurred = models.DateTimeField()
     paise = models.PositiveIntegerField()
+    request_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
     lesson = models.ForeignKey("timetable.Lesson", null=True, on_delete=models.PROTECT)
     driver = models.CharField(max_length=12, choices=[
         ("unknown", "Unconfirmed"), ("learner", "Learner"), ("instructor", "Instructor")

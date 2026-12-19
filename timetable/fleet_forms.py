@@ -100,6 +100,9 @@ class VehicleProfileForm(forms.Form):
     )
 
     odometer_km = forms.IntegerField(min_value=0, label="Current odometer (km)")
+    confirm_odometer_reset = forms.BooleanField(
+        required=False, label="Confirm odometer correction if lower than recorded history"
+    )
     last_service_km = forms.IntegerField(min_value=0, label="Last service odometer (km)")
     service_interval_km = forms.IntegerField(
         min_value=500, max_value=50000, label="Service interval (km)"
@@ -161,6 +164,11 @@ class ServiceLogForm(forms.Form):
         label="Summary",
         widget=forms.TextInput(attrs={"placeholder": "e.g. Oil, filter & clutch adjustment"}),
     )
+    next_service_due = forms.DateField(
+        required=False,
+        label="Next service due date (optional)",
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
 
     def clean(self):
         cleaned = super().clean()
@@ -197,7 +205,7 @@ class InstructorCreateForm(forms.Form):
         max_length=20,
         required=False,
         label="Phone number",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. 9800001011"}),
+        widget=forms.TextInput(attrs={"placeholder": "10-digit mobile"}),
     )
     experience_years = forms.IntegerField(
         required=False, min_value=0, max_value=60, initial=5, label="Driving experience (yrs)"

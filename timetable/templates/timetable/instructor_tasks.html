@@ -55,6 +55,13 @@
             <button class="btn" type="submit">Save completion</button>
           </div>
         </form>
+        <details style="margin-top:.5rem"><summary>Learner did not attend / needs office review</summary>
+          <form method="post" action="{% url 'timetable:flag_review' lesson.pk %}" class="note-form">
+            {% csrf_token %}
+            <input type="text" name="reason" maxlength="200" value="Learner did not attend" placeholder="Short reason">
+            <button class="btn secondary" type="submit">Send to office review</button>
+          </form>
+        </details>
         {% endwith %}
       </details>
     {% empty %}

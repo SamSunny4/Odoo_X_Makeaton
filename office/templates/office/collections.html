@@ -91,5 +91,30 @@
       <p class="office-meta">No unpaid balances.</p>
     {% endif %}
   </section>
+
+  {% if withdrawn_unpaid %}
+    <section class="panel" aria-labelledby="withdrawn-heading">
+      <h2 id="withdrawn-heading">Withdrawn learner balances ({{ withdrawn_unpaid|length }} · {{ totals.withdrawn_outstanding_paise|rupees }})</h2>
+      <p class="office-meta">Excluded from active outstanding totals. Void uncollectable charges or record settlement on each learner's record.</p>
+      <div class="table-wrap">
+        <table class="office-table">
+          <thead>
+            <tr><th scope="col">Learner</th><th scope="col">Course</th><th scope="col" class="office-num">Charged</th><th scope="col" class="office-num">Collected</th><th scope="col" class="office-num">Balance</th></tr>
+          </thead>
+          <tbody>
+            {% for row in withdrawn_unpaid %}
+              <tr>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td>{{ row.course_label }}</td>
+                <td class="office-num">{{ row.charged_paise|rupees }}</td>
+                <td class="office-num">{{ row.collected_paise|rupees }}</td>
+                <td class="office-num">{{ row.outstanding_paise|rupees }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
 </div>
 {% endblock %}

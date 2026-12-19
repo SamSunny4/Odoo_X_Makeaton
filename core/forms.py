@@ -19,6 +19,12 @@ class SchoolLoginForm(AuthenticationForm):
         super().__init__(*args, **kwargs)
         self.fields["username"].label = "Phone number or username"
 
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        profile = getattr(getattr(user, "instructor", None), "profile", None)
+        if profile and not profile.active:
+            raise self.get_invalid_login_error()
+
     def clean_username(self):
         value = self.cleaned_data["username"]
         return student_phone(value) or value

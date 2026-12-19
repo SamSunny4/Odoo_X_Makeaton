@@ -14,7 +14,9 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from core.models import Instructor, Learner, Vehicle
 from core.roles import require_role, role_of
 
-from . import services, weather
+from . import recovery, services, weather
+from .models import ContactAttempt, InstructorBlock, ScheduleEvent, WaitEntry
+from django.db.models import Count
 from .forms import (
     BookingForm,
     CompleteForm,
@@ -92,6 +94,16 @@ def _int_or_none(raw):
         return None
 
 
+def _check_version(request, lesson_id):
+    version = request.POST.get("version")
+    if version:
+        lesson = get_object_or_404(Lesson, pk=lesson_id)
+        if version != lesson.updated_at.isoformat():
+            messages.error(request, "This lesson changed in another tab. Refresh the timetable and try again.")
+            return False
+    return True
+
+
 @require_role("admin", "instructor", "learner")
 @require_safe
 def day(request):
@@ -126,11 +138,33 @@ def day(request):
         context["week"] = _week(lessons, selected_date)
         lessons = lessons.filter(start__gte=day_start, start__lt=day_end)
         unresolved = list(
-            base.filter(status=Lesson.Status.NEEDS_RESCHEDULE).order_by("start", "pk")
+            base.filter(status=Lesson.Status.NEEDS_RESCHEDULE, start__date=selected_date).order_by("start", "pk")
         )
         services.populate_suggestions(unresolved)
         context["now"] = now
-        context["pending_changes"] = base.filter(change_pending=True, status="booked", end__gt=now)
+        context["events"] = ScheduleEvent.objects.select_related("lesson__learner", "actor")[:30]
+        context["urgent"] = now + timedelta(hours=2)
+        context["other_days"] = (base.filter(status="needs_reschedule").exclude(start__date=selected_date)
+                                 .values_list("start__date", flat=True).order_by("start__date").distinct())
+        context["repeat_absences"] = (ScheduleEvent.objects.filter(
+            at__gte=now - timedelta(days=30), instructor__isnull=False
+        ).filter(Q(action="Instructor absent or late") | Q(action__endswith="on leave"))
+            .values("instructor__name", "instructor__code").annotate(total=Count("lesson", distinct=True))
+            .filter(total__gte=2))
+        context["pending_changes"] = (
+            base.filter(change_pending=True, status="booked", end__gt=now)
+            .select_related("proposed_instructor", "proposed_vehicle", "learner__user")
+            .prefetch_related("contact_attempts")
+        )
+        context["overdue_outcomes"] = base.filter(
+            status=Lesson.Status.BOOKED, change_pending=False
+        ).filter(
+            Q(outcome_review_needed=True) | Q(end__lte=now - timedelta(hours=2))
+        ).order_by("start", "pk")
+        context["active_blocks"] = InstructorBlock.objects.filter(
+            Q(ends_at__isnull=True) | Q(ends_at__gt=now)
+        ).select_related("instructor")
+        context["skill_suggestions"] = SKILL_SUGGESTIONS
         context.update(
             {
                 "lessons": lessons.order_by("start", "pk"),
@@ -142,7 +176,7 @@ def day(request):
                 "outage_form": OutageForm(),
                 "unresolved_lessons": unresolved,
                 "open_outages": VehicleOutage.objects.filter(
-                    ends_at__isnull=True
+                    Q(ends_at__isnull=True) | Q(ends_at__gt=now)
                 ).select_related("vehicle"),
                 "leaves_today": InstructorLeave.objects.filter(
                     date=selected_date
@@ -183,7 +217,7 @@ def day(request):
         )
         day_minutes = sum(
             int((item.end - item.start).total_seconds() // 60)
-            for item in lessons
+            for item in day_lessons
             if item.status in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED)
         )
         active_outage_vehicle_ids = set(
@@ -274,6 +308,8 @@ def day(request):
     context["pending_changes"] = base.filter(
         learner=learner, change_pending=True, status="booked", end__gt=now
     )
+    context["waits"] = WaitEntry.objects.filter(learner=learner, day__gte=context["today"])
+    context["events"] = ScheduleEvent.objects.filter(lesson__learner=learner).select_related("lesson")[:10]
     summary = context["summary"]
     unused = None
     if summary["available"] is not None and summary["reserved"] is not None:
@@ -290,19 +326,147 @@ def day(request):
     return render(request, "timetable/learner_day.html", context)
 
 
-@require_role("learner")
+@require_role("learner", "admin")
 @require_POST
 def acknowledge(request, lesson_id):
     try:
         version = parse_datetime(request.POST.get("version", ""))
     except ValueError:
         version = None
-    if version and timezone.is_aware(version):
-        Lesson.objects.filter(
-            pk=lesson_id, learner__user=request.user, status="booked",
-            change_pending=True, updated_at=version,
-        ).update(change_pending=False)
+    try:
+        if not version or not timezone.is_aware(version):
+            raise services.ScheduleError("Please refresh your schedule.")
+        if role_of(request.user) == "admin":
+            if not request.POST.get("phone_consent"):
+                raise services.ScheduleError("Record the learner's reply by phone first.")
+            learner = get_object_or_404(Learner.objects.filter(Q(user__isnull=True) | Q(user__is_active=False)), lessons__pk=lesson_id)
+        else:
+            learner = get_object_or_404(Learner, user=request.user)
+        messages.info(request, recovery.respond(lesson_id, learner, version,
+                     request.POST.get("decision"), request.user))
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
     return redirect("timetable:day")
+
+
+@require_role("admin")
+@require_POST
+def log_contact(request, lesson_id):
+    lesson = get_object_or_404(Lesson, pk=lesson_id, change_pending=True, status="booked")
+    note = (request.POST.get("note") or "").strip()
+    try:
+        clean_note = services._clean_text(note, field_name="contact note", max_length=200, required=False)
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        ContactAttempt.objects.create(
+            lesson=lesson,
+            actor=request.user,
+            reached=request.POST.get("reached") == "yes",
+            note=clean_note,
+        )
+        messages.success(request, "Call attempt logged.")
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+def resolve_outcome(request, lesson_id):
+    try:
+        services.resolve_lesson_outcome(
+            lesson_id=lesson_id,
+            outcome=request.POST.get("outcome", ""),
+            actor=request.user,
+            skill=request.POST.get("skill", ""),
+            rating=request.POST.get("rating"),
+            note=request.POST.get("note", ""),
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Lesson outcome recorded and audited.")
+    return _back_to_day(request)
+
+
+@require_role("instructor")
+@require_POST
+def flag_review(request, lesson_id):
+    try:
+        services.flag_lesson_for_review(
+            lesson_id=lesson_id,
+            user=request.user,
+            reason=request.POST.get("reason", "Learner did not attend"),
+        )
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Sent to the office for outcome review.")
+    return redirect("timetable:tasks")
+
+
+@require_role("learner")
+@require_POST
+def waitlist(request):
+    learner = get_object_or_404(Learner, user=request.user)
+    day = _parse_date(request.POST.get("day"))
+    today = timezone.localdate()
+    if request.POST.get("action") == "leave":
+        WaitEntry.objects.filter(learner=learner, day=day).delete()
+    elif (day and today <= day <= today + timedelta(days=365)
+          and learner.stage == "enrolled" and not learner.course_exit):
+        if services._credit_totals(learner)["available"] <= 0:
+            messages.warning(
+                request,
+                "You currently have 0 available credits. You will stay on the waitlist, but an offer can only be sent once a credit is available.",
+            )
+        WaitEntry.objects.get_or_create(learner=learner, day=day)
+        messages.success(request, "Joined the waitlist. Check your schedule for offers.")
+    else:
+        messages.error(request, "Choose a valid day within the next year.")
+    return redirect("timetable:day")
+
+
+@require_role("admin")
+@require_POST
+@transaction.atomic
+def emergency(request, lesson_id):
+    now = timezone.now()
+    row = get_object_or_404(Lesson.objects.select_for_update(), pk=lesson_id)
+    if (row.status != "booked" or row.end <= now or request.POST.get("version") != row.updated_at.isoformat()
+            or not request.POST.get("not_started")):
+        messages.error(request, "Check the current lesson and confirm that teaching has not started.")
+    else:
+        block_start = row.start if row.start > now else now
+        services.add_instructor_block(
+            instructor_id=row.instructor_id,
+            starts_at=block_start,
+            ends_at=row.end,
+            reason="Instructor absent or late",
+            actor=request.user,
+        )
+        recovery.flag(row, "Instructor absent or late", now)
+        messages.info(request, recovery.incident_summary([row], request.user))
+    return _back_to_day(request)
+
+
+@require_role("admin")
+@require_POST
+@transaction.atomic
+def close_block(request, block_id):
+    try:
+        block = services.close_instructor_block(block_id=block_id)
+    except services.ScheduleError as exc:
+        messages.error(request, str(exc))
+    else:
+        ids = Lesson.objects.filter(
+            instructor=block.instructor, status="needs_reschedule"
+        ).values_list("pk", flat=True)
+        count = recovery.retry(ids, actor=request.user)
+        messages.success(
+            request,
+            f"{block.instructor.code} returned to duty. Replacement offers sent: {count}.",
+        )
+    return _back_to_day(request)
 
 
 def _week(lessons, selected):
@@ -395,6 +559,8 @@ def book(request):
 @require_role("admin")
 @require_POST
 def move(request, lesson_id):
+    if not _check_version(request, lesson_id):
+        return _back_to_day(request)
     form = MoveForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
@@ -402,34 +568,43 @@ def move(request, lesson_id):
     data = form.cleaned_data
     try:
         services.move_lesson(
+            actor=request.user,
             lesson_id=lesson_id,
             instructor_id=data["instructor"].pk,
             vehicle_id=data["vehicle"].pk,
             date=data["date"],
             start_time=data["start_time"],
+            propose=True,
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Lesson updated.")
+        messages.success(request, "Move proposed. The original slot stays confirmed until the learner accepts.")
     return _back_to_day(request)
 
 
 @require_role("admin")
 @require_POST
 def cancel(request, lesson_id):
+    if not _check_version(request, lesson_id):
+        return _back_to_day(request)
     try:
-        lesson = services.cancel_lesson(lesson_id=lesson_id, school=False)
+        lesson = services.cancel_lesson(lesson_id=lesson_id, school=False, actor=request.user)
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, f"Lesson marked {lesson.get_status_display().lower()}.")
+        if lesson.status == Lesson.Status.BOOKED and not lesson.change_pending:
+            messages.success(request, "Pending proposal withdrawn. Original booking kept.")
+        else:
+            messages.success(request, f"Lesson marked {lesson.get_status_display().lower()}.")
     return _back_to_day(request)
 
 
 @require_role("admin")
 @require_POST
 def release(request, lesson_id):
+    if not _check_version(request, lesson_id):
+        return _back_to_day(request)
     form = ReleaseForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
@@ -437,7 +612,7 @@ def release(request, lesson_id):
     try:
         services.cancel_lesson(
             lesson_id=lesson_id,
-            school=True,
+            school=True, actor=request.user,
             reason=form.cleaned_data["reason"],
         )
     except services.ScheduleError as exc:
@@ -450,6 +625,8 @@ def release(request, lesson_id):
 @require_role("admin")
 @require_POST
 def resolve(request, lesson_id):
+    if not _check_version(request, lesson_id):
+        return _back_to_day(request)
     form = ResolveForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
@@ -457,6 +634,7 @@ def resolve(request, lesson_id):
     data = form.cleaned_data
     try:
         services.resolve_disruption(
+            actor=request.user,
             date=data["date"], start_time=data["start_time"],
             lesson_id=lesson_id,
             vehicle_id=data["vehicle"].pk,
@@ -465,7 +643,7 @@ def resolve(request, lesson_id):
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Lesson reassigned and confirmed.")
+        messages.success(request, "Lesson reassigned. Awaiting learner confirmation.")
     return _back_to_day(request)
 
 
@@ -478,19 +656,18 @@ def leave(request):
         return _back_to_day(request)
     data = form.cleaned_data
     try:
-        _leave, _created, impacted = services.mark_instructor_leave(
-            actor=request.user,
-            instructor_id=data["instructor"].pk,
-            date=data["date"],
-            reason=data["reason"],
-        )
+        with transaction.atomic():
+            _leave, _created, impacted = services.mark_instructor_leave(
+                actor=request.user,
+                instructor_id=data["instructor"].pk,
+                date=data["date"],
+                reason=data["reason"],
+            )
+            summary_msg = recovery.incident_summary(impacted, request.user)
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(
-            request,
-            f"{impacted and len(impacted) or 0} booking(s) flagged for reassignment.",
-        )
+        messages.success(request, summary_msg)
     return _back_to_day(request)
 
 
@@ -503,20 +680,19 @@ def outage(request):
         return _back_to_day(request)
     data = form.cleaned_data
     try:
-        _outage, created, impacted = services.mark_vehicle_unavailable(
-            vehicle_id=data["vehicle"].pk,
-            ends_at=data["ends_at"],
-            reason=data["reason"],
-            reported_by=request.user,
-        )
+        with transaction.atomic():
+            _outage, created, impacted = services.mark_vehicle_unavailable(
+                vehicle_id=data["vehicle"].pk,
+                ends_at=data["ends_at"],
+                reason=data["reason"],
+                reported_by=request.user,
+            )
+            prefix = "Vehicle marked unavailable" if created else "Vehicle outage updated"
+            summary_msg = prefix + ". " + recovery.incident_summary(impacted, request.user)
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        prefix = "Vehicle marked unavailable" if created else "Vehicle already unavailable"
-        messages.success(
-            request,
-            f"{prefix}; {len(impacted)} booking(s) need reassignment.",
-        )
+        messages.success(request, summary_msg)
     return _back_to_day(request)
 
 
@@ -528,10 +704,11 @@ def close_outage(request, outage_id):
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(
-            request,
-            f"{outage_record.vehicle.code} outage closed. Unresolved lessons stay open.",
-        )
+        ids = Lesson.objects.filter(vehicle=outage_record.vehicle, status="needs_reschedule")
+        count = recovery.retry(ids.values_list("pk", flat=True), actor=request.user)
+        messages.success(request, f"{outage_record.vehicle.code} outage closed. Replacement offers sent: {count}.")
+    if request.POST.get("next") == "vehicle" and "outage_record" in locals():
+        return redirect("timetable:vehicle_detail", vehicle_id=outage_record.vehicle_id)
     return _back_to_day(request)
 
 
@@ -565,6 +742,22 @@ def allow_weather(request, lesson_id):
     return redirect(f"{_day_url(timezone.localdate(lesson.start))}#lesson-{lesson.pk}")
 
 
+@require_role("admin", "instructor")
+@require_POST
+def revoke_weather(request, lesson_id):
+    role = role_of(request.user)
+    with transaction.atomic():
+        lesson = get_object_or_404(Lesson.objects.select_for_update().select_related("instructor"), pk=lesson_id)
+        if role == "instructor" and lesson.instructor.user_id != request.user.pk:
+            raise PermissionDenied
+        deleted, _ = WeatherOverride.objects.filter(lesson=lesson, lesson_version=lesson.updated_at).delete()
+        if deleted:
+            messages.info(request, "Weather approval revoked. Hold is back in effect.")
+        else:
+            messages.info(request, "No active weather approval to revoke.")
+    return redirect(f"{_day_url(timezone.localdate(lesson.start))}#lesson-{lesson.pk}")
+
+
 @require_role("instructor")
 @require_POST
 def vehicle_issue(request, lesson_id):
@@ -590,21 +783,22 @@ def vehicle_issue(request, lesson_id):
 @require_POST
 def breakdown(request, lesson_id):
     try:
-        outage_record, created, impacted = services.report_breakdown(
-            user=request.user,
-            vehicle_id=request.POST.get("vehicle_id"),
-            lesson_id=lesson_id,
-            reason=request.POST.get("reason", ""),
-        )
+        with transaction.atomic():
+            outage_record, created, impacted = services.report_breakdown(
+                user=request.user,
+                vehicle_id=request.POST.get("vehicle_id"),
+                lesson_id=lesson_id,
+                reason=request.POST.get("reason", ""),
+            )
+            prefix = "Breakdown recorded" if created else "Breakdown updated"
+            summary_msg = (
+                f"{prefix} for {outage_record.vehicle.code}; "
+                + recovery.incident_summary(impacted, request.user)
+            )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        prefix = "Breakdown recorded" if created else "Breakdown already recorded"
-        messages.success(
-            request,
-            f"{prefix} for {outage_record.vehicle.code}; "
-            f"{len(impacted)} booking(s) need reassignment.",
-        )
+        messages.success(request, summary_msg)
     return _back_to_day(request)
 
 
@@ -757,7 +951,7 @@ def test_check(request, lesson_id):
                 else:
                     msg = f"Post-test odometer updated to {checklist.odometer_after_km:,} km."
                     if outage is not None:
-                        msg += f" Vehicle marked out of service; {len(impacted)} booking(s) flagged for reassignment."
+                        msg += " Vehicle marked out of service. " + recovery.incident_summary(impacted, request.user)
                     elif checklist.has_issue:
                         msg += " Vehicle issue logged for the office."
                     messages.success(request, msg)

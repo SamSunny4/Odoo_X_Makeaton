@@ -135,27 +135,14 @@ class DemoFlowTests(TestCase):
         original = self.student.get(self.home).context["unused"]
         report = reverse("timetable:breakdown", args=[booking.pk])
         self.assertEqual(self.coach.post(report, {"return_date": tomorrow}).url, day)
-        for client in (self.student, self.coach, self.office):
-            page = client.get(self.home)
-            self.assertContains(page, "1 lesson awaiting rescheduling")
-            self.assertEqual(page.context["schedule"]["next_lesson"], "")
-            self.assertContains(page, "No upcoming lesson booked")
-        self.assertEqual(self.student.get(self.home).context["unused"], original)
-
-        board = self.office.get(day)
-        self.assertContains(board, "Confirm replacement")
-        incident, = board.context["unresolved_lessons"]
-        self.assertEqual(incident.pk, booking.pk)
-        spare = incident.suggestions[0]["vehicle"]
-        self.assertNotEqual(spare.pk, booking.vehicle_id)
-        resolve = reverse("timetable:resolve", args=[incident.pk])
-        self.assertEqual(self.office.post(resolve, {
-            "instructor": booking.instructor_id,
-            "vehicle": spare.pk,
-            "return_date": tomorrow,
-        }).url, day)
+        original_start, old_vehicle = booking.start, booking.vehicle_id
         booking.refresh_from_db()
-        self.assertEqual(booking.vehicle_id, spare.pk)
+        self.assertEqual(booking.start, original_start)
+        self.assertNotEqual(booking.vehicle_id, old_vehicle)
+        self.assertTrue(booking.change_pending)
+        spare = booking.vehicle
+        self.assertContains(self.office.get(day), "Awaiting learner confirmation")
+        self.assertContains(self.student.get(day), "Accept booking")
         for client in (self.coach, self.student):
             page = client.get(self.home)
             self.assertContains(page, spare.code)
@@ -170,7 +157,7 @@ class DemoFlowTests(TestCase):
         ack = reverse("timetable:acknowledge", args=[booking.pk])
         self.assertContains(self.student.get(day), ack)
         self.assertEqual(self.coach.post(ack).status_code, 403)
-        self.student.post(ack, {"version": booking.updated_at.isoformat()})
+        self.student.post(ack, {"version": booking.updated_at.isoformat(), "decision": "accept"})
         self.assertNotContains(self.student.get(day), ack)
         self.assertNotContains(self.office.get(day), "Awaiting learner confirmation")
 

@@ -7,6 +7,8 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.models import Instructor, Vehicle
+from core.forms import student_phone
+from core.access import disable
 
 from .models import InstructorLeave, InstructorProfile, Lesson, ServiceLog, VehicleOutage, VehicleProfile
 from .services import SCHOOL_CLOSE, SCHOOL_OPEN, ScheduleError, _local_bounds, vehicle_issue
@@ -22,11 +24,6 @@ MAX_COST_PAISE = 100_000_000  # ₹10,00,000 demo ceiling
 
 CODE_PATTERN = re.compile(r"^[A-Z0-9_-]{2,12}$", re.ASCII)
 AMOUNT_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$", re.ASCII)
-PHONE_PATTERN = re.compile(r"^[0-9+\-\s()]{7,20}$", re.ASCII)
-AADHAAR_OR_CARD_PATTERN = re.compile(
-    r"(?:\b[0-9]{4}[\s-]?[0-9]{4}[\s-]?[0-9]{4}\b|(?<![0-9])(?:[0-9][\s-]?){12,18}[0-9](?![0-9]))",
-    re.ASCII,
-)
 
 
 def clean_code(raw_value, *, label="code"):
@@ -50,17 +47,6 @@ def parse_optional_rupees_to_paise(raw_value):
     if paise > MAX_COST_PAISE:
         raise ScheduleError("Amount exceeds the demo limit.")
     return paise
-
-
-def validate_synthetic_phone(raw_value):
-    text = (raw_value or "").strip()
-    if not text:
-        return ""
-    if AADHAAR_OR_CARD_PATTERN.search(text):
-        raise ScheduleError("Do not enter government ID numbers or card numbers.")
-    if not PHONE_PATTERN.match(text):
-        raise ScheduleError("Enter a fictional phone token with 7 to 20 digits or phone symbols.")
-    return text
 
 
 def _safe_text(value, *, field_name, max_length, required=False):
@@ -447,9 +433,31 @@ def fleet_overview(*, kind_filter="all", today=None, now=None):
     }
 
 
+def _onboarding_state(instructor, profile, now=None):
+    now = now or timezone.now()
+    if profile is not None and not profile.active:
+        return "disabled", "Disabled"
+    if not instructor.user_id:
+        if not profile or not student_phone(profile.phone):
+            return "missing_phone", "Missing phone"
+        return "no_login", "No login"
+    user = instructor.user
+    if user.is_active and user.has_usable_password():
+        return "active", "Active"
+    access = getattr(user, "access", None)
+    if access and access.expires:
+        if access.expires <= now:
+            return "invite_expired", "Invite expired"
+        return "invite_issued", "Invite issued"
+    return "activation_pending", "Activation pending"
+
+
 def instructors_overview(*, shift_filter="all", today=None):
     today = today or timezone.localdate()
-    all_instructors = list(Instructor.objects.select_related("profile").order_by("code"))
+    now = timezone.now()
+    all_instructors = list(
+        Instructor.objects.select_related("profile", "user", "user__access").order_by("code")
+    )
     leave_ids = set(
         InstructorLeave.objects.filter(date=today).values_list("instructor_id", flat=True)
     )
@@ -462,6 +470,7 @@ def instructors_overview(*, shift_filter="all", today=None):
         "alerts": 0,
         "morning": 0,
         "evening": 0,
+        "needs_onboarding": 0,
     }
 
     for instructor in all_instructors:
@@ -470,6 +479,9 @@ def instructors_overview(*, shift_filter="all", today=None):
         comp = instructor_compliance(
             instructor, profile, today=today, on_leave_today=on_leave
         )
+        onboarding_code, onboarding_label = _onboarding_state(instructor, profile, now)
+        if onboarding_code not in ("active", "disabled"):
+            stats["needs_onboarding"] += 1
         if on_leave:
             stats["on_leave"] += 1
         if comp["has_alert"] or comp["has_attention"]:
@@ -490,6 +502,8 @@ def instructors_overview(*, shift_filter="all", today=None):
                 "profile": profile,
                 "on_leave_today": on_leave,
                 "compliance": comp,
+                "onboarding_code": onboarding_code,
+                "onboarding_label": onboarding_label,
                 "today_lessons": entry["count"],
                 "today_minutes": entry["minutes"],
             }
@@ -579,6 +593,20 @@ def update_vehicle_profile(*, vehicle_id, data, actor=None):
         last_service = data.get("last_service_km") or 0
         if last_service > odometer:
             raise ScheduleError("Last service odometer cannot exceed current odometer reading.")
+        if not data.get("confirm_odometer_reset") and odometer < profile.odometer_km:
+            from django.db.models import Max
+            from academy.models import Fuel
+            from .models import TestChecklist
+            recorded_max = max(
+                ServiceLog.objects.filter(vehicle=vehicle).aggregate(m=Max("odometer_km"))["m"] or 0,
+                Fuel.objects.filter(vehicle=vehicle).aggregate(m=Max("odometer"))["m"] or 0,
+                TestChecklist.objects.filter(vehicle=vehicle).aggregate(m=Max("odometer_after_km"))["m"] or 0,
+            )
+            if odometer < recorded_max:
+                raise ScheduleError(
+                    f"Odometer ({odometer:,} km) is lower than recorded history ({recorded_max:,} km). "
+                    "Tick 'Confirm odometer correction' to override."
+                )
         profile.odometer_km = odometer
         profile.last_service_km = last_service
         profile.service_interval_km = data["service_interval_km"]
@@ -599,6 +627,7 @@ def record_service_log(
     kind,
     cost_paise,
     summary,
+    next_service_due=None,
     actor=None,
 ):
     clean_summary = _safe_text(
@@ -616,18 +645,37 @@ def record_service_log(
             summary=clean_summary,
             recorded_by=actor,
         )
-        updated = False
+        update_fields = []
         if odometer_km > profile.odometer_km:
             profile.odometer_km = odometer_km
-            updated = True
+            update_fields.append("odometer_km")
         if kind in (ServiceLog.Kind.PERIODIC, ServiceLog.Kind.FITNESS_PREP):
             if odometer_km >= profile.last_service_km:
                 profile.last_service_km = odometer_km
-                updated = True
-        if updated:
+                update_fields.append("last_service_km")
+            if next_service_due is not None:
+                profile.next_service_due = next_service_due
+                update_fields.append("next_service_due")
+            elif profile.next_service_due is not None and profile.next_service_due <= service_date:
+                profile.next_service_due = None
+                update_fields.append("next_service_due")
+        if update_fields:
             profile.updated_by = actor
-            profile.save(update_fields=["odometer_km", "last_service_km", "updated_by", "updated_at"])
+            update_fields.extend(["updated_by", "updated_at"])
+            profile.save(update_fields=update_fields)
         return log
+
+
+def instructor_phone(raw, instructor=None):
+    phone = student_phone(raw or "")
+    if not phone:
+        if raw:
+            raise ScheduleError("Use a 10-digit mobile number for instructor access.")
+        return ""
+    existing = InstructorProfile.objects.exclude(instructor=instructor).values_list("phone", flat=True)
+    if any(student_phone(other) == phone for other in existing):
+        raise ScheduleError("This number is already assigned to another instructor.")
+    return phone
 
 
 def create_instructor_with_profile(
@@ -646,9 +694,9 @@ def create_instructor_with_profile(
     clean_name = _safe_text(name, field_name="instructor name", max_length=100, required=True)
     if shift_start < SCHOOL_OPEN or shift_end > SCHOOL_CLOSE or shift_end <= shift_start:
         raise ScheduleError("Shift must fit inside school hours (06:00–20:00) with end after start.")
-    clean_phone = validate_synthetic_phone(phone)
     try:
         with transaction.atomic():
+            clean_phone = instructor_phone(phone)
             instructor = Instructor.objects.create(
                 code=clean,
                 name=clean_name,
@@ -682,13 +730,15 @@ def update_instructor_and_profile(*, instructor_id, data, now=None, actor=None):
                 instructor=instructor,
                 status__in=(Lesson.Status.BOOKED, Lesson.Status.NEEDS_RESCHEDULE),
                 end__gt=now,
-            )
+            ).select_related("learner")
             for lesson in upcoming:
-                l_start = timezone.localtime(lesson.start).time()
+                pickup_start = timezone.localtime(
+                    lesson.start - timedelta(minutes=lesson.learner.pickup_minutes)
+                ).time()
                 l_end = timezone.localtime(lesson.end).time()
-                if l_start < shift_start or l_end > shift_end:
+                if pickup_start < shift_start or l_end > shift_end:
                     raise ScheduleError(
-                        "Cannot shrink shift while an upcoming lesson sits outside the new hours."
+                        "Cannot shrink shift while an upcoming lesson or its pickup sits outside the new hours."
                     )
 
         instructor.name = _safe_text(
@@ -699,7 +749,10 @@ def update_instructor_and_profile(*, instructor_id, data, now=None, actor=None):
         instructor.save(update_fields=["name", "shift_start", "shift_end"])
 
         profile, _ = InstructorProfile.objects.get_or_create(instructor=instructor)
-        profile.phone = validate_synthetic_phone(data.get("phone"))
+        phone = instructor_phone(data.get("phone"), instructor)
+        if not data.get("active") or student_phone(profile.phone) != (phone or None):
+            disable(instructor)
+        profile.phone = phone
         profile.woman_instructor = bool(data.get("woman_instructor"))
         profile.hourly_paise = int((data.get("hourly_rate") or 0) * 100)
         profile.teaches_car = bool(data.get("teaches_car"))
@@ -974,6 +1027,27 @@ def fleet_economics(*, days=30, today=None):
                 maint_window_by_v.get(log.vehicle_id, 0) + log.cost_paise
             )
 
+    from academy.models import Fine, Fuel
+    all_fuel = list(Fuel.objects.filter(day__lte=today))
+    fuel_total_paise = 0
+    fuel_window_paise = 0
+    fuel_window_by_v = {}
+    for entry in all_fuel:
+        fuel_total_paise += entry.paise
+        if cutoff is None or entry.day >= cutoff:
+            fuel_window_paise += entry.paise
+            fuel_window_by_v[entry.vehicle_id] = fuel_window_by_v.get(entry.vehicle_id, 0) + entry.paise
+
+    all_fines = list(Fine.objects.filter(occurred__date__lte=today))
+    fine_total_paise = 0
+    fine_window_paise = 0
+    fine_window_by_v = {}
+    for entry in all_fines:
+        fine_total_paise += entry.paise
+        if cutoff is None or timezone.localtime(entry.occurred).date() >= cutoff:
+            fine_window_paise += entry.paise
+            fine_window_by_v[entry.vehicle_id] = fine_window_by_v.get(entry.vehicle_id, 0) + entry.paise
+
     lessons_qs = Lesson.objects.filter(status=Lesson.Status.COMPLETED, start__date__lte=today).exclude(purpose="test")
     minutes_window_by_v = {}
     minutes_total_by_v = {}
@@ -995,6 +1069,8 @@ def fleet_economics(*, days=30, today=None):
             daily_operating_total_paise += daily_cost
         maint_w = maint_window_by_v.get(vehicle.pk, 0)
         maint_t = maint_total_by_v.get(vehicle.pk, 0)
+        fuel_w = fuel_window_by_v.get(vehicle.pk, 0)
+        fine_w = fine_window_by_v.get(vehicle.pk, 0)
         mins_w = minutes_window_by_v.get(vehicle.pk, 0)
         est_op_w = daily_cost * days if (days is not None and is_active) else 0
         total_cost_w = maint_w + est_op_w
@@ -1009,6 +1085,8 @@ def fleet_economics(*, days=30, today=None):
                 "daily_cost_paise": daily_cost,
                 "maintenance_window_paise": maint_w,
                 "maintenance_total_paise": maint_t,
+                "fuel_window_paise": fuel_w,
+                "fine_window_paise": fine_w,
                 "est_operating_window_paise": est_op_w,
                 "minutes_window": mins_w,
                 "hours_window": round(mins_w / 60, 1),
@@ -1027,6 +1105,10 @@ def fleet_economics(*, days=30, today=None):
         "cutoff": cutoff,
         "maintenance_total_paise": maintenance_total_paise,
         "maintenance_window_paise": maintenance_window_paise,
+        "fuel_total_paise": fuel_total_paise,
+        "fuel_window_paise": fuel_window_paise,
+        "fine_total_paise": fine_total_paise,
+        "fine_window_paise": fine_window_paise,
         "daily_operating_total_paise": daily_operating_total_paise,
         "window_operating_paise": window_operating_paise,
         "completed_hours_window": round(total_minutes_window / 60, 1),

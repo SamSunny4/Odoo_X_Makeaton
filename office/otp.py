@@ -47,7 +47,7 @@ def _digest(value):
     return salted_hmac("office.phone", value, algorithm="sha256").hexdigest()
 
 
-def send(request, flow, eligible):
+def send(request, flow, eligible, *, session_key="phone_flow"):
     offline = flow["mode"] == "offline"
     captcha = request.POST.get("recaptcha")
     if not offline and not captcha:
@@ -75,7 +75,7 @@ def send(request, flow, eligible):
             return "SMS delivery failed. Wait a minute and try again."
     PhoneChallenge.objects.filter(pk=flow.get("challenge")).update(used=True)
     flow.update(challenge=challenge.pk, handle=handle, eligible=eligible)
-    request.session["phone_flow"] = flow
+    request.session[session_key] = flow
     return None
 
 

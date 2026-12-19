@@ -1,4 +1,5 @@
-"""Instructor applications and office decisions for whole days of leave."""
+from datetime import timedelta
+
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -11,13 +12,18 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from core.models import Instructor
 from core.roles import require_role, role_of
-from . import services
+from . import recovery, services
 from .models import InstructorLeave, LeaveRequest, Lesson
 from .validators import FreeTextError, clean_free_text
 
 
 class Application(forms.Form):
     date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    end_date = forms.DateField(
+        required=False,
+        label="Through date (optional, for multi-day leave)",
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    )
     reason = forms.CharField(max_length=200, required=False, label="Reason (optional)")
 
     def clean_date(self):
@@ -33,45 +39,75 @@ class Application(forms.Form):
         except FreeTextError as exc:
             raise forms.ValidationError(str(exc)) from exc
 
+    def clean(self):
+        cleaned = super().clean()
+        start = cleaned.get("date")
+        end = cleaned.get("end_date")
+        if start and end:
+            if end < start:
+                self.add_error("end_date", "End date must be on or after the start date.")
+            elif (end - start).days > 30:
+                self.add_error("end_date", "Request at most 31 days at a time.")
+        return cleaned
+
 
 @require_role("admin", "instructor")
 @require_http_methods(["GET", "POST"])
 def requests_page(request):
     office = role_of(request.user) == "admin"
     today = timezone.localdate()
-    requests = LeaveRequest.objects.select_related("instructor")
+    requests = LeaveRequest.objects.select_related("instructor__profile")
     approved = InstructorLeave.objects.select_related("instructor").filter(date__gte=today)
     form = None
     if office:
         if request.method == "POST":
             raise PermissionDenied
+        pending_qs = requests.filter(status="pending", date__gte=today, instructor__profile__active=True)
     else:
         instructor = get_object_or_404(Instructor, user=request.user)
         requests = requests.filter(instructor=instructor)
         approved = approved.filter(instructor=instructor)
         form = Application(request.POST if request.method == "POST" else None, initial={"date": today})
         form.fields["date"].widget.attrs["min"] = today.isoformat()
+        form.fields["end_date"].widget.attrs["min"] = today.isoformat()
         if form.is_valid():
-            day = form.cleaned_data["date"]
+            start_day = form.cleaned_data["date"]
+            end_day = form.cleaned_data.get("end_date") or start_day
+            days = [start_day + timedelta(days=offset) for offset in range((end_day - start_day).days + 1)]
+            created_count = 0
+            skipped_approved = 0
             with transaction.atomic():
-                if approved.filter(date=day).exists():
-                    form.add_error("date", "You already have approved leave on this date.")
-                else:
+                existing_approved = set(
+                    approved.filter(date__in=days).values_list("date", flat=True)
+                )
+                for day in days:
+                    if day in existing_approved:
+                        skipped_approved += 1
+                        continue
                     _, created = LeaveRequest.objects.get_or_create(
                         instructor=instructor, date=day, status="pending",
                         defaults={"reason": form.cleaned_data["reason"]},
                     )
                     if created:
-                        messages.success(request, "Request sent. Your schedule stays active until approval.")
-                    else:
-                        messages.info(request, "The office already has your request for that date.")
-                    return redirect("timetable:leave_requests")
+                        created_count += 1
+            if created_count:
+                messages.success(
+                    request,
+                    f"Submitted {created_count} leave request(s). Your schedule stays active until approval.",
+                )
+            elif skipped_approved == len(days):
+                form.add_error("date", "You already have approved leave on those dates.")
+            else:
+                messages.info(request, "The office already has your request for those dates.")
+            if not form.errors:
+                return redirect("timetable:leave_requests")
+        pending_qs = requests.filter(status="pending", date__gte=today)
 
-    pending = list(requests.filter(status="pending", date__gte=today).order_by("date", "requested_at"))
+    pending = list(pending_qs.order_by("date", "requested_at"))
     if pending:
         bookings = Lesson.objects.filter(
             instructor_id__in={r.instructor_id for r in pending},
-            status="booked", start__date__in={r.date for r in pending}, end__gt=timezone.now(),
+            status="booked", start__date__in={r.date for r in pending}, start__gt=timezone.now(),
         ).values("instructor_id", "start__date").annotate(total=Count("pk"))
         counts = {(b["instructor_id"], b["start__date"]): b["total"] for b in bookings}
         for item in pending:
@@ -89,7 +125,7 @@ def decide(request, pk, action):
     office = role_of(request.user) == "admin"
     if action not in (("approve", "decline") if office else ("withdraw",)):
         raise PermissionDenied
-    rows = LeaveRequest.objects.select_for_update()
+    rows = LeaveRequest.objects.select_for_update().select_related("instructor__profile")
     if not office:
         rows = rows.filter(instructor__user=request.user)
     item = get_object_or_404(rows, pk=pk)
@@ -97,6 +133,10 @@ def decide(request, pk, action):
     if item.status != "pending" or item.date < timezone.localdate(now):
         messages.error(request, "This request has expired or has already been handled.")
     elif action == "approve":
+        profile = getattr(item.instructor, "profile", None)
+        if profile and not profile.active:
+            messages.error(request, "Cannot approve leave for an inactive instructor.")
+            return redirect("timetable:leave_requests")
         try:
             _, _, impacted = services.mark_instructor_leave(
                 instructor_id=item.instructor_id, date=item.date, reason=item.reason,
@@ -105,7 +145,7 @@ def decide(request, pk, action):
         except services.ScheduleError as exc:
             messages.error(request, str(exc))
         else:
-            messages.success(request, f"Leave approved. Lessons needing reassignment: {len(impacted)}.")
+            messages.success(request, "Leave approved. " + recovery.incident_summary(impacted, request.user))
             if impacted:
                 return redirect(reverse("timetable:day") + "?date=" + item.date.isoformat() + "#unresolved")
     else:
@@ -114,4 +154,22 @@ def decide(request, pk, action):
         item.decided_by = request.user
         item.save(update_fields=["status", "decided_at", "decided_by"])
         messages.success(request, f"Request {item.status}.")
+    return redirect("timetable:leave_requests")
+
+
+@require_role("admin")
+@require_POST
+@transaction.atomic
+def reverse_leave(request, pk):
+    leave = get_object_or_404(InstructorLeave.objects.select_for_update(), pk=pk, date__gte=timezone.localdate())
+    LeaveRequest.objects.filter(instructor=leave.instructor, date=leave.date, status="approved").update(
+        status=LeaveRequest.Status.REVERSED, decided_at=timezone.now(), decided_by=request.user)
+    ids = Lesson.objects.filter(instructor=leave.instructor, start__date=leave.date,
+                                status="needs_reschedule").values_list("pk", flat=True)
+    instructor_id = leave.instructor_id
+    leave.delete()
+    count = recovery.retry(ids, actor=request.user)
+    messages.info(request, f"Leave reversed. {count} replacements offered. Existing offers remain valid.")
+    if request.POST.get("next") == "instructor":
+        return redirect("timetable:instructor_detail", instructor_id=instructor_id)
     return redirect("timetable:leave_requests")

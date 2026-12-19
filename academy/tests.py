@@ -241,6 +241,8 @@ class Workflows(TestCase):
             new_password1="DemoReady-9348!", new_password2="DemoReady-9348!"))
         self.peer.refresh_from_db()
         self.assertTrue(self.peer.user.groups.filter(name="learner").exists())
+        self.assertFalse(self.peer.user.has_usable_password())
+        self.assertFalse(self.peer.user.is_active)
 
     def test_role_specific_alerts(self):
         url = reverse("schedule_updates")

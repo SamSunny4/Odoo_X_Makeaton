@@ -20,22 +20,37 @@
       </div>
     {% endif %}
   </header>
+  {% for item in pending_changes %}
+    <section class="panel schedule-notice" aria-label="Review proposed lesson">
+      <div><h2>Confirm your {{ item.get_purpose_display|lower }} booking</h2>
+        {% if item.has_proposal %}
+          <p>Current booking kept until you accept: {{ item.start|date:"D j M, H:i" }} · {{ item.instructor.name }} · {{ item.vehicle.code }}</p>
+          <strong>Proposed: {{ item.offer_start|date:"D j M, H:i" }}–{{ item.offer_end|date:"H:i" }} · {{ item.offer_instructor.name }} · {{ item.offer_vehicle.code }}</strong>
+          <p>Reply by {{ item.recovery_due|date:"D j M, H:i" }}. Declining or letting this proposal expire keeps your original booking.</p>
+        {% else %}
+          {% with event=item.events.first %}{% if event.previous %}<p>Previously {{ event.previous }}</p>{% endif %}{% endwith %}
+          <strong>{{ item.start|date:"D j M, H:i" }}–{{ item.end|date:"H:i" }} · {{ item.instructor.name }} · {{ item.vehicle.code }}</strong>
+          <p>Reply by {{ item.recovery_due|date:"D j M, H:i" }}. Declining or letting this offer expire costs no credit.</p>
+        {% endif %}
+      </div>
+      <form method="post" action="{% url 'timetable:acknowledge' item.pk %}" class="tt-actions">
+        {% csrf_token %}<input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
+        <button class="btn" name="decision" value="accept">Accept booking</button>
+        <button class="btn secondary" name="decision" value="decline">Decline without charge</button>
+      </form>
+    </section>
+  {% endfor %}
+  {% if events %}
+    <details class="panel"><summary>Schedule updates · {{ events.0.at|date:"j M H:i" }}</summary>
+    {% for event in events %}<p>{{ event.at|date:"d M H:i" }} · {{ event.get_learner_message }} · {{ event.current }}</p>{% endfor %}
+    </details>
+  {% endif %}
   {% if not has_learner %}
     <p class="panel">No learner record is linked to this account yet.</p>
   {% elif learner.stage != "enrolled" %}
     {% for item in upcoming %}<p class="panel">{{ item.get_purpose_display }} · {{ item.start|date:"d M H:i" }} · {{ item.instructor.name }} · {{ item.vehicle.code }} · {{ item.get_status_display }}</p>{% endfor %}
     <p class="panel">Paid lesson credits will be available after enrolment. <a href="{% url 'home' %}">Check registration status</a></p>
   {% else %}
-    {% for item in pending_changes %}
-      <section class="panel schedule-notice" role="status">
-        <div><h2>Your lesson has changed</h2>
-        <p>{{ item.start|date:"D d M, H:i" }} · {{ item.vehicle.code }} · {{ item.instructor.name }}. Your credits are unchanged.</p></div>
-        <form method="post" action="{% url 'timetable:acknowledge' item.pk %}">
-          {% csrf_token %}<input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
-          <button class="btn">I've seen this change</button>
-        </form>
-      </section>
-    {% endfor %}
     <section class="panel credit-summary" aria-label="Lesson credits">
       <div class="credit-counts">
         <h2>Lesson credits</h2>
@@ -49,6 +64,19 @@
         <p>If the school needs to move a lesson, your credit stays reserved for the replacement.</p>
       </details>
     </section>
+    {% if not learner.course_exit %}
+    <details class="panel"><summary>Practice waitlist{% if waits %} ({{ waits|length }}){% endif %}</summary>
+      <p>Choose a day to receive an offer if someone cancels. Joining is free. An offer reserves one available credit until you decide or it expires.</p>
+      <form class="tt-fields" method="post" action="{% url 'timetable:waitlist' %}">{% csrf_token %}
+        <label>Preferred day <input type="date" name="day" min="{{ today|date:'Y-m-d' }}" required></label>
+        <button class="btn">Join waitlist</button>
+      </form>
+      {% for entry in waits %}<form class="tt-fields" method="post" action="{% url 'timetable:waitlist' %}">{% csrf_token %}
+        <input type="hidden" name="day" value="{{ entry.day|date:'Y-m-d' }}">{{ entry.day }}
+        <button class="btn secondary" name="action" value="leave">Leave waitlist</button>
+      </form>{% endfor %}
+    </details>
+    {% endif %}
     {% include "timetable/weather_status.html" %}
     <nav class="schedule-tabs" aria-label="Schedule views">
       <a href="{% url 'timetable:day' %}" {% if not request.GET.date %}aria-current="page"{% endif %}>Upcoming</a>

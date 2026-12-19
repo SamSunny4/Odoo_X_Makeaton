@@ -1,0 +1,14 @@
+{% if invitation %}
+  <section class="panel" role="status">
+    <h3>Private invitation · valid for 24 hours</h3>
+    <p>Share this once with {{ invitation.username }} in person or through a private channel. Only the last issued code works.</p>
+    <label>Invitation to copy
+      <textarea readonly rows="5" autocomplete="off">FirstGear account setup
+{{ invitation.url }}
+Username {{ invitation.username }}
+Invitation code {{ invitation.code }}
+Verify the phone ending in {{ invitation.last_four }} and set your own password.</textarea>
+    </label>
+    <p>This code is shown once. {% if offline %}For this demo, open the address in another browser profile on this computer. No SMS is sent.{% else %}The recipient requests their verification SMS on the setup page.{% endif %}</p>
+  </section>
+{% endif %}

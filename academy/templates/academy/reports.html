@@ -5,12 +5,14 @@
 <a class="btn" href="?days={{ days }}&export=csv">Download CSV</a></header>
 <nav class="actions"><a href="?days=1">Today</a><a href="?days=7">7 days</a><a href="?days=30">30 days</a><a href="?days=90">90 days</a></nav>
 <div class="split">
-<section class="panel lead">Enquiry conversion<strong class="metric">{% if leads %}{% widthratio converted leads 100 %}%{% else %}—{% endif %}</strong>{{ converted }} of {{ leads }} people added in the period enrolled</section>
+<section class="panel lead">Enquiry conversion<strong class="metric">{% if leads %}{% widthratio converted leads 100 %}%{% else %}—{% endif %}</strong>{{ converted }} active enrolled of {{ leads }} added{% if withdrawn_cohort %} ({{ withdrawn_cohort }} withdrawn){% endif %}</section>
 <section class="panel lead">First-attempt passes<strong class="metric">{% if tested %}{% widthratio passed tested 100 %}%{% else %}—{% endif %}</strong>{{ passed }} of {{ tested }} first tests in the period</section>
 </div>
 <section class="panel"><h2>Collections by course</h2>{% for course,amount in courses %}<div class="line row">{{ course }}<strong>{{ amount|rupees }}</strong></div>{% endfor %}</section>
 <section class="panel"><h2>Instructor pay · {{ total_pay|rupees }}</h2><p>Completed teaching minutes at the current hourly rate. Set each rate in Instructors.</p>
 {% for code,mins,rate,pay in payroll %}<div class="line row"><strong>{{ code }}</strong>{{ mins }} min <span>{{ rate|rupees }}/h</span><strong>{% if rate %}{{ pay|rupees }}{% else %}Rate needed{% endif %}</strong></div>{% endfor %}</section>
-<section class="panel"><h2>Fuel &amp; outages · {{ fuel_total|rupees }}</h2>{% for code,count,cost in fleet %}<div class="line row"><strong>{{ code }}</strong><span {% if count > 1 %}class="badge warning"{% endif %}>{{ count }} outage{{ count|pluralize }}</span>{{ cost|rupees }}</div>{% endfor %}</section>
+<section class="panel"><h2>Operating costs &amp; outages · {{ combined_fleet_total|rupees }}</h2>
+<p>Fuel {{ fuel_total|rupees }} · Service {{ service_total|rupees }} · Fines {{ fine_total|rupees }}</p>
+{% for code,count,fuel_cost,svc_cost,fine_cost,combined in fleet %}<div class="line row"><strong>{{ code }}</strong><span {% if count > 1 %}class="badge warning"{% endif %}>{{ count }} outage{{ count|pluralize }}</span><span>Fuel {{ fuel_cost|rupees }} · Service {{ svc_cost|rupees }} · Fines {{ fine_cost|rupees }}</span><strong>{{ combined|rupees }}</strong></div>{% endfor %}</section>
 <section class="panel"><h2>Latest learner reviews</h2>{% for r in reviews %}<p class="row">{{ r.learner.name }} · {{ r.rating }}/5 · {{ r.comment }}</p>{% empty %}No reviews yet.{% endfor %}</section>
 {% endblock %}

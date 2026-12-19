@@ -4,8 +4,7 @@ import re
 
 from django import forms
 from django.contrib import messages
-from django.contrib.auth.forms import SetPasswordForm
-from django.contrib.auth.models import Group, User
+from core import access
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -39,7 +38,7 @@ class CallForm(forms.Form):
                     or not isinstance(row.get("phone"), str)
                     or not re.fullmatch(r"000[0-9]{7}", row["phone"])
                     or row.get("course_code") not in tuple(COURSES)
-                    or row.get("preferred_time", "") not in ("", "Morning", "Afternoon")):
+                    or row.get("preferred_time", "") not in ("", "Morning", "Afternoon", "Evening")):
                 raise forms.ValidationError("Each call needs a name, 000 demo phone, valid course and optional shift.")
             reject_id_like_text(row["name"])
         return rows
@@ -63,7 +62,7 @@ def calls(request):
                         course_code=row["course_code"], has_ll=row.get("has_ll") is True,
                         preferred_time=row.get("preferred_time", ""))
                 trial = row.get("wants_trial") is True
-                if trial and lead.stage == "enquiry":
+                if trial and lead.stage == "enquiry" and not lead.course_exit:
                     lead.stage = "trial"
                     lead.save(update_fields=["stage"])
                 reason = "renewal" if row.get("callback_reason") == "renewal" else "enquiry"
@@ -80,18 +79,6 @@ def calls(request):
 @sensitive_post_parameters()
 @transaction.atomic
 def account(request, pk):
-    person = get_object_or_404(Learner.objects.select_for_update(), pk=pk, user=None)
-    user = User(username=f"student_{pk}")
-    form = SetPasswordForm(user, request.POST)
-    if User.objects.filter(username=user.username).exists():
-        messages.error(request, "Username already reserved.")
-    elif form.is_valid():
-        form.save()
-        user.groups.add(Group.objects.get_or_create(name="learner")[0])
-        person.user = user
-        person.save(update_fields=["user"])
-        messages.success(request, f"Student login created for {user.username}.")
-    else:
-        for error in form.errors.values():
-            messages.error(request, " ".join(error))
+    person = get_object_or_404(Learner.objects.select_for_update(), pk=pk)
+    access.invite(request, person)
     return redirect("office:detail", pk)

@@ -46,7 +46,7 @@
                     {% if role == "learner" %}{{ item.instructor.name }}{% else %}{{ item.learner.name }}{% endif %}
                     {% if role == "admin" %}<span>{{ item.instructor.code }}</span>{% endif %}
                     <span>Until {{ item.end|date:"g:i A" }}</span>
-                    <b>{{ item.get_status_display }}</b>
+                    <b>{% if item.change_pending %}Awaiting confirmation{% else %}{{ item.get_status_display }}{% endif %}</b>
                   </a>
                 {% empty %}<span aria-hidden="true">—</span>{% endfor %}
               </td>

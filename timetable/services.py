@@ -13,6 +13,7 @@ from core.roles import role_of
 from . import weather
 from .models import (
     ALL_CHECK_FIELDS,
+    InstructorBlock,
     InstructorLeave,
     LeaveRequest,
     Lesson,
@@ -29,7 +30,7 @@ SCHOOL_CLOSE = time(20, 0)
 FREE_CANCEL_MINUTES = 180
 ACTIVE_STATUSES = (Lesson.Status.BOOKED, Lesson.Status.NEEDS_RESCHEDULE)
 RESERVED_STATUSES = ACTIVE_STATUSES
-USED_STATUSES = (Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED)
+USED_STATUSES = (Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW)
 
 
 class ScheduleError(Exception):
@@ -105,7 +106,9 @@ def _finish_practice_course(lesson):
     # The licence package still needs its test, even after all practice credits are used.
     if learner.course_code != "plus" and not learner.course_exit and _credit_totals(learner)["unused"] <= 0:
         from academy.portraits import end_course
+        from .models import WaitEntry
         end_course(learner.pk, Learner.Exit.COMPLETED)
+        WaitEntry.objects.filter(learner=learner).delete()
 
 
 def credit_breakdown(learner, totals=None, completed=None):
@@ -134,6 +137,19 @@ def _vehicle_outage_exists(vehicle, start, end):
     )
 
 
+def instructor_block_exists(instructor, start, end):
+    return (
+        InstructorBlock.objects.filter(instructor=instructor, starts_at__lt=end)
+        .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=start))
+        .exists()
+    )
+
+
+def instructor_has_login(instructor):
+    user = getattr(instructor, "user", None)
+    return bool(user and user.is_active and user.has_usable_password())
+
+
 def vehicle_issue(vehicle, day):
     profile = getattr(vehicle, "profile", None)
     if not profile or not profile.active:
@@ -157,7 +173,7 @@ def instructor_choices(learner):
             if not instructor_issue(coach, kind, today)]
 
 
-def instructor_issue(instructor, kind, day):
+def instructor_issue(instructor, kind, day, *, require_login=False):
     profile = getattr(instructor, "profile", None)
     if not profile or not profile.active:
         return "Instructor is inactive or missing a profile."
@@ -166,6 +182,8 @@ def instructor_issue(instructor, kind, day):
     expiry = profile.instructor_licence_valid_until
     if not profile.instructor_licence_seen or not expiry or expiry < day:
         return "Instructor licence is unverified or expired for that date."
+    if require_login and not instructor_has_login(instructor):
+        return "Instructor does not have an active portal login."
     return None
 
 
@@ -201,6 +219,8 @@ def _validate_slot(
     course = _course_for(learner)
     if learner.course_exit == Learner.Exit.WITHDRAWN:
         raise ScheduleError("This learner has withdrawn.")
+    if learner.course_exit == Learner.Exit.COMPLETED and purpose == "practice":
+        raise ScheduleError("This course is closed. Add an extra lesson or reopen before booking.")
     if purpose == "trial":
         if learner.stage not in ("trial", "enrolled") or (not exclude_lesson_id and learner.stage != "trial"):
             raise ScheduleError("Mark the trial request before booking.")
@@ -229,19 +249,24 @@ def _validate_slot(
         raise ScheduleError(issue)
     if InstructorLeave.objects.filter(instructor=instructor, date=day).exists():
         raise ScheduleError("The instructor is on leave for that day.")
+    if instructor_block_exists(instructor, start - timedelta(minutes=learner.pickup_minutes), end):
+        raise ScheduleError("The instructor is marked unavailable for that time.")
     if _vehicle_outage_exists(vehicle, start - timedelta(minutes=learner.pickup_minutes), end):
         raise ScheduleError("That vehicle is out of service for that time.")
 
     active = Lesson.objects.filter(
-        status__in=ACTIVE_STATUSES, start__lt=end, end__gt=start
+        status__in=ACTIVE_STATUSES
+    ).filter(
+        Q(start__lt=end, end__gt=start)
+        | Q(change_pending=True, proposed_start__lt=end, proposed_end__gt=start)
     )
     if exclude_lesson_id is not None:
         active = active.exclude(pk=exclude_lesson_id)
     if active.filter(learner=learner).exists():
         raise ScheduleError("The learner already has a lesson in that slot.")
-    if active.filter(instructor=instructor).exists():
+    if active.filter(Q(instructor=instructor) | Q(change_pending=True, proposed_instructor=instructor)).exists():
         raise ScheduleError("The instructor is already booked in that slot.")
-    if active.filter(vehicle=vehicle).exists():
+    if active.filter(Q(vehicle=vehicle) | Q(change_pending=True, proposed_vehicle=vehicle)).exists():
         raise ScheduleError("The vehicle is already booked in that slot.")
 
     if purpose == "test":
@@ -254,11 +279,35 @@ def _validate_slot(
     if pickup and (start - timedelta(minutes=pickup) < _aware(day, instructor.shift_start)):
         raise ScheduleError("Pickup would begin before the shift.")
     nearby = Lesson.objects.filter(
-        Q(instructor=instructor) | Q(vehicle=vehicle), status__in=ACTIVE_STATUSES,
-        start__lt=end + timedelta(minutes=60), end__gt=start - timedelta(minutes=pickup)
+        Q(learner=learner)
+        | Q(instructor=instructor)
+        | Q(vehicle=vehicle)
+        | Q(change_pending=True, proposed_instructor=instructor)
+        | Q(change_pending=True, proposed_vehicle=vehicle),
+        status__in=ACTIVE_STATUSES,
+    ).filter(
+        Q(start__lt=end + timedelta(minutes=60), end__gt=start - timedelta(minutes=pickup))
+        | Q(
+            change_pending=True,
+            proposed_start__lt=end + timedelta(minutes=60),
+            proposed_end__gt=start - timedelta(minutes=pickup),
+        )
     ).exclude(pk=exclude_lesson_id).select_related("learner")
-    if any(row.start - timedelta(minutes=row.learner.pickup_minutes) < end for row in nearby):
-        raise ScheduleError("Allow enough time for pickup between lessons.")
+    for row in nearby:
+        row_pickup = row.learner.pickup_minutes
+        if row.start - timedelta(minutes=row_pickup) < end and row.end > start - timedelta(minutes=pickup):
+            if row.learner_id == learner.pk or row.instructor_id == instructor.pk or row.vehicle_id == vehicle.pk:
+                raise ScheduleError("Allow enough time for pickup between lessons.")
+        if row.has_proposal and (
+            row.proposed_start - timedelta(minutes=row_pickup) < end
+            and row.proposed_end > start - timedelta(minutes=pickup)
+        ):
+            if (
+                row.learner_id == learner.pk
+                or row.proposed_instructor_id == instructor.pk
+                or row.proposed_vehicle_id == vehicle.pk
+            ):
+                raise ScheduleError("Allow enough time for pickup around a pending move proposal.")
     if require_credit and _credit_totals(learner)["available"] <= 0:
         raise ScheduleError(
             "No lesson credit is available for this learner. Ask the office to add one."
@@ -304,14 +353,14 @@ def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, no
 
 @_busy_guard
 def move_lesson(
-    *, lesson_id, instructor_id, vehicle_id, date, start_time, now=None
+    *, lesson_id, instructor_id, vehicle_id, date, start_time, now=None, actor=None, propose=False
 ):
     now = now or timezone.now()
     with transaction.atomic():
         try:
             lesson = (
                 Lesson.objects.select_for_update()
-                .select_related("learner")
+                .select_related("learner", "instructor", "vehicle")
                 .get(pk=lesson_id)
             )
         except Lesson.DoesNotExist:
@@ -338,20 +387,53 @@ def move_lesson(
             exclude_lesson_id=lesson.pk,
             require_credit=False, purpose=lesson.purpose,
         )
-        if lesson.purpose == "test":
-            sync_test(lesson.learner, date)
+        from . import recovery
+        before = recovery.snapshot(lesson)
+        if propose:
+            # Keep the original confirmed slot intact until the learner accepts the proposed move.
+            lesson.change_pending = True
+            lesson.proposed_start = start
+            lesson.proposed_end = end
+            lesson.proposed_instructor = instructor
+            lesson.proposed_vehicle = vehicle
+            lesson.recovery_due = recovery.deadline_for(start, lesson.learner.pickup_minutes, now)
+            lesson.save()
+            recovery.log(lesson, "Move proposed", actor, before)
+            return lesson
+
+        vacated = None
+        if lesson.purpose == "practice" and lesson.start > now and (
+            lesson.start != start or lesson.vehicle_id != vehicle.pk or lesson.instructor_id != instructor.pk
+        ):
+            vacated = {
+                "purpose": lesson.purpose,
+                "start": lesson.start,
+                "end": lesson.end,
+                "vehicle": lesson.vehicle,
+                "learner_id": lesson.learner_id,
+            }
         lesson.change_pending = True
         lesson.instructor = instructor
         lesson.vehicle = vehicle
         lesson.start = start
         lesson.end = end
+        lesson.proposed_start = None
+        lesson.proposed_end = None
+        lesson.proposed_instructor = None
+        lesson.proposed_vehicle = None
+        lesson.recovery_due = recovery.deadline(lesson, now)
         lesson.save()
+        if lesson.purpose == "test":
+            sync_test(lesson.learner, date)
+        recovery.log(lesson, "Lesson moved", actor, before)
+        if vacated:
+            recovery.fill_vacancy(vacated, now)
         return lesson
 
 
 @_busy_guard
 def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
-                       date=None, start_time=None, now=None):
+                       date=None, start_time=None, now=None, actor=None):
     now = now or timezone.now()
     with transaction.atomic():
         try:
@@ -362,6 +444,8 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
             )
         except Lesson.DoesNotExist:
             raise ScheduleError("Lesson not found.")
+        if lesson.recovery_due and lesson.recovery_due <= now and lesson.status == Lesson.Status.NEEDS_RESCHEDULE:
+            raise ScheduleError("The recovery window closed. Release this lesson without charge.")
         if lesson.status != Lesson.Status.NEEDS_RESCHEDULE:
             raise ScheduleError(
                 "This lesson is no longer waiting for reassignment. Reload the timetable."
@@ -377,6 +461,8 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
             )
         except (Vehicle.DoesNotExist, Instructor.DoesNotExist):
             raise ScheduleError("Select a valid replacement vehicle and instructor.")
+        from . import recovery
+        before = recovery.snapshot(lesson)
         if (date is None) != (start_time is None):
             raise ScheduleError("Choose both a new date and time.")
         if date is not None:
@@ -395,26 +481,47 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
         lesson.vehicle = vehicle
         lesson.instructor = instructor
         lesson.status = Lesson.Status.BOOKED
-        if lesson.purpose == "test":
-            sync_test(lesson.learner, timezone.localdate(lesson.start))
+        lesson.proposed_start = None
+        lesson.proposed_end = None
+        lesson.proposed_instructor = None
+        lesson.proposed_vehicle = None
         lesson.disruption_reason = ""
         lesson.change_pending = True
+        lesson.recovery_due = recovery.deadline(lesson, now)
         lesson.save()
+        recovery.log(lesson, "Replacement offered", actor, before)
         return lesson
 
 
 @_busy_guard
-def cancel_lesson(*, lesson_id, school=False, reason="", now=None):
+def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None):
+    from . import recovery
     now = now or timezone.now()
     with transaction.atomic():
         try:
             lesson = Lesson.objects.select_for_update().get(pk=lesson_id)
         except Lesson.DoesNotExist:
             raise ScheduleError("Lesson not found.")
-        if lesson.purpose == "test" and lesson.status in ACTIVE_STATUSES:
-            record = lesson.learner.licence_record
-            if record.test_result == "pending" and record.test_date == timezone.localdate(lesson.start):
-                sync_test(lesson.learner, None)
+        if not school and lesson.status == "booked" and lesson.start > now:
+            weather.apply_forecast([lesson], now)
+            if lesson.weather_hold:
+                school = True
+                reason = "Weather hold"
+        # Withdrawing a pending proposal keeps the original confirmed booking intact.
+        if lesson.has_proposal and lesson.status == "booked" and not reason.startswith("Learner withdrawn"):
+            if school or lesson.change_pending:
+                lesson.change_pending = False
+                lesson.proposed_start = None
+                lesson.proposed_end = None
+                lesson.proposed_instructor = None
+                lesson.proposed_vehicle = None
+                lesson.recovery_due = None
+                lesson.save()
+                recovery.log(lesson, (reason or "Offer withdrawn")[:80], actor)
+                return lesson
+        if lesson.change_pending and lesson.status == "booked":
+            school = True
+            reason = reason or "Offer withdrawn"
         if school:
             if lesson.status not in ACTIVE_STATUSES:
                 raise ScheduleError("Only an active lesson can be released for school reasons.")
@@ -425,8 +532,18 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None):
                 required=True,
             )
             lesson.status = Lesson.Status.CANCELLED
+            lesson.change_pending = False
+            lesson.proposed_start = None
+            lesson.proposed_end = None
+            lesson.proposed_instructor = None
+            lesson.proposed_vehicle = None
+            lesson.recovery_due = None
+            lesson.outcome_review_needed = False
             lesson.disruption_reason = text
             lesson.save()
+            _clear_stale_test_date(lesson)
+            recovery.log(lesson, text[:80], actor)
+            recovery.fill_vacancy(lesson, now)
             return lesson
         if lesson.status != Lesson.Status.BOOKED:
             raise ScheduleError("Only a booked lesson can be cancelled.")
@@ -439,9 +556,25 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None):
             else Lesson.Status.LATE_CANCELLED
         )
         lesson.save()
+        _clear_stale_test_date(lesson)
         if lesson.status == Lesson.Status.LATE_CANCELLED:
             _finish_practice_course(lesson)
+        recovery.log(lesson, lesson.get_status_display(), actor)
+        recovery.fill_vacancy(lesson, now)
         return lesson
+
+
+def _clear_stale_test_date(lesson):
+    if lesson.purpose != "test":
+        return
+    record = getattr(lesson.learner, "licence_record", None)
+    if not record or record.test_result != "pending":
+        return
+    has_other = Lesson.objects.filter(
+        learner_id=lesson.learner_id, purpose="test", status__in=ACTIVE_STATUSES
+    ).exclude(pk=lesson.pk).exists()
+    if not has_other and record.test_date == timezone.localdate(lesson.start):
+        sync_test(lesson.learner, None)
 
 
 @_busy_guard
@@ -459,7 +592,7 @@ def save_training_draft(*, lesson_id, user, skill, note, now=None):
             raise PermissionDenied
         if lesson.purpose == Lesson.Purpose.TEST:
             raise ScheduleError("Use the RTO checklist for test notes.")
-        if lesson.status != Lesson.Status.BOOKED or lesson.start > now:
+        if lesson.change_pending or lesson.status != Lesson.Status.BOOKED or lesson.start > now:
             raise ScheduleError("Training notes are available from the start of a booked lesson until completion.")
         weather.apply_forecast([lesson], now, hours=hours)
         if getattr(lesson, "weather_hold", False):
@@ -495,7 +628,7 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
         try:
             lesson = (
                 Lesson.objects.select_for_update()
-                .select_related("instructor")
+                .select_related("instructor__profile", "learner")
                 .get(pk=lesson_id)
             )
         except Lesson.DoesNotExist:
@@ -503,21 +636,122 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
         instructor = Instructor.objects.filter(user=user).first()
         if instructor is None or lesson.instructor_id != instructor.pk:
             raise PermissionDenied
-        if lesson.status != Lesson.Status.BOOKED:
+        if lesson.learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ScheduleError("This learner has withdrawn. Use office outcome review instead.")
+        if lesson.change_pending or lesson.status != Lesson.Status.BOOKED:
             raise ScheduleError("Only a booked lesson can be completed once.")
         if lesson.purpose == "test":
             raise ScheduleError("Record the test outcome on the office licence form.")
         if now < lesson.end:
             raise ScheduleError("This lesson has not ended yet.")
+        profile = getattr(lesson.instructor, "profile", None)
         lesson.skill = clean_skill
         lesson.rating = rating_value
         lesson.note = clean_note
         lesson.status = Lesson.Status.COMPLETED
         lesson.completed_at = now
+        lesson.outcome_review_needed = False
+        lesson.resolved_by = user
+        lesson.instructor_rate_paise = getattr(profile, "hourly_paise", 0) or 0
         lesson.save()
         _finish_practice_course(lesson)
         TrainingDraft.objects.filter(lesson=lesson).delete()
+        from academy.operations import match_fines_for_lesson
+        match_fines_for_lesson(lesson)
         return lesson
+
+
+@_busy_guard
+def flag_lesson_for_review(*, lesson_id, user, reason, now=None):
+    now = now or timezone.now()
+    if role_of(user) != "instructor":
+        raise PermissionDenied
+    clean_reason = _clean_text(reason or "Learner did not attend", field_name="reason", max_length=200)
+    with transaction.atomic():
+        lesson = Lesson.objects.select_for_update().select_related("instructor").get(pk=lesson_id)
+        if lesson.instructor.user_id != user.pk:
+            raise PermissionDenied
+        if lesson.status != Lesson.Status.BOOKED or lesson.end > now:
+            raise ScheduleError("Only an ended booked lesson can be flagged for office review.")
+        lesson.outcome_review_needed = True
+        lesson.outcome_review_reason = clean_reason
+        lesson.save(update_fields=["outcome_review_needed", "outcome_review_reason", "updated_at"])
+        return lesson
+
+
+@_busy_guard
+def resolve_lesson_outcome(*, lesson_id, outcome, actor, skill="", rating=None, note="", now=None):
+    """Audited office resolution for overdue or stranded lesson outcomes."""
+    from . import recovery
+    now = now or timezone.now()
+    if role_of(actor) != "admin":
+        raise PermissionDenied
+    if outcome not in ("taught", "interrupted", "absent", "released"):
+        raise ScheduleError("Choose a valid outcome: taught, interrupted, absent, or released.")
+    with transaction.atomic():
+        lesson = (
+            Lesson.objects.select_for_update()
+            .select_related("instructor__profile", "learner", "vehicle")
+            .get(pk=lesson_id)
+        )
+        if lesson.status != Lesson.Status.BOOKED:
+            raise ScheduleError("Only a booked lesson can receive an office outcome.")
+        if lesson.start > now:
+            raise ScheduleError("This lesson has not started yet.")
+        clean_note = _clean_text(note, field_name="note", max_length=400, required=False)
+        if outcome == "taught":
+            if lesson.purpose == "test":
+                raise ScheduleError("Record the RTO test result on the learner's licence record.")
+            clean_skill = _clean_text(skill or "General driving", field_name="skill", max_length=100)
+            try:
+                rating_value = int(rating)
+            except (TypeError, ValueError):
+                raise ScheduleError("Choose a rating from 1 to 5.")
+            if not 1 <= rating_value <= 5:
+                raise ScheduleError("Choose a rating from 1 to 5.")
+            profile = getattr(lesson.instructor, "profile", None)
+            lesson.status = Lesson.Status.COMPLETED
+            lesson.skill = clean_skill
+            lesson.rating = rating_value
+            lesson.note = clean_note or "Resolved by office"
+            lesson.completed_at = now
+            lesson.outcome_review_needed = False
+            lesson.outcome_review_reason = ""
+            lesson.resolved_by = actor
+            lesson.instructor_rate_paise = getattr(profile, "hourly_paise", 0) or 0
+            lesson.save()
+            _finish_practice_course(lesson)
+            TrainingDraft.objects.filter(lesson=lesson).delete()
+            from academy.operations import match_fines_for_lesson
+            match_fines_for_lesson(lesson)
+            recovery.log(lesson, "Office outcome: taught", actor)
+            return lesson
+        if outcome == "interrupted":
+            lesson.outcome_review_needed = False
+            lesson.outcome_review_reason = ""
+            lesson.resolved_by = actor
+            recovery.flag(lesson, clean_note or "Lesson interrupted", now)
+            recovery.log(lesson, "Office outcome: interrupted", actor)
+            recovery.retry([lesson.pk], now=now, actor=actor)
+            return lesson
+        if outcome == "absent":
+            if lesson.purpose != "practice":
+                raise ScheduleError("Use release for trial or test no-shows so no paid credit is consumed.")
+            lesson.status = Lesson.Status.NO_SHOW
+            lesson.note = clean_note or "Learner absent (confirmed by office)"
+            lesson.outcome_review_needed = False
+            lesson.outcome_review_reason = ""
+            lesson.resolved_by = actor
+            lesson.save()
+            _finish_practice_course(lesson)
+            TrainingDraft.objects.filter(lesson=lesson).delete()
+            recovery.log(lesson, "Office outcome: learner absent", actor)
+            return lesson
+        lesson.outcome_review_needed = False
+        lesson.outcome_review_reason = ""
+        lesson.resolved_by = actor
+        lesson.save(update_fields=["outcome_review_needed", "outcome_review_reason", "resolved_by", "updated_at"])
+        return cancel_lesson(lesson_id=lesson.pk, school=True, reason=clean_note or "Released by office review", now=now, actor=actor)
 
 
 def test_check_stage(lesson, *, now=None, demo=False):
@@ -585,7 +819,7 @@ def save_test_checklist(
         instructor = Instructor.objects.filter(user=user).first()
         if instructor is None or lesson.instructor_id != instructor.pk:
             raise PermissionDenied
-        if lesson.status not in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED):
+        if lesson.change_pending or lesson.status not in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED):
             raise ScheduleError("Checklists are only available for booked or completed slots.")
         weather.apply_forecast([lesson], now, hours=hours)
         if getattr(lesson, "weather_hold", False):
@@ -666,6 +900,9 @@ def save_test_checklist(
             checklist.odometer_after_km = odometer_after
             checklist.has_issue = has_issue
             checklist.issue_note = clean_issue if has_issue else ""
+            if has_issue:
+                checklist.reviewed_at = None
+                checklist.reviewed_by = None
             checklist.post_test_submitted_at = now
 
             if has_issue and mark_outage:
@@ -701,8 +938,15 @@ def _record_outage(*, vehicle, reason, reported_by, ends_at, now):
     if existing is not None:
         outage = existing
         created = False
-        clean_reason = existing.reason or clean_reason
-        if outage.ends_at is None and ends_at is not None:
+        incoming_reason = clean_reason
+        clean_reason = existing.reason or incoming_reason
+        if existing.ends_at is not None and (ends_at is None or ends_at > existing.ends_at):
+            outage.ends_at = ends_at
+            if incoming_reason and incoming_reason not in existing.reason:
+                outage.reason = f"{existing.reason} · {incoming_reason}"[:200] if existing.reason else incoming_reason
+            outage.save(update_fields=["ends_at", "reason"])
+            clean_reason = outage.reason
+        elif outage.ends_at is None and ends_at is not None:
             outage.ends_at = ends_at
             outage.save(update_fields=["ends_at"])
     else:
@@ -729,7 +973,8 @@ def _record_outage(*, vehicle, reason, reported_by, ends_at, now):
         affected_ids = list(affected.values_list("pk", flat=True))
     if affected_ids:
         Lesson.objects.filter(pk__in=affected_ids).update(
-            status=Lesson.Status.NEEDS_RESCHEDULE, disruption_reason=disruption
+            status=Lesson.Status.NEEDS_RESCHEDULE, disruption_reason=disruption,
+            change_pending=False, recovery_due=None, updated_at=now,
         )
     impacted = list(
         Lesson.objects.filter(pk__in=affected_ids)
@@ -819,13 +1064,57 @@ def close_outage(*, outage_id, now=None):
             outage = VehicleOutage.objects.select_for_update().get(pk=outage_id)
         except VehicleOutage.DoesNotExist:
             raise ScheduleError("Outage not found.")
-        if outage.ends_at is not None:
+        if outage.ends_at is not None and outage.ends_at <= now:
             raise ScheduleError("This outage is already closed.")
         if now <= outage.starts_at:
             raise ScheduleError("The outage cannot close before it opens.")
         outage.ends_at = now
         outage.save()
         return outage
+
+
+@_busy_guard
+def add_instructor_block(*, instructor_id, starts_at, ends_at, reason, actor=None):
+    clean = _clean_text(reason or "Instructor unavailable", field_name="reason", max_length=200)
+    with transaction.atomic():
+        instructor = Instructor.objects.get(pk=instructor_id)
+        if ends_at is not None and ends_at <= starts_at:
+            raise ScheduleError("Block end time must be after start time.")
+        existing = (
+            InstructorBlock.objects.select_for_update()
+            .filter(instructor=instructor, starts_at__lte=ends_at if ends_at else starts_at)
+            .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=starts_at))
+            .first()
+        )
+        if existing:
+            if ends_at is None or (existing.ends_at and ends_at > existing.ends_at):
+                existing.ends_at = ends_at
+                existing.save(update_fields=["ends_at"])
+            return existing
+        return InstructorBlock.objects.create(
+            instructor=instructor,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            reason=clean,
+            created_by=actor if actor and actor.is_authenticated else None,
+        )
+
+
+@_busy_guard
+def close_instructor_block(*, block_id, now=None):
+    now = now or timezone.now()
+    with transaction.atomic():
+        block = InstructorBlock.objects.select_for_update().filter(pk=block_id).first()
+        if not block:
+            raise ScheduleError("Availability block not found.")
+        if block.ends_at is not None and block.ends_at <= now:
+            raise ScheduleError("This instructor is already back on duty.")
+        if now <= block.starts_at:
+            block.delete()
+            return block
+        block.ends_at = now
+        block.save(update_fields=["ends_at"])
+        return block
 
 
 @_busy_guard
@@ -857,7 +1146,7 @@ def mark_instructor_leave(*, instructor_id, date, reason="", now=None, actor=Non
                 status=Lesson.Status.BOOKED,
                 start__gte=day_start,
                 start__lt=day_end,
-                end__gt=now,
+                start__gt=now,
             )
             .values_list("pk", flat=True)
         )
@@ -865,6 +1154,7 @@ def mark_instructor_leave(*, instructor_id, date, reason="", now=None, actor=Non
             Lesson.objects.filter(pk__in=affected_ids).update(
                 status=Lesson.Status.NEEDS_RESCHEDULE,
                 disruption_reason=f"Instructor {instructor.code} on leave",
+                change_pending=False, recovery_due=None, updated_at=now,
             )
         impacted = list(
             Lesson.objects.filter(pk__in=affected_ids)
@@ -943,7 +1233,9 @@ def _lesson_display(lesson):
 
 
 def instructor_tasks(instructor, now):
-    assigned = Lesson.objects.filter(instructor=instructor).select_related("learner", "vehicle")
+    assigned = Lesson.objects.filter(
+        instructor=instructor, change_pending=False, outcome_review_needed=False
+    ).select_related("learner", "vehicle")
     notes = assigned.filter(status=Lesson.Status.BOOKED, end__lte=now).exclude(
         purpose=Lesson.Purpose.TEST
     )
@@ -998,6 +1290,7 @@ def summary(user):
     if upcoming is not None:
         result["next_lesson"] = _lesson_display(upcoming)
         result["next_booking"] = {
+            "pending": upcoming.change_pending,
             "start": upcoming.start,
             "learner": upcoming.learner.name,
             "vehicle": upcoming.vehicle.code,

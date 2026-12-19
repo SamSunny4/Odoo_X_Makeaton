@@ -131,7 +131,7 @@ def _callback_state(state):
     if ("name" in data and (not 2 <= len(data["name"]) <= 100 or contains_sensitive_id(data["name"]))
             or "phone" in data and not normalize_demo_phone(data["phone"])
             or "course_code" in data and data["course_code"] not in COURSES
-            or "preferred_time" in data and data["preferred_time"] not in ("Morning", "Afternoon")):
+            or "preferred_time" in data and data["preferred_time"] not in ("Morning", "Afternoon", "Evening")):
         return _new_state()
     return {"flow": state["flow"], "lead": data}
 
@@ -192,18 +192,20 @@ def _handle_callback_flow(
             )
         lead["course_code"] = code
         return (
-            f"Got it — {COURSES[code]['label']}. Do you prefer Morning or Afternoon lessons?",
+            f"Got it — {COURSES[code]['label']}. Do you prefer Morning, Afternoon, or Evening lessons?",
             {"flow": "cb_time", "lead": lead},
-            ["Morning", "Afternoon"],
+            ["Morning", "Afternoon", "Evening"],
         )
 
     if step == "cb_time":
         if "morn" in low:
             lead["preferred_time"] = "Morning"
-        elif "after" in low or "even" in low:
+        elif "even" in low:
+            lead["preferred_time"] = "Evening"
+        elif "after" in low:
             lead["preferred_time"] = "Afternoon"
         else:
-            return ("Please choose Morning or Afternoon.", state, ["Morning", "Afternoon"])
+            return ("Please choose Morning, Afternoon, or Evening.", state, ["Morning", "Afternoon", "Evening"])
         return (
             "Do you already hold a valid Learner's Licence (LL)?",
             {"flow": "cb_ll", "lead": lead},
@@ -351,7 +353,7 @@ PROMPTS = {
     "cb_name": ("What fictional name should I use?", ["Aarav Kulkarni"]),
     "cb_phone": ("What’s your 10-digit demo phone number starting with 000?", ["0000000817"]),
     "cb_course": ("Which course would you like?", [c["label"] for c in COURSES.values()]),
-    "cb_time": ("Would you prefer morning or afternoon lessons?", ["Morning", "Afternoon"]),
+    "cb_time": ("Would you prefer morning, afternoon, or evening lessons?", ["Morning", "Afternoon", "Evening"]),
     "cb_ll": ("Do you have a valid learner’s licence?", ["Yes, I have an LL", "No, need Form 2"]),
 }
 

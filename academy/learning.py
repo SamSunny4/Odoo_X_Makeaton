@@ -94,11 +94,20 @@ def learning(request, pk):
     if request.method == "POST":
         action = request.POST.get("action")
         if admin and action == "attendance":
+            if person.stage != Learner.Stage.ENROLLED or person.course_exit == Learner.Exit.WITHDRAWN:
+                messages.error(request, "Attendance applies only to active enrolled learners.")
+                return redirect("learn", pk)
             attendance = AttendanceForm(request.POST)
             if attendance.is_valid():
                 _, added = Attendance.objects.get_or_create(learner=person, **attendance.cleaned_data)
                 messages.info(request, "Attendance saved." if added else "Already counted for that day.")
                 return redirect("learn", pk)
+        elif admin and action == "remove_attendance":
+            entry_id = request.POST.get("entry_id", "")
+            if entry_id.isdecimal():
+                Attendance.objects.filter(learner=person, pk=int(entry_id)).delete()
+                messages.success(request, "Attendance entry removed.")
+            return redirect(reverse("learn", args=[pk]) + "#attendance")
         elif not admin and action == "quiz":
             answers = [request.POST.get(f"q{i}") for i in range(len(QUESTIONS))]
             if any(a not in ("0", "1", "2") for a in answers):
@@ -110,8 +119,11 @@ def learning(request, pk):
             return redirect(reverse("learn", args=[pk]) + "#test")
         elif not admin and action in ("share", "revoke"):
             if action == "share":
-                FamilyAccess.objects.update_or_create(learner=person, defaults={
-                    "token": uuid.uuid4(), "expires": timezone.now() + timedelta(days=7)})
+                if person.course_exit == Learner.Exit.WITHDRAWN:
+                    messages.error(request, "Cannot share progress after withdrawal.")
+                else:
+                    FamilyAccess.objects.update_or_create(learner=person, defaults={
+                        "token": uuid.uuid4(), "expires": timezone.now() + timedelta(days=7)})
             else:
                 FamilyAccess.objects.filter(learner=person).delete()
             return redirect(reverse("learn", args=[pk]) + "#family")
@@ -180,20 +192,32 @@ def portrait(request, pk):
 @require_POST
 def documents(request, pk):
     person = profile(request, pk)
+    if person.course_exit == Learner.Exit.WITHDRAWN:
+        messages.error(request, "This learner has withdrawn. Documents are read-only.")
+        return redirect(reverse("learn", args=[pk]) + "#documents")
     kind = request.POST.get("kind")
     if kind not in EnrolmentFile.Kind.values:
         raise Http404
     records = EnrolmentFile.objects.filter(learner=person, kind=kind)
     if request.POST.get("remove"):
-        records.delete()
-        messages.success(request, "File removed.")
+        if kind == EnrolmentFile.Kind.SIGNATURE:
+            messages.error(request, "Signed enrolment records cannot be deleted.")
+        else:
+            records.delete()
+            if kind in (EnrolmentFile.Kind.ID, EnrolmentFile.Kind.ADDRESS, EnrolmentFile.Kind.PHOTO):
+                from office.models import LicenceRecord
+                field = {"id": "id_seen", "address": "address_proof_seen", "photo": "photo_seen"}[kind]
+                LicenceRecord.objects.filter(learner=person).update(**{field: False})
+            messages.success(request, "File removed.")
     elif kind == "photo":
         try:
             save_photo(person, prepare_photo(request.FILES.get("proof")))
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
         else:
-            messages.success(request, "Passport photo updated.")
+            from office.models import LicenceRecord
+            LicenceRecord.objects.filter(learner=person).update(photo_seen=False)
+            messages.success(request, "Passport photo updated. Office will re-verify it.")
     elif kind == "signature":
         if (role_of(request.user) != "learner" or not request.POST.get("consent")
                 or request.POST.get("name", "").strip().casefold() != person.name.casefold()):
@@ -213,7 +237,10 @@ def documents(request, pk):
         else:
             EnrolmentFile.objects.update_or_create(learner=person, kind=kind, defaults={
                 "content": data, "mime": mime})
-            messages.success(request, "Private demo document saved.")
+            from office.models import LicenceRecord
+            field = "id_seen" if kind == "id" else "address_proof_seen"
+            LicenceRecord.objects.filter(learner=person).update(**{field: False})
+            messages.success(request, "Private demo document saved. Office will re-verify it.")
     return redirect(reverse("learn", args=[pk]) + "#documents")
 
 

@@ -6,7 +6,8 @@
         {% include "core/portrait.html" with student=lesson.learner assignment=lesson size="large" %}
         <strong>{{ lesson.learner.name }}</strong>
       </div>
-      {% if lesson.weather_hold %}<span class="flag warning">On hold</span>
+      {% if lesson.change_pending %}<span class="flag warning">Awaiting learner confirmation</span>
+      {% elif lesson.weather_hold %}<span class="flag warning">On hold</span>
       {% elif lesson.status == "booked" and lesson.end <= now %}
         {% if lesson.purpose != "test" %}<a href="{% url 'timetable:tasks' %}?lesson={{ lesson.pk }}#entry-{{ lesson.pk }}">Add lesson note</a>{% else %}<span class="flag">Test ended</span>{% endif %}
       {% elif lesson.status == "booked" and lesson.start <= now %}

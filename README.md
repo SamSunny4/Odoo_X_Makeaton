@@ -32,7 +32,9 @@ uv pip sync requirements.txt
 
 Open [the course list](http://127.0.0.1:8000/) or [sign in](http://127.0.0.1:8000/login/). The Django server must stay running for booking and other data changes.
 
-Each checkout generates its own secret key, SQLite database and random demo passwords. Open the corresponding local text file privately to sign in. Use separate browser profiles to see all roles at once. Keep these files out of Git, screenshots and chat.
+Each checkout generates its own secret key, SQLite database and random demo passwords. Open the corresponding local text file privately to sign in. Django’s development server runs a recovery check every minute. For a deployed server run one separate `python manage.py recover_schedule --watch` process. See [automatic recovery](docs/operations.md#automatic-recovery) for deadlines and credit rules.
+
+Use separate browser profiles to see all roles at once. Keep these files out of Git, screenshots and chat.
 
 | Account | Access | Password file |
 | --- | --- | --- |
@@ -40,6 +42,8 @@ Each checkout generates its own secret key, SQLite database and random demo pass
 | `coach_demo` | Instructor I01 | `.local/coach_demo.txt` |
 | `coach_demo_02` through `coach_demo_10` | Instructors I02 through I10 | `.local/<username>.txt` |
 | `learner_demo` | Demo Learner | `.local/learner_demo.txt` |
+
+For new accounts see [Instructor and walk-in account access](docs/operations.md#instructor-and-walk-in-account-access). The office issues a private invitation. The recipient verifies their phone and chooses a password.
 
 ### Update an existing checkout for learner photos
 
@@ -63,8 +67,8 @@ Run `seed_demo` again after updating a feature app. It calls `office.seed.seed(t
 Use separate browser profiles for the three roles. Check the CAR07 booking before presenting. Reseeding preserves the original dates. If the booking has passed, create another future lesson with Demo Learner, CAR07 and I01 during the morning shift.
 
 1. **Instructor** — Open **My schedule → Report vehicle issue → Full breakdown** on the future CAR07 lesson. Confirm the outage to test reassignment. **Send issue to office** alone leaves bookings unchanged.
-2. **Office** — Open the timetable and review the affected lesson. Confirm an eligible replacement. Try an overlapping booking for a different learner with the replacement vehicle to demonstrate conflict protection.
-3. **Learner** — Check the updated vehicle, acknowledge the change and confirm credits stayed the same. Open the [mock test](http://127.0.0.1:8000/academy/mock-test/) and the enrolled study guide.
+2. **Office** — Open the timetable and review the affected lesson. Review the automatic offer in **Schedule recovery**. Try an overlapping booking for a different learner with the replacement vehicle to demonstrate conflict protection.
+3. **Learner** — Check the updated vehicle, accept the offer and confirm credits stayed the same. Open the [mock test](http://127.0.0.1:8000/academy/mock-test/) and the enrolled study guide.
 4. **Office** — Open [Revenue](http://127.0.0.1:8000/revenue/), compare the daily and running views, inspect outstanding balances and export the selected period.
 
 ## Instructor workflow

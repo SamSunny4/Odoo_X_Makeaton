@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Activate or recover your account{% endblock %}
+{% block content %}
+<form method="post" class="panel sign-in">
+  {% csrf_token %}
+  <h1>Instructor and walk-in accounts</h1>
+  <p>Enter your school username and mobile number. {% if offline %}For this local demo, ask the office for a fresh invitation code. No SMS will be sent.{% else %}First time here? Enter the private code from the office. You can reset a password with a previously verified number.{% endif %}</p>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <p><label>Username <input name="username" autocomplete="username" maxlength="150" required></label></p>
+  <p><label>Registered mobile <input name="phone" type="tel" maxlength="20" autocomplete="tel" required></label></p>
+  <p><label>Invitation code <input name="invite" autocomplete="off" maxlength="64" {% if offline %}required{% endif %}></label></p>
+  <button class="btn">Verify phone</button>
+  <p><a href="{% url 'login' %}">Back to sign in</a></p>
+</form>
+{% endblock %}

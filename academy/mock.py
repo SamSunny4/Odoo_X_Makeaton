@@ -75,7 +75,14 @@ def access(request):
     person = None
     if role_of(request.user) == "learner":
         person = Learner.objects.filter(user=request.user).first()
-    return {"person": person, "enrolled": bool(person and person.stage == Learner.Stage.ENROLLED)}
+    return {
+        "person": person,
+        "enrolled": bool(
+            person
+            and person.stage == Learner.Stage.ENROLLED
+            and person.course_exit != Learner.Exit.WITHDRAWN
+        ),
+    }
 
 
 @never_cache

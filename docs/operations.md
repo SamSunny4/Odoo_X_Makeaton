@@ -6,9 +6,19 @@
 
 1. Submit **Request a callback** on the public page. The office sees a task due today. For a walk-in, use **Learners** to enter a lead and record its source.
 2. Search by name or phone. Check the warning for shared numbers. A matching verified registration can reuse the latest unconverted web enquiry from the same browser.
-3. Choose **Mark trial requested** and **Book free trial**, or enrol directly. A trial reserves a coach and vehicle without consuming paid credit. Use **Create student login** for an unlinked walk-in.
+3. Choose **Mark trial requested** and **Book free trial**, or enrol directly. A trial reserves a coach and vehicle without consuming paid credit. Use **Invite student** for an unlinked walk-in.
 4. Record the first payment in the learner record. The itemised bill separates school and government fees. The browser print dialog can save a PDF.
 5. Record pickup time before booking. Choose up to 60 minutes for travel. Increasing it after scheduling requires releasing upcoming bookings first.
+
+## Instructor and walk-in account access
+
+1. Open **Instructors → Add instructor**. Enter a unique mobile number, name, code and shift. For the offline demo use a fictional number like `0000007612`. A profile can exist without a usable number, but login setup requires one. For a walk-in learner, open their office record and choose **Invite student**.
+2. Copy the private invitation shown once on the record. Hand it to the recipient privately. It includes the setup address, username and a single-use code valid for 24 hours. No message is sent automatically. An instructor with code `I21` gets username `coach_i21`. A walk-in gets `student_<record ID>`.
+3. In a signed-out browser open **Sign in → Activate or recover an instructor or walk-in account**. Enter the invitation, username and phone. Request the verification code and set a personal password. Sign in with the username. In the local demo open a separate browser profile on the same computer and use **Show demo code**. In [Firebase mode](registration.md) the recipient requests an SMS.
+4. To replace a lost code, open the record and choose **Replace invitation** or **Issue reset code**. This invalidates the previous invitation and any unfinished setup. After first verification, Firebase users can recover with their username and verified phone alone. Offline recovery always requires a new invitation. Signed-in users can choose **Change password**.
+5. When an instructor leaves, clear **Active instructor** and save. Login and password access end immediately. Future lessons enter automatic recovery. Changing the instructor’s phone also revokes access. To restore access, activate the profile and issue a fresh invitation. The old password stays disabled.
+
+Existing demo credentials still work until changed. The local demo password files contain initial credentials only. Web-registered students continue using the separate phone-based registration and recovery flow.
 
 ## Learner and instructor workflows
 
@@ -34,7 +44,7 @@ Instructors have access while they have a booking for that learner marked **Book
 
 1. Open **My schedule → Apply for leave** or **Home → My leave**. Select one full day and optionally add a short reason. Submit a separate request for each date.
 2. Pending requests leave the timetable active. An instructor can withdraw their own pending request.
-3. Office staff open **Timetable → Leave requests** to check affected bookings before approving or declining. Approval blocks new bookings and flags affected lessons for reassignment. Declining leaves the timetable active.
+3. Office staff open **Timetable → Leave requests** to check affected bookings before approving or declining. Approval blocks new bookings and starts a replacement search for future lessons. Lessons already underway stay in place. Declining leaves the timetable active.
 4. The office can still mark leave directly. This also approves a pending request for the same instructor and date. Instructors can review decisions under **My leave**.
 
 ### Scheduling and training
@@ -43,14 +53,24 @@ Choose **My record → Preferred instructor → Save preference** to set a usual
 
 - **Learner** — Choose **Book a lesson** on Home. The next three feasible starts use shift availability, course duration, pickup time, vehicle eligibility, teaching skills and previous assignments. Use **My schedule → Upcoming → Manage lesson** to choose another time or review a cancellation. **Calendar** opens the weekly timetable and day picker. A move keeps the same reserved credit. Cancel at least three hours before the lesson to make the credit available again. Inside three hours, contact the office to move a lesson or acknowledge the one-credit cost to cancel. Returning a credit applies only to the same learner’s lesson balance.
 - **Instructor** — Open **Home** for the next assignment, tomorrow’s lessons and the number of unfinished tasks. Choose a date under **My schedule** for the daily list, or expand **Weekly timetable**. On the current day, **Show previous** reveals ended lessons. Past dates show all lessons automatically.
-- **Office** — Mark leave or report a vehicle outage. On the timetable, resolve one affected lesson or restore feasible bookings together. Batch recovery keeps start times and tries replacement coaches when needed. If a lesson cannot be placed, suggest another time or release the reservation without charging. Learners can acknowledge changes. The office sees unacknowledged changes and can contact learners manually.
+- **Office** — Open **Timetable → Schedule recovery** for pending replies, urgent follow-ups, unresolved days and the change history. Use **School cancellation** to return a credit. Use **Learner cancellation** only at the learner’s request under the usual three-hour rule.
+
+### Automatic recovery
+
+- Approving leave, reporting a full breakdown or changing a profile triggers a search for eligible cover. For a late or absent instructor, select **Instructor absent or late** on the affected lesson and verify that teaching has not begun. Use full-day leave if the instructor will miss other lessons.
+- The search checks the original time first and keeps the original vehicle when eligible. It considers the saved instructor, original instructor, practice history, shift, pickup, licence, vehicle documents and existing bookings. If needed, it tries later times that day, then the next seven days. RTO test offers keep the original time. The office handles other test changes.
+- Replacement offers reserve the same lesson. **My schedule** shows the proposed booking and the reply deadline. Accepting confirms the slot. Declining or missing the deadline releases the reservation without a late fee. Offers expire after 24 hours or at pickup or lesson start, whichever comes first. A new disruption invalidates the old reply. Learners without an account can reply by phone. Office staff record that decision in the pending list.
+- Unresolved lessons retry every minute and release without charge after 24 hours or at the original future start, whichever comes first. Interrupted lessons have 24 hours. Closing a vehicle outage or reversing leave retries affected unresolved lessons immediately. Existing offers and accepted changes stay in place. **Retry this day** only processes the listed lessons on that date.
+- **Practice waitlist** lets learners opt into a day. When a practice slot opens through cancellation, the first eligible learner with available credit, no practice booking that day and a compatible lesson length gets an offer. Joining uses no credit. An offer reserves one credit and removes that day’s entry. Declining passes the slot on if another learner qualifies.
+- Notifications and history are in the portal. The office sees a contact prompt within two hours of expiry and flags for two or more disrupted lessons per instructor in 30 days. No SMS or email is sent.
+- Local `runserver` runs the check every minute. In deployment run **one** `python manage.py recover_schedule --watch` worker alongside the web server, or schedule `python manage.py recover_schedule` once per minute. Apply migrations first. The worker must run for unattended retries, weather checks and deadline releases.
 
 ### Training notes and vehicle issues
 
 1. During a practical lesson or trial, open **My schedule → Training notes**. Enter observations, optionally select a skill and press **Save draft**. Save before leaving the page. A draft is visible only to the assigned instructor who wrote it.
 2. After the lesson, open [Tasks](http://127.0.0.1:8000/timetable/tasks/) and review the saved text. Confirm the skill and a rating from 1 to 5. **Save completion** shares the final note in the learner’s progress history and removes the draft. The next unfinished lesson opens automatically.
 3. Use **Report vehicle issue → Send issue to office** on a booked or completed lesson for a fault that needs review. Bookings stay in place. The office opens **Fleet → Vehicle issues awaiting review**, chooses the vehicle and selects **Mark as reviewed**. The report stays with the original vehicle even after reassignment.
-4. To remove a vehicle from service, use **Report vehicle issue → Full breakdown** on an upcoming or active booking. The separate breakdown button opens an outage and flags affected bookings for reassignment. Do not enter phone numbers or IDs in notes or reports.
+4. To remove a vehicle from service, use **Report vehicle issue → Full breakdown** on an upcoming or active booking. The separate breakdown button opens an outage and searches for replacements. Do not enter phone numbers or IDs in notes or reports.
 
 ### Weather holds
 
@@ -66,7 +86,7 @@ These are app defaults. Set `FIRSTGEAR_GUST_KMH` and `FIRSTGEAR_VISIBILITY_M` to
 
 - **Instructor or admin** — Open the affected day, select the alert, check local conditions and tick the confirmation before selecting **Allow this class**. An instructor can allow only an assigned lesson. An admin can allow any affected booking. The app records the account, role, time and conditions. A change to the lesson version or alert text requires another review.
 - **Learner** — Check the schedule for **Weather hold** or **Class allowed**. Learners cannot override a hold. The forecast warning remains visible after approval.
-- **While on hold** — Live training drafts and test checklist submissions are paused. Booking, vehicle allocation and credits stay in place. Staff can reschedule through the usual workflow. A temporary weather hold does not prevent recording an outcome after a lesson ends.
+- **While on hold** — Live training drafts and test checklist submissions are paused. Within three hours before the start, the worker searches for a replacement unless staff already approved the current conditions. Replacement searches skip known hazardous times. Started lessons require staff review.
 - **Missing data** — The schedule flags unavailable or incomplete forecasts. Known hazards in partial data still trigger holds. Missing data alone leaves bookings usable and requires a manual weather check. No automatic cancellation occurs.
 
 Signed-in screens poll for schedule changes, including weather alerts for today and tomorrow. Open the linked schedule to see the latest decision. These are in-app notices. No push, SMS or email is sent.

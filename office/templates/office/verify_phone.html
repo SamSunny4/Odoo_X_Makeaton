@@ -3,10 +3,10 @@
 {% block title %}Verify your phone{% endblock %}
 {% block content %}
 <section class="panel sign-in">
-  <span class="badge">{% if reset %}Password recovery{% else %}Student registration{% endif %}</span>
+  <span class="badge">{% if account_access %}Account access{% elif reset %}Password recovery{% else %}Student registration{% endif %}</span>
   <h1>Verify your phone</h1>
   <p>Mobile number ending in <strong>{{ last_four }}</strong> ·
-    <a href="{% if reset %}{% url 'office:forgot_password' %}{% else %}{% url 'office:register' %}{% endif %}">Change number</a></p>
+    <a href="{% if account_access %}{% url 'access' %}{% elif reset %}{% url 'office:forgot_password' %}{% else %}{% url 'office:register' %}{% endif %}">Change number</a></p>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if offline %}
     <p class="notice">Offline demo · No SMS sent.{% if demo_code %} Your test code is <strong>{{ demo_code }}</strong>.{% endif %}</p>
