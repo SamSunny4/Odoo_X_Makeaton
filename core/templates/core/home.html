@@ -11,11 +11,6 @@
       <a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a>
     {% else %}<time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }} · Pune</time>{% endif %}
   </header>
-  {% if role == "admin" %}
-  <div class="panel"><a href="{% url 'reports' %}">Performance &amp; payroll</a> · <a href="{% url 'operations' %}">Fuel, service &amp; fines</a> · <a href="{% url 'voice' %}">Import voice leads</a></div>
-  {% endif %}
-  {% if reminders and role != "learner" %}<section class="panel"><h2>Tomorrow's reminders</h2>
-  {% for item in reminders %}<p>{{ item.start|date:"H:i" }} · {{ item.get_purpose_display }} · {{ item.vehicle.code }} · {{ item.instructor.name }}{% if role != "learner" %} · {{ item.learner.name }}{% endif %}</p>{% endfor %}</section>{% endif %}
   {% if missing_profile %}
     <p class="panel warning">No {{ role }} record is linked to this account. Contact the school office.</p>
   {% else %}
@@ -47,10 +42,19 @@
         {% else %}Check with the office before pickup.{% endif %}
       </aside>
     {% endif %}
+    {% if role == "admin" %}<div class="office-overview">{% endif %}
     <section class="panel next-lesson">
       <div>
         <h2>Next confirmed lesson</h2>
-        <p>{{ schedule.next_lesson|default:"No upcoming lesson booked" }}</p>
+        {% with booking=schedule.next_booking %}
+          {% if booking %}
+            <p><time datetime="{{ booking.start|date:'c' }}">{{ booking.start|date:"D, j M" }} · {{ booking.start|time:"H:i" }}</time></p>
+            {% if role == "admin" %}<strong>{{ booking.learner }}</strong>{% endif %}
+            <small>Vehicle {{ booking.vehicle }} · Instructor {{ booking.instructor }}</small>
+          {% else %}
+            <p>No upcoming lesson booked</p>
+          {% endif %}
+        {% endwith %}
         {% if role == "learner" and reminders %}
           <small>Tomorrow · {{ reminders|length }} lesson{{ reminders|length|pluralize }} scheduled</small>
         {% endif %}
@@ -58,6 +62,20 @@
       <a class="btn" href="{% url 'timetable:day' %}">{% if role == "admin" %}Daily timetable{% else %}My schedule{% endif %} →</a>
     </section>
     {% if role == "admin" %}
+      {% if reminders %}
+        <section class="panel reminders">
+          <h2>Tomorrow's reminders <span>{{ reminders|length }}</span></h2>
+          <div class="reminder-list">
+            {% for item in reminders %}
+              <a href="{% url 'timetable:day' %}?date={{ item.start|date:'Y-m-d' }}#lesson-{{ item.pk }}">
+                <time datetime="{{ item.start|date:'c' }}">{{ item.start|date:"H:i" }}</time>
+                <span><strong>{{ item.learner.name }}</strong><small>{{ item.get_purpose_display }} · {{ item.instructor.name }}</small></span>
+                <span>{{ item.vehicle.code }}</span>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
       <div class="grid grid-3">
         <section class="panel">
           <h2>Learner records</h2>
@@ -104,6 +122,12 @@
           <a href="{% url 'timetable:instructors' %}">Manage instructors →</a>
         </section>
       </div>
+    </div>
+    <nav class="office-tools" aria-label="More office tools">
+      <a href="{% url 'reports' %}">Performance &amp; payroll</a>
+      <a href="{% url 'operations' %}">Fuel, service &amp; fines</a>
+      <a href="{% url 'voice' %}">Import voice leads</a>
+    </nav>
     {% elif role == "learner" %}
       <div class="grid">
         <section class="panel">

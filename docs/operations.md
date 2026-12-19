@@ -23,8 +23,34 @@
 ### Scheduling and training
 
 - **Learner** — Choose **Book a lesson** on Home. The next three feasible starts use shift availability, course duration, pickup time, vehicle eligibility, teaching skills and previous assignments. Use **My schedule → Upcoming → Manage lesson** to choose another time or review a cancellation. **Calendar** opens the weekly timetable and day picker. A move keeps the same reserved credit. Cancel at least three hours before the lesson to make the credit available again. Inside three hours, contact the office to move a lesson or acknowledge the one-credit cost to cancel. Returning a credit applies only to the same learner’s lesson balance.
-- **Instructor** — Check tomorrow’s reminders and the day view. Open the assigned learner’s progress history. After a practical lesson, save one skill, a rating from 1 to 5 and a practice note. Report a breakdown against an upcoming or active booking. On RTO test slots (`purpose="test"`), open **Test notes & vehicle check-in** to complete the safety/maneuver checklist, record test notes, update the vehicle odometer, and report any post-test vehicle issue.
+- **Instructor** — Open **Home** for the next assignment, tomorrow’s lessons and the number of unfinished tasks. Choose a date under **My schedule** for the daily list, or expand **Weekly timetable**. On the current day, **Show previous** reveals ended lessons. Past dates show all lessons automatically.
 - **Office** — Mark leave or report a vehicle outage. On the timetable, resolve one affected lesson or restore feasible bookings together. Batch recovery keeps start times and tries replacement coaches when needed. If a lesson cannot be placed, suggest another time or release the reservation without charging. Learners can acknowledge changes. The office sees unacknowledged changes and can contact learners manually.
+
+### Training notes and vehicle issues
+
+1. During a practical lesson or trial, open **My schedule → Training notes**. Enter observations, optionally select a skill and press **Save draft**. Save before leaving the page. A draft is visible only to the assigned instructor who wrote it.
+2. After the lesson, open [Tasks](http://127.0.0.1:8000/timetable/tasks/) and review the saved text. Confirm the skill and a rating from 1 to 5. **Save completion** shares the final note in the learner’s progress history and removes the draft. The next unfinished lesson opens automatically.
+3. Use **Report vehicle issue → Send issue to office** on a booked or completed lesson for a fault that needs review. Bookings stay in place. The office opens **Fleet → Vehicle issues awaiting review**, chooses the vehicle and selects **Mark as reviewed**. The report stays with the original vehicle even after reassignment.
+4. To remove a vehicle from service, use **Report vehicle issue → Full breakdown** on an upcoming or active booking. The separate breakdown button opens an outage and flags affected bookings for reassignment. Do not enter phone numbers or IDs in notes or reports.
+
+### Weather holds
+
+FirstGear checks booked lessons against the [Open-Meteo hourly forecast](https://open-meteo.com/en/docs) for Pune. The forecast represents the city, not individual pickup routes. It does not establish that a route is safe. Check actual local conditions and official restrictions before deciding whether a class can proceed.
+
+| Forecast signal in any hour overlapping the lesson | Default trigger |
+| --- | --- |
+| Thunderstorm or thunderstorm with hail | WMO code 95, 96 or 99 |
+| Storm risk | Heavy precipitation code 65, 67 or 82, or gusts at least 60 km/h |
+| Low visibility | Fog code 45 or 48, or visibility below 1,000 m |
+
+These are app defaults. Set `FIRSTGEAR_GUST_KMH` and `FIRSTGEAR_VISIBILITY_M` to positive whole numbers in the server environment and restart to adjust them. Forecast data covers seven days. Successful requests are cached for ten minutes. A failed request is retried on demand after one minute. Set `FIRSTGEAR_WEATHER=off` for disconnected demos.
+
+- **Instructor or admin** — Open the affected day, select the alert, check local conditions and tick the confirmation before selecting **Allow this class**. An instructor can allow only an assigned lesson. An admin can allow any affected booking. The app records the account, role, time and conditions. A change to the lesson version or alert text requires another review.
+- **Learner** — Check the schedule for **Weather hold** or **Class allowed**. Learners cannot override a hold. The forecast warning remains visible after approval.
+- **While on hold** — Live training drafts and test checklist submissions are paused. Booking, vehicle allocation and credits stay in place. Staff can reschedule through the usual workflow. A temporary weather hold does not prevent recording an outcome after a lesson ends.
+- **Missing data** — The schedule flags unavailable or incomplete forecasts. Known hazards in partial data still trigger holds. Missing data alone leaves bookings usable and requires a manual weather check. No automatic cancellation occurs.
+
+Signed-in screens poll for schedule changes, including weather alerts for today and tomorrow. Open the linked schedule to see the latest decision. These are in-app notices. No push, SMS or email is sent.
 
 ## Licence and teaching
 
@@ -36,14 +62,14 @@
 
 ### Instructor test checklist & post-test vehicle check-in
 
-Instructors have a dedicated **Test notes & vehicle check-in** screen at `/timetable/lessons/<lesson_id>/test-check/` (`timetable:test_check`), linked from the instructor schedule (`/timetable/`).
+Instructors have a dedicated **Test notes & vehicle check-in** screen at `/timetable/lessons/<lesson_id>/test-check/` (`timetable:test_check`), linked from **My schedule** and **Tasks**. Regular training notes do not record the odometer.
 
 - **Timing gates (normal mode):**
   - **Before the test** (`now < start`): checklist is locked until the test begins.
   - **During the test** (`start ≤ now < end`): unlocks **1. During test · Checklist & notes** (6 vehicle & safety checkboxes, 4 driving test maneuver checkboxes, and short `notes`). Saving notes does not require an odometer reading.
   - **After the test** (`now ≥ end`): unlocks **2. After test · Vehicle odometer & issues**. Submitting advances `VehicleProfile.odometer_km` (rejects rollbacks below the current or start reading) and optionally records a vehicle issue (`has_issue` + `issue_note`).
 - **Issue & outage handling:** Reporting an issue saves it on `TestChecklist` for the office to review on `/timetable/fleet/<id>/`. Checking **Take vehicle out of service now** also opens a `VehicleOutage` and flags affected future bookings for reassignment.
-- **Demo mode:** Toggle **Demo: show checklist** on `/timetable/` (`?demo_check=1`) or click **Demo: unlock checklist** on the checklist page (`?demo=1`) to unlock both stages early — including on a practice lesson when no RTO test is scheduled yet. Entries saved via demo mode are tagged `Demo` on the admin vehicle page. Demo mode only relaxes the timing and slot-type gate; authentication, instructor ownership, free-text ID guards (`clean_free_text`), file-upload rejection, and odometer rollback checks remain enforced.
+- **Demo mode:** Select **Preview test checklist in demo mode** on `/timetable/` (`?demo_check=1`) or click **Demo: unlock checklist** on the checklist page (`?demo=1`) to unlock both stages early — including on a practice lesson when no RTO test is scheduled yet. Entries saved via demo mode are tagged `Demo` on the admin vehicle page. Demo mode only relaxes the timing and slot-type gate; authentication, instructor ownership, free-text ID guards (`clean_free_text`), file-upload rejection, and odometer rollback checks remain enforced.
 - **Admin review:** Submitted checklists, odometer deltas (`before → after km`), notes, issues, outage badges, and `Demo` tags appear under **Instructor test checklists & reported issues** on `/timetable/fleet/<id>/`. The official pass/fail RTO outcome is still recorded by the office on the learner’s licence form.
 
 Run the checklist tests with `.\.venv\Scripts\python.exe manage.py test timetable.tests.TestChecklistTests`.

@@ -42,6 +42,7 @@
         <p>If the school needs to move a lesson, your credit stays reserved for the replacement.</p>
       </details>
     </section>
+    {% include "timetable/weather_status.html" %}
     <nav class="schedule-tabs" aria-label="Schedule views">
       <a href="{% url 'timetable:day' %}" {% if not request.GET.date %}aria-current="page"{% endif %}>Upcoming</a>
       <a href="?date={{ today|date:'Y-m-d' }}" {% if request.GET.date %}aria-current="page"{% endif %}>Calendar</a>

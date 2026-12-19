@@ -18,11 +18,7 @@
     }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      const isLanding = document.body && document.body.classList.contains("landing");
-      metaTheme.setAttribute(
-        "content",
-        next === "dark" ? (isLanding ? "#1a1d20" : "#070c17") : (isLanding ? "#3c4044" : "#0f1d38")
-      );
+      metaTheme.setAttribute("content", getComputedStyle(root).getPropertyValue("--bg").trim());
     }
     const buttons = document.querySelectorAll("[data-theme-toggle]");
     buttons.forEach((btn) => {

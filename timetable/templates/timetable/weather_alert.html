@@ -1,0 +1,19 @@
+{% if lesson.weather_alert %}
+  <aside class="weather-alert warning">
+    <strong>{% if lesson.weather_hold %}Weather hold{% else %}Class allowed{% endif %}</strong>
+    <div>{{ lesson.weather_alert }}</div>
+    {% if lesson.weather_override %}
+      <div>Allowed by {{ lesson.weather_override.role }} · {{ lesson.weather_override.allowed_at|date:"j M, H:i" }}</div>
+    {% elif role == "instructor" or role == "admin" %}
+      <form method="post" action="{% url 'timetable:allow_weather' lesson.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
+        <input type="hidden" name="conditions" value="{{ lesson.weather_alert }}">
+        <label><input required type="checkbox" name="reviewed" value="yes"> I checked local conditions for this class.</label>
+        <button class="btn" type="submit">Allow this class</button>
+      </form>
+    {% else %}
+      <div>Wait for your instructor or the office to confirm before travelling.</div>
+    {% endif %}
+  </aside>
+{% endif %}

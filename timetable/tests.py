@@ -13,7 +13,7 @@ from core.models import Instructor, Learner, Vehicle
 
 from . import fleet
 from . import seed as timetable_seed
-from . import services
+from . import services, weather
 from .models import (
     InstructorLeave,
     InstructorProfile,
@@ -24,6 +24,7 @@ from .models import (
     VehicleIssue,
     VehicleOutage,
     VehicleProfile,
+    WeatherOverride,
 )
 
 
@@ -1012,6 +1013,107 @@ class TimetableViewTests(TestCase):
         self.assertContains(release, "without charging")
         lesson.refresh_from_db()
         self.assertEqual(lesson.status, Lesson.Status.CANCELLED)
+
+    def test_weather_thresholds_and_overlapping_hours(self):
+        lesson = self.make_lesson(clock=time(7, 30))
+        first = datetime.combine(self.future_day(), time(7))
+        second = first + timedelta(hours=1)
+        with self.settings(WEATHER_VISIBILITY_M=1000, WEATHER_GUST_KMH=60):
+            for value, expected in [
+                ((0, 1000, 59), ""),
+                ((0, 999, 20), "Low visibility"),
+                ((45, 1200, 10), "fog"),
+                ((95, 5000, 32), "Thunderstorm"),
+                ((99, 2000, 34), "hail"),
+                ((82, 1500, 35), "heavy rain"),
+                ((2, 1800, 60), "Storm risk"),
+            ]:
+                with self.subTest(value=value):
+                    hours = {first: (1, 4000, 10), second: value}
+                    alert, incomplete = weather.conditions(lesson, hours)
+                    self.assertFalse(incomplete)
+                    self.assertEqual(bool(alert), bool(expected))
+                    self.assertIn(expected, alert)
+            self.assertEqual(weather.conditions(lesson, {}), ("", True))
+            partial = {first: (95, None, 40)}
+            self.assertEqual(weather.conditions(lesson, partial), ("Thunderstorm", True))
+
+    @patch("timetable.weather.forecast")
+    def test_weather_decisions_require_authority_and_match_the_reviewed_forecast(self, forecast):
+        lesson = self.make_lesson()
+        other = self.make_lesson(self.peer, self.i02, self.car["CAR01"])
+        hour = datetime.combine(self.future_day(), time(7))
+        forecast.return_value = {hour: (95, 500, 36)}
+        url = reverse("timetable:allow_weather", args=[lesson.pk])
+        day = reverse("timetable:day") + f"?date={self.future_day()}"
+        self.client.force_login(self.learner_user)
+        learner = self.client.get(day)
+        self.assertContains(learner, "Weather hold")
+        self.assertNotContains(learner, "Allow this class")
+        self.assertContains(self.client.get(reverse("schedule_updates")), "Weather hold")
+        payload = {
+            "reviewed": "yes", "version": lesson.updated_at.isoformat(),
+            "conditions": "Thunderstorm · Low visibility (500 m)",
+        }
+        for user in (self.learner_user, self.other_coach_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(url, payload).status_code, 403)
+        self.client.force_login(self.coach_user)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertContains(self.client.get(day), "Allow this class")
+        for field in ("version", "conditions", "reviewed"):
+            self.client.post(url, {**payload, field: ""})
+        self.assertFalse(WeatherOverride.objects.exists())
+        self.client.post(url, payload)
+        decision = WeatherOverride.objects.get()
+        self.assertEqual(decision.allowed_by, self.coach_user)
+        self.assertContains(self.client.get(day), "Allowed by instructor")
+        self.client.force_login(self.learner_user)
+        self.assertContains(self.client.get(day), "Class allowed")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(day), "Allow this class", count=1)
+        forecast.return_value = {hour: (99, 200, 40)}
+        self.assertContains(self.client.get(day), "Allow this class", count=2)
+        self.client.post(url, payload)
+        self.assertEqual(WeatherOverride.objects.count(), 1)
+        payload["conditions"] = "Thunderstorm with hail · Low visibility (200 m)"
+        self.client.post(url, payload)
+        self.assertTrue(WeatherOverride.objects.filter(allowed_by=self.admin, role="admin").exists())
+        self.assertFalse(WeatherOverride.objects.filter(lesson=other).exists())
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+        lesson.start += timedelta(minutes=5)
+        lesson.save()
+        self.assertContains(self.client.get(day), "Allow this class", count=2)
+
+    @patch("timetable.weather.forecast")
+    def test_weather_hold_blocks_live_training_until_review(self, forecast):
+        lesson = self.make_lesson()
+        hour = datetime.combine(self.future_day(), time(7))
+        forecast.return_value = {hour: (95, 3000, 10)}
+        data = dict(lesson_id=lesson.pk, user=self.coach_user, now=lesson.start, skill="", note="Steering")
+        with self.assertRaisesMessage(services.ScheduleError, "Weather hold"):
+            services.save_training_draft(**data)
+        self.client.force_login(self.admin)
+        self.client.post(reverse("timetable:allow_weather", args=[lesson.pk]), {
+            "reviewed": "yes", "version": lesson.updated_at.isoformat(), "conditions": "Thunderstorm",
+        })
+        services.save_training_draft(**data)
+        self.assertEqual(TrainingDraft.objects.get().note, "Steering")
+
+    @patch("timetable.weather.urlopen", side_effect=TimeoutError())
+    def test_weather_outage_is_visible_and_retries_are_cached(self, fetch):
+        self.make_lesson()
+        self.client.force_login(self.coach_user)
+        from django.core.cache import cache
+        cache.delete(weather.CACHE_KEY)
+        self.addCleanup(cache.delete, weather.CACHE_KEY)
+        with self.settings(WEATHER_ENABLED=True):
+            for _ in range(2):
+                page = self.client.get(reverse("timetable:day"), {"date": self.future_day()})
+                self.assertContains(page, "Pune forecast unavailable")
+                self.assertNotContains(page, "Allow this class")
+            fetch.assert_called_once()
 
     def test_training_notes_are_private_and_carry_into_completion(self):
         lesson = self.make_lesson()

@@ -15,10 +15,10 @@
 .mock-actions,.mock-score{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
 .mock .primary{margin-left:auto;cursor:pointer}
 #mock-prev{font:inherit;color:inherit;background:none;border:0;font-weight:700;cursor:pointer;padding:.6rem}
-.mock-score{background:#272c30;color:white;border-radius:1rem;padding:1rem 1.5rem}
-.mock-score strong{font-size:3.5rem;letter-spacing:-.06em;color:#ffab81}
+.mock-score{background:var(--surface-alt);color:var(--text);border-radius:1rem;padding:1rem 1.5rem}
+.mock-score strong{font-size:3.5rem;letter-spacing:-.06em;color:var(--accent-ink)}
 .mock-score h2{margin:0 0 .25rem}
-.mock-score a{color:white;text-decoration:underline}
+.mock-score a{color:var(--accent-ink);text-decoration:underline}
 .mock header p a,.mock-review a{color:var(--accent-ink);text-decoration:underline}
 .mock-access{margin:1rem 0 2rem}
 .mock-access h2{margin-top:0}

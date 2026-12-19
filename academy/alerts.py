@@ -6,6 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from core.roles import ROLES, require_role, role_of
+from timetable import weather
 from timetable.models import Lesson
 
 
@@ -36,5 +37,19 @@ def updates(request):
         notices.append(f"Changed lessons to confirm ({changed})")
     if due and role != "admin":
         notices.append(f"Tomorrow’s lessons ({due})")
-    # Send only a change marker and counts, never personal or booking details.
-    return JsonResponse({"notice": " · ".join(notices), "revision": str(hash(tuple(rows)))})
+    # Only the affected date and forecast are needed to link to the scoped schedule.
+    check = weather.apply_forecast(
+        lessons.filter(status="booked", start__date__lte=tomorrow).only(
+            "start", "end", "status", "updated_at"
+        ), now,
+    )
+    alert_date = None
+    if check and check["alerts"]:
+        event = (check["holds"] or check["alerts"])[0]
+        local = timezone.localtime(event.start)
+        alert_date = local.date().isoformat()
+        status = "Weather hold" if event.weather_hold else "Class allowed"
+        notices.insert(0, f"{status} · {local:%d %b %H:%M} · {event.weather_alert}")
+    return JsonResponse({
+        "notice": " · ".join(notices), "revision": str(hash(tuple(rows))), "weather_date": alert_date,
+    })

@@ -1,6 +1,7 @@
 """FirstGear local demo. Use a separate database and keys in each checkout."""
 import os
 import secrets
+import sys
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -93,6 +94,11 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "en-in"
 TIME_ZONE = "Asia/Kolkata"
+
+# No external requests during the test suite. Forecast tests inject hourly data.
+WEATHER_ENABLED = "test" not in sys.argv and os.environ.get("FIRSTGEAR_WEATHER", "on") != "off"
+WEATHER_VISIBILITY_M = int(os.environ.get("FIRSTGEAR_VISIBILITY_M", "1000"))
+WEATHER_GUST_KMH = int(os.environ.get("FIRSTGEAR_GUST_KMH", "60"))
 USE_I18N = True
 USE_TZ = True
 

@@ -9,6 +9,7 @@ Preview everything at once:
 | Asset | Purpose / status |
 | --- | --- |
 | `icon-192.png`, `icon-512.png`, `icon-512-maskable.png`, `apple-touch-icon.png` | Active PWA app icons (`#3C4044` / `#FD7B41` / `#EDBF9B`) used by `/manifest.webmanifest` and iOS Safari |
+| `lesson-car.webp` | Decorative learner car on instructor, learner and office dashboards |
 | `firstgear-favicon.svg` | Active browser tab favicon loaded by `templates/base.html` |
 | `firstgear-fleet-banner.jpg` | Active photorealistic car + scooter photo on the landing page showcase |
 | `firstgear-lesson-scene.jpg` | Active photorealistic right-hand-drive lesson cabin photo on the landing page showcase |

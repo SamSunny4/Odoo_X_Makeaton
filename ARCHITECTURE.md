@@ -97,6 +97,10 @@ erDiagram
     Vehicle ||--o{ VehicleOutage : "outages"
     Vehicle ||--o{ ServiceLog : "maintenance"
     Vehicle ||--o{ Lesson : "assigned"
+    Lesson ||--o| TrainingDraft : "private observations"
+    Lesson ||--o{ WeatherOverride : "reviewed forecast"
+    Vehicle ||--o{ VehicleIssue : "office review"
+    Lesson |o--o{ VehicleIssue : "reported during"
     Lesson ||--o| TestChecklist : "post-test check"
     VehicleOutage |o--o{ TestChecklist : "triggered"
 ```
@@ -107,6 +111,13 @@ erDiagram
 - A paid lesson uses a credit. Free trials and test-car reservations occupy time without spending paid lesson credits. Slot checks cover shifts, leave, pickup time, learner availability, vehicle eligibility, outages and conflicting reservations. See [school operations](docs/operations.md) for cancellation and recovery rules.
 - Charge and payment amounts use integer paise. Unique request keys protect against duplicate submissions. Each learner can have one initial charge. Extra charges and additional credits are recorded together. Payment recording rejects overpayment.
 - Licence reminders use calendar months and clamp the day to the final valid day of the target month.
+
+### Weather and instructor workflow
+
+- [Weather service](timetable/weather.py) requests only fixed Pune coordinates, local timezone, forecast duration and hourly forecast fields from Open-Meteo. It sends no booking data. Django caches the hourly series and annotates role-scoped bookings for each local hour intersecting the lesson. The schedule poll checks today and tomorrow.
+- A hold is computed separately from the booking status. The [override endpoint](timetable/views.py) checks staff permissions, the submitted lesson version and current alert text under a database transaction. Live notes and checklist writes recheck the decision server-side. See [weather holds](docs/operations.md#weather-holds) for thresholds, caching and offline behaviour.
+- Training drafts stay separate from shared progress until completion. Vehicle issues also stay separate from outages. Reports retain the vehicle and reporting instructor when the office moves a booking.
+- [Mobile table enhancement](static/core/mobile.js) uses existing column labels and preserves the original forms, controls and links. Without JavaScript, wide tables remain scrollable.
 
 ### Revenue data flow
 

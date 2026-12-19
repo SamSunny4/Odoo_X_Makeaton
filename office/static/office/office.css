@@ -33,10 +33,10 @@
 .office-table th { background: var(--surface-alt); color: var(--text); font-weight: 650; white-space: nowrap; }
 .office-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .office-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
-.office-btn-secondary { background: var(--secondary); text-decoration: none; }
+.office-btn-secondary { background: var(--secondary); color: white; text-decoration: none; }
 .office-btn-secondary:hover { background: var(--secondary-hover); }
 .office-btn-sm { padding: .38rem .65rem; font-size: .85rem; }
-.office-btn-danger { background: #b91c1c; }
+.office-btn-danger { background: var(--danger-solid); color: white; }
 .office-btn-danger:hover { background: #991b1b; }
 .office-meta { color: var(--muted); font-size: .9rem; margin: .25rem 0 0; }
 .office-kpi { margin: 0; font-size: 1.45rem; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -50,8 +50,8 @@
   margin-left: .35rem;
   padding: .05rem .45rem;
   border-radius: 999px;
-  background: #d97706;
-  color: #ffffff;
+  background: var(--warn-bg);
+  color: var(--warn-text);
   font-size: .78rem;
   font-weight: 750;
   vertical-align: middle;

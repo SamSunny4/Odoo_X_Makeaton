@@ -13,6 +13,7 @@
     <button class="quiet" type="submit">Go</button>
   </form>
 </header>
+{% include "timetable/weather_status.html" %}
 {% if on_leave_selected_day %}<p class="notice-line warning" role="status">You’re on leave on {{ selected_date|date:"j M" }}. Check any remaining bookings with the office.</p>{% endif %}
 {% if summary.unresolved %}<p class="notice-line warning" role="status">{{ summary.unresolved }} lesson{{ summary.unresolved|pluralize }} awaiting rescheduling. Check with the office before pickup.</p>{% endif %}
 {% if demo_check %}

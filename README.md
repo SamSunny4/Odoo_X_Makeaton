@@ -18,7 +18,7 @@ FirstGear is a local driving school management app for Pune. Office staff, instr
 
 ## Start a checkout
 
-Use PowerShell from the checkout root with Python 3.13 and uv installed. Install from the committed pins in each new checkout. Once installed, Django runs offline.
+Use PowerShell from the checkout root with Python 3.13 and uv installed. Install from the committed pins in each new checkout. The school records work offline. The optional [weather check](docs/operations.md#weather-holds) uses the internet for Pune forecasts. To avoid forecast requests, set `$env:FIRSTGEAR_WEATHER = "off"` before starting Django.
 
 ```powershell
 uv venv --python 3.13
@@ -46,10 +46,14 @@ Run `seed_demo` again after updating a feature app. It calls `office.seed.seed(t
 
 Use separate browser profiles for the three roles. Check the CAR07 booking before presenting. Reseeding preserves the original dates. If the booking has passed, create another future lesson with Demo Learner, CAR07 and I01 during the morning shift.
 
-1. **Instructor** — Report the CAR07 breakdown against the future lesson.
+1. **Instructor** — Open **My schedule → Report vehicle issue → Full breakdown** on the future CAR07 lesson. Confirm the outage to test reassignment. **Send issue to office** alone leaves bookings unchanged.
 2. **Office** — Open the timetable and review the affected lesson. Confirm an eligible replacement. Try an overlapping booking for a different learner with the replacement vehicle to demonstrate conflict protection.
 3. **Learner** — Check the updated vehicle, acknowledge the change and confirm credits stayed the same. Open the [mock test](http://127.0.0.1:8000/academy/mock-test/) and the enrolled study guide.
 4. **Office** — Open [Revenue](http://127.0.0.1:8000/revenue/), compare the daily and running views, inspect outstanding balances and export the selected period.
+
+## Instructor workflow
+
+Use **Home** to find the next pickup, **My schedule** for training notes and weather alerts, and **Tasks** to review lesson drafts and RTO checklists. See [school operations](docs/operations.md#training-notes-and-vehicle-issues) and the [mobile interface](docs/interface.md#phone-layouts).
 
 ## Optional tools
 

@@ -1,12 +1,12 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'timetable/week.css' %}">
+<link rel="stylesheet" href="{% static 'timetable/week.css' %}?v=2">
 <section class="week" aria-label="Weekly timetable">
   <header>
     <div>
       {% with last_day=week.days|last %}
         <h2>{{ week.days.0|date:"j M" }}{% if last_day != week.days.0 %} – {{ last_day|date:"j M Y" }}{% else %} {{ week.days.0|date:"Y" }}{% endif %}</h2>
       {% endwith %}
-      <small>Weekly timetable · IST · Select a lesson for details</small>
+      <small>Weekly timetable · IST<span> · Select a lesson for details</span><span class="day-key"> · Lessons per day</span></small>
     </div>
     <nav aria-label="Week navigation">
       <a href="{% querystring date=week.previous.isoformat %}">← Previous</a>
@@ -14,6 +14,14 @@
       <a href="{% querystring date=week.next.isoformat %}">Next →</a>
     </nav>
   </header>
+  <nav class="week-days" aria-label="Select a day">
+    {% for day, items in week.by_day.items %}
+      <a href="{% querystring date=day.isoformat %}" {% if day == selected_date %}aria-current="date"{% endif %}
+         aria-label="{{ day|date:'l, j F' }}, {{ items|length }} lesson{{ items|length|pluralize }}">
+        {{ day|date:"D" }}<strong>{{ day|date:"j" }}</strong><small>{{ items|length }}</small>
+      </a>
+    {% endfor %}
+  </nav>
   <div class="week-scroll" role="region" tabindex="0" aria-label="Lessons by time and day">
     <table aria-label="Weekly timetable">
       <thead><tr>

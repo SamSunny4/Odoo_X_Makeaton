@@ -17,10 +17,31 @@ FirstGear is installable on **Android Chrome, iOS Safari (Add to Home Screen), a
 
 On desktop Chrome/Edge, visit `http://127.0.0.1:8000/` and click **Install app** in the top navbar. Real phones require **HTTPS** (or `localhost`) for service worker activation and installation.
 
-### Mobile UI & Dark Mode
-- **Dark / Light toggle:** Top-right **Dark / Light** button on every page ([static/core/theme.js](../static/core/theme.js)), persisted in `localStorage` (`fg-theme`) with a pre-paint initializer in [templates/base.html](../templates/base.html) to avoid flash on reload. Also syncs `<meta name="theme-color">`.
-- **Two coordinated themes:**
-  - **Public landing & registration (`body.landing`):** `#DDDCDB` stone, `#FD7B41` orange, `#EDBF9B` peach, and `#3C4044` charcoal (with dark-mode variants in [office/static/office/landing.css](../office/static/office/landing.css)).
-  - **Internal dashboards:** Royal Cobalt / Midnight Navy / Sky Blue tokens in [static/core/base.css](../static/core/base.css) shared by `revenue.css`, `office.css`, `timetable.css`, `fleet.css`, and `week.css`.
-- **Mobile layout (`≤ 48rem`):** Fixed bottom tab bar for signed-in roles (Admin: Home, Timetable, Learners, Fleet, Revenue; Instructor: Home, Schedule; Learner: Home, Schedule, Progress, Record), `viewport-fit=cover` safe-area insets, `16px` inputs (prevents iOS Safari auto-zoom), and `44px` minimum tap targets.
+### Appearance
+
+The sun or moon button in the header switches the entire site between dark and light mode. FirstGear initially follows the system preference. [The theme script](../static/core/theme.js) saves an explicit selection in local storage under `fg-theme` and updates the mobile browser colour. [The base template](../templates/base.html) applies the selection before the page paints.
+
+[Shared styles](../static/core/base.css) define the colour palette, locally hosted Manrope font, rounded panels and navigation. Public pages, registration, sign-in and all three workspaces use the same variables.
+
+- **Dark mode** uses a near-black background (`#0a0a0b`), charcoal panels and lighter inset rows.
+- **Light mode** uses a warm ivory background (`#f8f7f4`), white panels and subtle borders.
+- **Controls and charts** use orange for primary actions and the current tab. Use `--accent-ink` for text links and `--on-accent` for text on an orange button. Mint, violet and gold distinguish chart series.
+- **Home screens** use a decorative [learner car](../static/brand/lesson-car.webp) beside the next lesson. The booking details identify the actual vehicle. On the office dashboard, select a reminder to open the matching lesson in tomorrow’s timetable.
+
 - **Landing page sections & photography:** Photorealistic hero (`office/static/office/firstgear-pune-real.jpg`), **Real roads, calm training** 2-card showcase (`firstgear-fleet-banner.jpg`, `firstgear-lesson-scene.jpg`), followed by redesigned **Choose your course** cards with tier badges, metadata chips, and checkmark inclusions. Preview all brand assets at **`http://127.0.0.1:8000/static/brand/preview.html`**.
+
+### Phone layouts
+
+At widths up to 48 rem, use the bottom tabs to switch screens. The top bar keeps the theme switch and, when supported, the install button as icons. The bottom tabs move out of the way while typing in a text field. Tap outside the field to restore them.
+
+| Account | Bottom tabs |
+| --- | --- |
+| Instructor | Home, Schedule, Tasks |
+| Learner | Home, Schedule, Learn, Progress, Record |
+| Admin | Home, Timetable, Learners, Fleet, Revenue |
+
+- **Schedule** — Instructors can pick a date or expand the week. The current training form moves ahead of the calendar on small screens. Learners and admins see a seven-day selector with lesson counts. Admins can expand **Choose a day & filter lessons** to change the date or limit the list.
+- **Tables** — Most wide lists with plain column headings become labelled rows on phones. Complex tables keep their own scroll area. The full desktop week grid stays available on larger screens.
+- **Weather** — Open the alert for the affected booking. Only an admin or the assigned instructor can confirm local conditions and allow a class. See [weather holds](operations.md#weather-holds).
+
+For a mobile smoke test, check 320, 390 and 430 CSS pixels, then rotate to landscape. Open the menu, toggle the theme, type a note, expand vehicle reporting and check that the last action scrolls above the tabs. Verify learner booking controls and the office timetable filters separately. Browser emulation checks layout and touch interactions. Physical devices are still needed to verify the native keyboard, install prompts and safe-area insets.

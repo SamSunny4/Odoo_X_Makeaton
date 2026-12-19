@@ -3,7 +3,7 @@
 .fleet-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
 .fleet-header h1 { margin: 0; }
 .fleet-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
-.fleet-btn-secondary { background: var(--secondary); text-decoration: none; }
+.fleet-btn-secondary { background: var(--secondary); color: white; text-decoration: none; }
 .fleet-btn-secondary:hover { background: var(--secondary-hover); }
 .fleet-btn-sm { padding: .4rem .7rem; font-size: .88rem; }
 .fleet-meta { color: var(--muted); font-size: .9rem; margin: .25rem 0 0; }
@@ -62,12 +62,12 @@
 .fleet-pill-tabs a[aria-current="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 .fleet-section-title { margin: 0 0 .3rem; font-size: 1.05rem; color: var(--text); }
 .fleet-hr { border: 0; border-top: 1px solid var(--border); margin: .35rem 0; }
 .fleet-bar-track { background: var(--surface-alt); border-radius: 999px; height: .55rem; overflow: hidden; }
-.fleet-bar-fill { height: 100%; background: var(--secondary); }
+.fleet-bar-fill { height: 100%; background: var(--mint); }
 .fleet-bar-fill-top { background: var(--accent); }
 .fleet-bar-fill-alert { background: #dc2626; }
 

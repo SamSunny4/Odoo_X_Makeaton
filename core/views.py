@@ -95,6 +95,7 @@ def home(request):
     if role == "admin":
         context["alerts"] = office.summary(request.user)["expiry_alerts"]
     elif role == "instructor":
+        from timetable import weather
         from timetable.fleet import instructor_compliance
         from timetable.models import InstructorLeave, InstructorProfile
 
@@ -131,6 +132,7 @@ def home(request):
             }
         )
         if context["next_lesson"]:
+            weather.apply_forecast([context["next_lesson"]], now)
             context["next_lesson_day"] = timezone.localdate(context["next_lesson"].start)
         return render(request, "core/instructor_home.html", context)
     elif role == "learner":
@@ -156,8 +158,8 @@ def manifest(request):
         "scope": "/",
         "display": "standalone",
         "orientation": "any",
-        "background_color": "#3c4044",
-        "theme_color": "#3c4044",
+        "background_color": "#0a0a0b",
+        "theme_color": "#0a0a0b",
         "icons": [
             {
                 "src": "/static/brand/icon-192.png",
@@ -192,10 +194,13 @@ def manifest(request):
 @require_safe
 def service_worker(request):
     # Cache only public static assets and the offline fallback; never cache authenticated HTML or POST forms.
-    js = """const CACHE_NAME = "firstgear-static-v1";
+    js = """const CACHE_NAME = "firstgear-static-v2";
 const PRECACHE_URLS = [
   "/offline/",
-  "/static/core/base.css",
+  "/static/core/base.css?v=4",
+  "/static/core/mobile.js",
+  "/static/core/manrope.woff2",
+  "/static/brand/lesson-car.webp",
   "/static/core/theme.js",
   "/static/core/pwa.js",
   "/static/office/landing.css",

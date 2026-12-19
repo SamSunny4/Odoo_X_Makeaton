@@ -7,8 +7,9 @@
     <div class="lesson-who"><strong>{{ lesson.instructor.name }}</strong>
       <span>{{ lesson.get_purpose_display }} · {{ lesson.vehicle.code }}</span>
     </div>
-    <span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>
+    <span class="badge {% if lesson.status == 'needs_reschedule' or lesson.weather_hold %}warning{% endif %}">{% if lesson.weather_hold %}On hold{% else %}{{ lesson.get_status_display }}{% endif %}</span>
   </div>
+  {% include "timetable/weather_alert.html" %}
   {% if lesson.status == "booked" and lesson.start > now and lesson.purpose == "practice" %}
     <details class="lesson-manage" name="manage-lesson">
       <summary aria-label="Manage lesson on {{ lesson.start|date:'j F, H:i' }}">Manage lesson</summary>

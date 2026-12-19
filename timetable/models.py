@@ -82,6 +82,23 @@ class Lesson(models.Model):
         return f"{self.learner} · {self.start:%Y-%m-%d %H:%M}"
 
 
+class WeatherOverride(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="weather_overrides")
+    lesson_version = models.DateTimeField()
+    conditions = models.CharField(max_length=240)
+    allowed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    role = models.CharField(max_length=16)
+    allowed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["lesson", "lesson_version", "conditions"],
+                name="unique_lesson_weather_override",
+            )
+        ]
+
+
 class TrainingDraft(models.Model):
     lesson = models.OneToOneField(Lesson, on_delete=models.CASCADE, related_name="training_draft")
     instructor = models.ForeignKey("core.Instructor", on_delete=models.CASCADE)

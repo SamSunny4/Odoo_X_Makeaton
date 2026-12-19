@@ -3,7 +3,8 @@
   <div>
     <header>
       <strong>{{ lesson.learner.name }}</strong>
-      {% if lesson.status == "booked" and lesson.end <= now %}
+      {% if lesson.weather_hold %}<span class="flag warning">On hold</span>
+      {% elif lesson.status == "booked" and lesson.end <= now %}
         {% if lesson.purpose != "test" %}<a href="{% url 'timetable:tasks' %}?lesson={{ lesson.pk }}#entry-{{ lesson.pk }}">Add lesson note</a>{% else %}<span class="flag">Test ended</span>{% endif %}
       {% elif lesson.status == "booked" and lesson.start <= now %}
         <span class="flag ok">In progress</span>
@@ -19,8 +20,9 @@
     {% if lesson.learner.preferred_time or lesson.learner.instructor_preference %}
       <small>Requests · {{ lesson.learner.preferred_time }}{% if lesson.learner.instructor_preference %}{% if lesson.learner.preferred_time %} · {% endif %}{{ lesson.learner.instructor_preference }}{% endif %}</small>
     {% endif %}
-    {% include "timetable/instructor_test.html" %}
-    {% if lesson.status == "booked" and lesson.purpose != "test" and lesson.start <= now and lesson.end > now %}
+    {% include "timetable/weather_alert.html" %}
+    {% if not lesson.weather_hold %}{% include "timetable/instructor_test.html" %}{% endif %}
+    {% if lesson.status == "booked" and lesson.purpose != "test" and lesson.start <= now and lesson.end > now and not lesson.weather_hold %}
       {% with draft=lesson.assigned_draft %}
         <form class="training-note" method="post" action="{% url 'timetable:training_note' lesson.pk %}">
           {% csrf_token %}

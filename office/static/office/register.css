@@ -33,36 +33,4 @@
   cursor: pointer;
 }
 .registration .errorlist, .registration [role="alert"] { color: var(--danger-text); }
-.registration .form-error {
-  margin-top: 1.25rem;
-  background: #fff1f2;
-  border-color: #f87171;
-  color: #7f1d1d;
-}
-:root[data-theme="dark"] .registration .form-error {
-  background: #3b1219;
-  border-color: #f87171;
-  color: #fecaca;
-}
-.registration .form-error a.error-btn-primary {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #ffffff;
-  text-decoration: none;
-}
-.registration .form-error a.error-btn-primary:hover {
-  background: #b91c1c;
-  border-color: #b91c1c;
-}
-.registration .form-error a.error-btn-secondary {
-  background: var(--surface);
-  border-color: #f87171;
-  color: var(--danger-text);
-  text-decoration: none;
-}
-.registration .form-error a.error-btn-secondary:hover {
-  background: #ffe4e6;
-}
-:root[data-theme="dark"] .registration .form-error a.error-btn-secondary:hover {
-  background: #4c1d24;
-}
+.registration .form-error { margin-top: 1.25rem; }

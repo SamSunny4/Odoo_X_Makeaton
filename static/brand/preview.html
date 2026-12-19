@@ -5,25 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FirstGear Brand &amp; Landing Asset Pack</title>
   <link rel="icon" type="image/svg+xml" href="./firstgear-favicon.svg">
+  <link rel="stylesheet" href="../core/base.css">
+  <script src="../core/theme.js" defer></script>
+  <script>
+    let theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    try { theme = localStorage.getItem("fg-theme") || theme; } catch {}
+    document.documentElement.dataset.theme = theme;
+  </script>
   <style>
-    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f4f6fb; color: #0f172a; line-height: 1.5; }
-    header { background: #0f1d38; color: #ffffff; padding: 1.5rem 0; }
+    header { padding: 1.5rem 0; }
+    .btn .theme-toggle-label { display: inline; }
+    .card { min-width: 0; overflow-wrap: anywhere; }
     .wrap { width: min(92%, 72rem); margin-inline: auto; }
     h1 { margin: 0; font-size: 1.6rem; }
-    header p { margin: .25rem 0 0; color: #93c5fd; }
+    header p { margin: .25rem 0 0; color: var(--muted); }
     main { padding: 1.75rem 0 3.5rem; display: grid; gap: 1.25rem; }
-    .card { background: #ffffff; border: 1px solid #d5ddea; border-radius: .85rem; padding: 1.25rem; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--panel-radius); padding: 1.25rem; }
     .card h2 { margin: 0 0 .85rem; font-size: 1.15rem; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
-    .swatch { border-radius: .75rem; padding: 1.25rem; display: grid; place-items: center; min-height: 8rem; border: 1px solid #d5ddea; }
+    .swatch { border-radius: .75rem; padding: 1.25rem; display: grid; place-items: center; min-height: 8rem; border: 1px solid var(--border); }
     .light { background: #ffffff; }
-    .cream { background: #eef3fb; }
-    .dark { background: #0f1d38; color: #ffffff; }
+    .cream { background: var(--surface-alt); }
+    .dark { background: #0a0a0b; color: #ffffff; }
     .swatch img { max-width: 100%; height: auto; display: block; }
-    .label { margin-top: .5rem; font-size: .85rem; color: #475569; font-family: ui-monospace, monospace; }
-    .photo { width: 100%; border-radius: .65rem; border: 1px solid #d5ddea; display: block; }
+    .label { margin-top: .5rem; font-size: .85rem; color: var(--muted); font-family: ui-monospace, monospace; }
+    .photo { width: 100%; border-radius: .65rem; border: 1px solid var(--border); display: block; }
     .icon-row { display: flex; flex-wrap: wrap; gap: 1rem; }
-    .icon-item { display: flex; align-items: center; gap: .5rem; background: #e8f0fe; color: #1e40af; padding: .5rem .85rem; border-radius: 999px; font-weight: 650; font-size: .88rem; }
+    .icon-item { display: flex; align-items: center; gap: .5rem; background: var(--accent-soft); color: var(--accent-ink); padding: .5rem .85rem; border-radius: 999px; font-weight: 650; font-size: .88rem; }
     .icon-item svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
     .chat-btn-demo { display: inline-flex; align-items: center; gap: .6rem; background: #1d4ed8; color: #fff; padding: .6rem 1.05rem .6rem .6rem; border-radius: 999px; font-weight: 700; box-shadow: 0 8px 20px rgba(15,29,56,.25); }
     .chat-btn-demo img { width: 2.2rem; height: 2.2rem; border-radius: 50%; object-fit: cover; }
@@ -33,13 +41,16 @@
   <header>
     <div class="wrap">
       <h1>FirstGear Brand &amp; Landing Page Assets</h1>
-      <p>Stored cleanly in <code>/static/brand/</code> — ready to drop into the landing page and chatbox whenever you say.</p>
+      <p>Preview the brand assets used on the site and in the standalone chatbot.</p>
+      <button class="btn" data-theme-toggle><span class="theme-toggle-label">Toggle theme</span></button>
     </div>
   </header>
 
   <main class="wrap">
     <section class="card">
       <h2>1. Primary Logos &amp; App Mark</h2>
+      <div class="swatch cream"><img src="./lesson-car.webp" alt="Orange learner car" width="320"></div>
+      <p class="label">lesson-car.webp</p>
       <div class="grid">
         <div>
           <div class="swatch light"><img src="./firstgear-logo-light.svg" alt="FirstGear logo on light" width="240"></div>

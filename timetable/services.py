@@ -10,6 +10,7 @@ from core.courses import COURSES
 from core.models import Instructor, Learner, Vehicle
 from core.roles import role_of
 
+from . import weather
 from .models import (
     ALL_CHECK_FIELDS,
     InstructorLeave,
@@ -426,6 +427,7 @@ def save_training_draft(*, lesson_id, user, skill, note, now=None):
     now = now or timezone.now()
     if role_of(user) != "instructor":
         raise PermissionDenied
+    hours = weather.forecast()
     with transaction.atomic():
         try:
             lesson = Lesson.objects.select_for_update().select_related("instructor").get(pk=lesson_id)
@@ -437,6 +439,9 @@ def save_training_draft(*, lesson_id, user, skill, note, now=None):
             raise ScheduleError("Use the RTO checklist for test notes.")
         if lesson.status != Lesson.Status.BOOKED or lesson.start > now:
             raise ScheduleError("Training notes are available from the start of a booked lesson until completion.")
+        weather.apply_forecast([lesson], now, hours=hours)
+        if getattr(lesson, "weather_hold", False):
+            raise ScheduleError("Weather hold. Review the alert on the schedule before continuing.")
         # A lesson may end while the instructor is typing. Keep the draft for review.
         TrainingDraft.objects.update_or_create(
             lesson=lesson,
@@ -544,6 +549,7 @@ def save_test_checklist(
             required=True,
         )
 
+    hours = weather.forecast()
     with transaction.atomic():
         try:
             lesson = (
@@ -558,6 +564,9 @@ def save_test_checklist(
             raise PermissionDenied
         if lesson.status not in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED):
             raise ScheduleError("Checklists are only available for booked or completed slots.")
+        weather.apply_forecast([lesson], now, hours=hours)
+        if getattr(lesson, "weather_hold", False):
+            raise ScheduleError("Weather hold. Review the alert on the schedule before continuing.")
         stage = test_check_stage(lesson, now=now, demo=demo)
         if not stage["is_test"] and not demo:
             raise ScheduleError(
@@ -922,6 +931,7 @@ def instructor_tasks(instructor, now):
 def summary(user):
     result = {
         "next_lesson": "",
+        "next_booking": None,
         "available": None,
         "reserved": None,
         "used": None,
@@ -959,4 +969,10 @@ def summary(user):
     )
     if upcoming is not None:
         result["next_lesson"] = _lesson_display(upcoming)
+        result["next_booking"] = {
+            "start": upcoming.start,
+            "learner": upcoming.learner.name,
+            "vehicle": upcoming.vehicle.code,
+            "instructor": upcoming.instructor.code,
+        }
     return result

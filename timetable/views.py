@@ -2,6 +2,7 @@ from datetime import date, timedelta
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,7 +14,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from core.models import Instructor, Learner, Vehicle
 from core.roles import require_role, role_of
 
-from . import services
+from . import services, weather
 from .forms import (
     BookingForm,
     CompleteForm,
@@ -33,6 +34,7 @@ from .models import (
     TestChecklist,
     VehicleOutage,
     VehicleProfile,
+    WeatherOverride,
 )
 
 
@@ -148,6 +150,7 @@ def day(request):
                 },
             }
         )
+        context["weather"] = weather.apply_forecast(context["lessons"], now)
         return render(request, "timetable/day.html", context)
 
     if role == "instructor":
@@ -232,6 +235,7 @@ def day(request):
                 "now": now,
             }
         )
+        context["weather"] = weather.apply_forecast(lessons, now)
         return render(request, "timetable/instructor_day.html", context)
 
     learner = Learner.objects.filter(user=request.user).first()
@@ -256,6 +260,7 @@ def day(request):
     )
     cancellation_window = timedelta(minutes=services.FREE_CANCEL_MINUTES)
     displayed = lessons if calendar else upcoming
+    context["weather"] = weather.apply_forecast(displayed, now)
     for lesson in displayed:
         lesson.free_until = lesson.start - cancellation_window
     context.update(now=now, cutoff=now + cancellation_window)
@@ -522,6 +527,36 @@ def close_outage(request, outage_id):
     return _back_to_day(request)
 
 
+@require_role("admin", "instructor")
+@require_POST
+def allow_weather(request, lesson_id):
+    role = role_of(request.user)
+    hours = weather.forecast()
+    with transaction.atomic():
+        lesson = get_object_or_404(Lesson.objects.select_for_update().select_related("instructor"), pk=lesson_id)
+        if role == "instructor" and lesson.instructor.user_id != request.user.pk:
+            raise PermissionDenied
+        now = timezone.now()
+        weather.apply_forecast([lesson], now, hours=hours)
+        if (
+            not getattr(lesson, "weather_hold", False)
+            or request.POST.get("version") != lesson.updated_at.isoformat()
+            or request.POST.get("conditions") != lesson.weather_alert
+        ):
+            messages.error(request, "The lesson or forecast changed. Review the latest schedule.")
+        elif request.POST.get("reviewed") != "yes":
+            messages.error(request, "Check local conditions before allowing the class.")
+        else:
+            WeatherOverride.objects.get_or_create(
+                lesson=lesson,
+                lesson_version=lesson.updated_at,
+                conditions=lesson.weather_alert,
+                defaults={"allowed_by": request.user, "role": role},
+            )
+            messages.success(request, "Class allowed for the reviewed forecast. The alert stays visible.")
+    return redirect(f"{_day_url(timezone.localdate(lesson.start))}#lesson-{lesson.pk}")
+
+
 @require_role("instructor")
 @require_POST
 def vehicle_issue(request, lesson_id):
@@ -687,6 +722,7 @@ def test_check(request, lesson_id):
         or timezone.localdate(lesson.start)
     )
     stage = services.test_check_stage(lesson, now=now, demo=demo)
+    forecast = weather.apply_forecast([lesson], now)
     profile = VehicleProfile.objects.filter(vehicle=lesson.vehicle).first()
     checklist = TestChecklist.objects.filter(lesson=lesson).select_related("outage").first()
 
@@ -731,6 +767,7 @@ def test_check(request, lesson_id):
         "profile": profile,
         "checklist": checklist,
         "stage": stage,
+        "weather": forecast,
         "demo": demo,
         "form": form,
         "vehicle_fields": vehicle_fields,

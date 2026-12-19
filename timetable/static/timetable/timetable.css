@@ -73,7 +73,7 @@ details summary { cursor: pointer; font-weight: 600; }
 .tt-demo-toggle[aria-current="true"] {
   border-style: solid !important;
   background: var(--accent) !important;
-  color: #ffffff !important;
+  color: var(--on-accent) !important;
 }
 .tt-demo-banner {
   display: flex;

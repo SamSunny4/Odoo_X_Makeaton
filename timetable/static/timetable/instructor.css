@@ -21,7 +21,7 @@
 }
 .coach main a:hover, .coach summary:hover { text-decoration: underline; }
 .coach .quiet, .coach main .btn {
-  padding: .6rem 1rem; min-height: 2.75rem; border-radius: .58rem;
+  padding: .6rem 1rem; min-height: 2.75rem; border-radius: 2rem;
   font-size: .9rem; font-weight: 650; justify-content: center;
 }
 .coach .quiet {
@@ -44,9 +44,10 @@
   display: grid; align-items: start; gap: var(--gap); grid-template-columns: minmax(0, 1fr);
 }
 .coach-grid { grid-template-columns: minmax(0, 1.95fr) minmax(19rem, 1fr); }
-.coach .sheet, .focus-lesson {
-  background: var(--surface); border: 1px solid var(--border); border-radius: 1rem;
-  box-shadow: 0 3px 9px rgb(15 29 56 / 3%);
+.coach .sheet { background: var(--surface); }
+.coach .sheet, .coach .focus-lesson {
+  border: 1px solid var(--border); border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
 }
 .coach .section-head { padding: 1rem var(--pad); }
 .coach h2 small { display: inline-block; margin-left: .35rem; letter-spacing: normal; }
@@ -66,7 +67,11 @@
 .coach main :is(.row,.task-link):hover { text-decoration: none; background: var(--surface-elevated); color: var(--accent-ink); }
 .coach .row > svg, .coach .task-link > svg, .coach .lesson .with-icon svg { color: var(--muted); }
 .coach .row time, .coach .lesson time { font-weight: 700; min-width: 3.4rem; }
-.coach main .agenda .row { grid-template-columns: auto 1fr 1fr auto; }
+.coach main .agenda .row {
+  grid-template-columns: auto 1fr 1fr auto; margin: 0 .75rem .6rem; padding: .9rem;
+  border: 0; border-radius: .9rem; background: var(--surface-alt);
+}
+.coach main .agenda .row:hover { background: var(--accent-soft); }
 .coach .agenda .with-icon { color: var(--muted); font-size: .88rem; }
 .coach main .task-link { padding: var(--pad); }
 .coach .task-icon {
@@ -83,17 +88,16 @@
 .coach .profile p { padding-block: .5rem; }
 
 /* The route illustration has its own space to the right of the pickup details. */
-.coach .focus-lesson {
-  padding: clamp(1.25rem, 2.5vw, 2rem); color: #fff; border: none;
-  background: url("route.svg") right center / 42% 100% no-repeat, linear-gradient(115deg,#0f1d38,#1c4075);
+.coach .focus-lesson { padding: clamp(1.25rem, 2.5vw, 2rem); }
+.coach .focus-lesson > div { width: 57%; }
+.coach .focus-lesson h2 { font-size: 1.05rem; font-weight: 550; color: var(--accent-ink); }
+.coach .focus-lesson strong {
+  display: block; font-size: clamp(1.7rem, 3vw, 2.6rem); font-weight: 540;
+  line-height: 1.2; margin: .6rem 0 .3rem; letter-spacing: -.045em;
 }
-.coach .focus-lesson > div { width: 60%; }
-.coach .focus-lesson h2 { font-size: .82rem; letter-spacing: .09em; text-transform: uppercase; color: #7dd3fc; }
-.coach .focus-lesson strong { display: block; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; margin: .6rem 0 .3rem; letter-spacing: -.035em; }
 .coach .focus-lesson p { font-weight: 550; font-size: 1.05rem; margin: .35rem 0 .85rem; }
-.coach .focus-lesson .with-icon { font-size: .925rem; color: #dbeafe; margin: .3rem 0; font-weight: 450; }
-.coach .focus-lesson .btn { margin-top: 1rem; background: #7dd3fc; color: #0f1d38; }
-.coach .focus-lesson .btn:hover { background: #bae6fd; }
+.coach .focus-lesson .with-icon { font-size: .925rem; color: var(--muted); margin: .3rem 0; }
+.coach .focus-lesson .btn { margin-top: 1rem; }
 
 /* Schedule */
 .coach .date-controls, .coach .calendar header nav { display: flex; gap: .5rem; }
@@ -110,9 +114,9 @@
 .coach .dates i { width: .35rem; height: .35rem; border-radius: 50%; }
 .coach .dates .has-lessons { background: var(--accent); }
 .coach .calendar nav a:hover { background: var(--surface-alt); text-decoration: none; }
-.coach .dates a[aria-current], .coach .dates a[aria-current]:hover { color: white; background: #1d4ed8; }
+.coach .dates a[aria-current], .coach .dates a[aria-current]:hover { color: var(--on-accent); background: var(--accent); }
 .coach .dates a[aria-current] strong { color: inherit; }
-.coach .dates a[aria-current] .has-lessons { background: #fff; }
+.coach .dates a[aria-current] .has-lessons { background: var(--on-accent); }
 .coach summary { width: 100%; justify-content: space-between; list-style: none; }
 .coach summary::-webkit-details-marker { display: none; }
 .coach summary::after {
@@ -145,7 +149,7 @@
 .coach .vehicle-report .btn { justify-self: start; }
 .coach .breakdown { border-top: 1px solid var(--border); }
 .coach .breakdown summary { color: var(--danger-text); }
-.coach .breakdown .btn { background: #b91c1c; margin-top: .6rem; }
+.coach .breakdown .btn { background: var(--danger-solid); color: white; margin-top: .6rem; }
 .coach .lesson-actions form { display: grid; gap: .65rem; }
 .coach main .demo-link { justify-self: center; }
 
@@ -176,6 +180,7 @@
   .coach-grid { grid-template-columns: minmax(0, 1fr); }
   .coach .main-stack, .coach .side-stack { display: contents; }
   .coach .focus-lesson, .coach .calendar { order: -2; }
+  .coach .main-stack:has(.training-note) .day-list { order: -3; }
   .coach .task-link { order: -1; }
   .coach main { --gap: .9rem; }
 }
@@ -195,10 +200,9 @@
   .coach main .agenda .row { grid-template-columns: auto 1fr auto; gap: .2rem .75rem; }
   .coach .agenda .with-icon { grid-column: 2; }
   .coach .agenda .row > svg { grid-column: 3; grid-row: 1; }
-  .coach .focus-lesson { background-size: 52% 100%, cover; }
+  .coach .focus-lesson { background-size: 40% auto, auto, auto; background-position: right 2% top 2rem, center, center; }
   .coach .focus-lesson > div { width: 100%; }
-  .coach .focus-lesson strong { max-width: 65%; }
-  .coach .focus-lesson p { font-size: .95rem; }
-  .coach .focus-lesson p { max-width: 65%; }
+  .coach .focus-lesson strong { max-width: 58%; }
+  .coach .focus-lesson p { font-size: .95rem; max-width: 58%; }
   .coach .theme-toggle-label { display: none; }
 }
