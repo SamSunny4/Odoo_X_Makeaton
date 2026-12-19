@@ -128,7 +128,7 @@ def slots(request, pk):
             earliest = time.fromisoformat(data["after"])
         if original and original.status == "booked" and original.start <= timezone.now():
             raise s.ScheduleError("This lesson has already started.")
-        if not admin and original and original.start < timezone.now() + timedelta(hours=3):
+        if not admin and original and original.start < timezone.now() + timedelta(minutes=s.FREE_CANCEL_MINUTES):
             raise s.ScheduleError("Within three hours, contact the office to change a lesson.")
         options = available(person, day, earliest, purpose, original)
         if request.method == "POST":
@@ -166,13 +166,14 @@ def slots(request, pk):
 def cancel(request, pk):
     lesson = get_object_or_404(Lesson, pk=pk, learner__user=request.user, purpose="practice", status="booked")
     now = timezone.now()
-    late = lesson.start < now + timedelta(hours=3)
+    late = lesson.start < now + timedelta(minutes=s.FREE_CANCEL_MINUTES)
     if request.POST.get("version") != lesson.updated_at.isoformat() or (late and not request.POST.get("late")):
         messages.error(request, "The lesson or cancellation cost changed. Check it again.")
     else:
         try:
             s.cancel_lesson(lesson_id=pk, now=now)
-            messages.success(request, "Late cancellation used one credit." if late else "Credit returned.")
+            messages.success(request, "Lesson cancelled. Late cancellation used one credit." if late
+                             else "Lesson cancelled. One credit is available to book again.")
         except s.ScheduleError as exc:
             messages.error(request, str(exc))
     return redirect("timetable:day")

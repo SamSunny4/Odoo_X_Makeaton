@@ -267,3 +267,89 @@ class InstructorProfile(models.Model):
 
     def __str__(self):
         return f"Profile · {self.instructor.code}"
+
+
+VEHICLE_CHECK_FIELDS = (
+    ("chk_mirrors_seat", "Mirrors & seat adjusted"),
+    ("chk_l_plate_docs", "L-plate & documents on board"),
+    ("chk_brakes_handbrake", "Brakes & handbrake working"),
+    ("chk_lights_indicators", "Lights, horn & indicators OK"),
+    ("chk_tyres_fuel", "Tyres & fuel level OK"),
+    ("chk_dual_controls", "Dual controls / controls responsive"),
+)
+
+MANEUVER_CHECK_FIELDS = (
+    ("chk_start_moveoff", "Smooth start & move-off"),
+    ("chk_lane_signals", "Signals, mirrors & lane discipline"),
+    ("chk_parking_reverse", "Parking / reversing maneuver"),
+    ("chk_emergency_stop", "Controlled braking / stop"),
+)
+
+ALL_CHECK_FIELDS = VEHICLE_CHECK_FIELDS + MANEUVER_CHECK_FIELDS
+
+
+class TestChecklist(models.Model):
+    lesson = models.OneToOneField(
+        Lesson, on_delete=models.CASCADE, related_name="test_checklist"
+    )
+    instructor = models.ForeignKey(
+        "core.Instructor", on_delete=models.PROTECT, related_name="test_checklists"
+    )
+    vehicle = models.ForeignKey(
+        "core.Vehicle", on_delete=models.PROTECT, related_name="test_checklists"
+    )
+
+    # Vehicle & safety checkboxes
+    chk_mirrors_seat = models.BooleanField("Mirrors & seat adjusted", default=False)
+    chk_l_plate_docs = models.BooleanField("L-plate & documents on board", default=False)
+    chk_brakes_handbrake = models.BooleanField("Brakes & handbrake working", default=False)
+    chk_lights_indicators = models.BooleanField("Lights, horn & indicators OK", default=False)
+    chk_tyres_fuel = models.BooleanField("Tyres & fuel level OK", default=False)
+    chk_dual_controls = models.BooleanField("Dual controls / controls responsive", default=False)
+
+    # Driving test maneuver checkboxes
+    chk_start_moveoff = models.BooleanField("Smooth start & move-off", default=False)
+    chk_lane_signals = models.BooleanField("Signals, mirrors & lane discipline", default=False)
+    chk_parking_reverse = models.BooleanField("Parking / reversing maneuver", default=False)
+    chk_emergency_stop = models.BooleanField("Controlled braking / stop", default=False)
+
+    notes = models.CharField(max_length=400, blank=True, default="")
+
+    # Post-test odometer & issue report
+    odometer_before_km = models.PositiveIntegerField(null=True, blank=True)
+    odometer_after_km = models.PositiveIntegerField(null=True, blank=True)
+    has_issue = models.BooleanField(default=False)
+    issue_note = models.CharField(max_length=200, blank=True, default="")
+    outage = models.ForeignKey(
+        VehicleOutage,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="test_checklists",
+    )
+    is_demo = models.BooleanField(default=False)
+
+    notes_saved_at = models.DateTimeField(null=True, blank=True)
+    post_test_submitted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+
+    @property
+    def checked_count(self):
+        return sum(1 for field, _label in ALL_CHECK_FIELDS if getattr(self, field))
+
+    @property
+    def total_checks(self):
+        return len(ALL_CHECK_FIELDS)
+
+    @property
+    def distance_km(self):
+        if self.odometer_before_km is None or self.odometer_after_km is None:
+            return None
+        return max(0, self.odometer_after_km - self.odometer_before_km)
+
+    def __str__(self):
+        return f"Test checklist · {self.lesson}"

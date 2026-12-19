@@ -6,17 +6,20 @@
 <div class="workspace">
   <header class="workspace-heading">
     <h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
-    <time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }} · Pune</time>
+    {% if role == "learner" and user.learner.stage == "enrolled" %}
+      <span class="learner-id">{{ user.learner.name }} <span class="badge">Enrolled</span></span>
+      <a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a>
+    {% else %}<time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }} · Pune</time>{% endif %}
   </header>
   {% if role == "admin" %}
   <div class="panel"><a href="{% url 'reports' %}">Performance &amp; payroll</a> · <a href="{% url 'operations' %}">Fuel, service &amp; fines</a> · <a href="{% url 'voice' %}">Import voice leads</a></div>
   {% endif %}
-  {% if reminders %}<section class="panel"><h2>Tomorrow's reminders</h2>
+  {% if reminders and role != "learner" %}<section class="panel"><h2>Tomorrow's reminders</h2>
   {% for item in reminders %}<p>{{ item.start|date:"H:i" }} · {{ item.get_purpose_display }} · {{ item.vehicle.code }} · {{ item.instructor.name }}{% if role != "learner" %} · {{ item.learner.name }}{% endif %}</p>{% endfor %}</section>{% endif %}
   {% if missing_profile %}
     <p class="panel warning">No {{ role }} record is linked to this account. Contact the school office.</p>
   {% else %}
-    {% if role == "learner" %}
+    {% if role == "learner" and user.learner.stage != "enrolled" %}
       <section class="panel registration-status" aria-labelledby="registration-title">
         <div>
           <h2 id="registration-title">Registration status</h2>
@@ -30,12 +33,8 @@
           {% elif user.learner.stage == "trial" %}
             <span class="badge warning">Trial requested</span>
             <p>Contact the office to confirm your trial time.</p>
-          {% else %}
-            <span class="badge">Enrolled</span>
-            <p>Your course is active. Check your schedule for confirmed lessons.</p>
           {% endif %}
-          {% if user.learner.stage == "enrolled" %}<a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a>
-          {% else %}<a href="{% url 'office:detail' user.learner.pk %}">View my record →</a>{% endif %}
+          <a href="{% url 'office:detail' user.learner.pk %}">View my record →</a>
         </div>
       </section>
     {% endif %}
@@ -52,7 +51,9 @@
       <div>
         <h2>Next confirmed lesson</h2>
         <p>{{ schedule.next_lesson|default:"No upcoming lesson booked" }}</p>
-        {% if role == "instructor" %}
+        {% if role == "learner" and reminders %}
+          <small>Tomorrow · {{ reminders|length }} lesson{{ reminders|length|pluralize }} scheduled</small>
+        {% elif role == "instructor" %}
           <small>Your shift runs from {{ user.instructor.shift_start|time:"H:i" }} to {{ user.instructor.shift_end|time:"H:i" }}.</small>
         {% endif %}
       </div>
@@ -169,11 +170,10 @@
       {% if licence_result == 'pass' %}<p class="panel">Driving test passed. <a href="{% url 'learn' user.learner.pk %}">Review your course or request a refresher →</a></p>
       {% elif licence_result == 'fail' or licence_result == 'absent' %}<p class="panel warning"><a href="{% url 'learn' user.learner.pk %}">Prepare for your retest →</a></p>{% endif %}
       {% include "academy/study.html" with person=user.learner %}
-      <nav class="study-nav" aria-label="Learner services">
-        {% url 'learn' user.learner.pk as centre %}
-        <a href="{{ centre }}">Learning centre</a><a href="{{ centre }}#attendance">Attendance</a>
-        <a href="{{ centre }}#documents">Documents</a><a href="{{ centre }}#family">Parent access</a>
-      </nav>
+      <div class="learner-tools">
+        <a href="{% url 'learn' user.learner.pk %}">Learning centre →</a>
+        <span>Attendance, documents and parent access</span>
+      </div>
     {% endif %}
   {% endif %}
 </div>

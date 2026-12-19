@@ -1,0 +1,41 @@
+<article class="lesson-row" id="lesson-{{ lesson.pk }}">
+  <div class="lesson-info">
+    <div class="lesson-when">
+      <time datetime="{{ lesson.start|date:'c' }}">{{ lesson.start|date:"D, j M Y" }}</time>
+      <strong>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</strong>
+    </div>
+    <div class="lesson-who"><strong>{{ lesson.instructor.name }}</strong>
+      <span>{{ lesson.get_purpose_display }} · {{ lesson.vehicle.code }}</span>
+    </div>
+    <span class="badge {% if lesson.status == 'needs_reschedule' %}warning{% endif %}">{{ lesson.get_status_display }}</span>
+  </div>
+  {% if lesson.status == "booked" and lesson.start > now and lesson.purpose == "practice" %}
+    <details class="lesson-manage" name="manage-lesson">
+      <summary aria-label="Manage lesson on {{ lesson.start|date:'j F, H:i' }}">Manage lesson</summary>
+      <div class="lesson-options">
+        {% if lesson.start >= cutoff %}
+          <div><div><strong>Reschedule</strong><p>Choose another time. Your booking keeps the same credit.</p></div>
+          <a class="btn" href="{% url 'slots' learner.pk %}?move={{ lesson.pk }}">Choose a new time</a></div>
+        {% else %}
+          <p>Less than 3 hours remain. Contact the office if you need to reschedule.</p>
+        {% endif %}
+        <details class="lesson-cancel">
+          <summary>Cancel lesson</summary>
+          <form method="post" action="{% url 'my_cancel' lesson.pk %}">
+            {% csrf_token %}<input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
+            <strong>Cancel {{ lesson.start|date:"D, j M" }} at {{ lesson.start|date:"H:i" }}?</strong>
+            {% if lesson.start < cutoff %}
+              <label><input type="checkbox" required name="late"> I understand that cancelling now uses one lesson credit.</label>
+            {% else %}
+              <p>Cancel by {{ lesson.free_until|date:"j M, H:i" }} to get one credit back for a future lesson.</p>
+            {% endif %}
+            <button class="btn" type="submit">Confirm cancellation</button>
+          </form>
+        </details>
+      </div>
+    </details>
+  {% elif lesson.status == "needs_reschedule" %}
+    <p>The office is arranging a replacement.</p>
+  {% endif %}
+  {% if lesson.disruption_reason %}<p>{{ lesson.disruption_reason }}</p>{% endif %}
+</article>

@@ -268,5 +268,56 @@
       {% endif %}
     </section>
   </div>
+
+  <section class="panel" aria-labelledby="test-checklists-heading">
+    <h2 id="test-checklists-heading">Instructor test checklists &amp; reported issues ({{ test_checklists|length }})</h2>
+    {% if test_checklists %}
+      <div class="table-wrap">
+        <table class="fleet-table">
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">Instructor</th>
+              <th scope="col">Checklist</th>
+              <th scope="col" class="fleet-num">Odometer</th>
+              <th scope="col">Notes &amp; issues</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in test_checklists %}
+              <tr>
+                <td>
+                  {{ item.updated_at|date:"d M Y, H:i" }}
+                  {% if item.is_demo %}<div class="fleet-meta"><span class="badge fleet-badge-muted">Demo</span></div>{% endif %}
+                </td>
+                <td>{{ item.instructor.code }} · {{ item.lesson.learner.name }}</td>
+                <td><span class="badge">{{ item.checked_count }}/{{ item.total_checks }}</span></td>
+                <td class="fleet-num">
+                  {% if item.odometer_after_km is not None %}
+                    {{ item.odometer_before_km }} → {{ item.odometer_after_km }} km
+                  {% else %}
+                    Pending
+                  {% endif %}
+                </td>
+                <td>
+                  {% if item.has_issue %}
+                    <div>
+                      <span class="badge fleet-badge-danger">Issue</span>
+                      {% if item.outage_id %}<span class="badge warning">Outage logged</span>{% endif %}
+                      {{ item.issue_note }}
+                    </div>
+                  {% endif %}
+                  {% if item.notes %}<div class="fleet-meta">{{ item.notes }}</div>{% endif %}
+                  {% if not item.has_issue and not item.notes %}<span class="fleet-meta">No issues reported</span>{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="fleet-meta">No instructor test checklists submitted for {{ vehicle.code }} yet.</p>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

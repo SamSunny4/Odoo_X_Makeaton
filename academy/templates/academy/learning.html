@@ -1,22 +1,22 @@
 {% extends 'academy/base.html' %}
 {% load static %}
-{% block extra_head %}{{ block.super }}<script defer src="{% static 'academy/quiz.js' %}"></script>{% endblock %}
+{% block extra_head %}{{ block.super }}<script defer src="{% static 'academy/centre.js' %}"></script><script defer src="{% static 'academy/quiz.js' %}"></script>{% endblock %}
 {% block title %}Learning centre{% endblock %}
 {% block workspace %}
 <header><p class="sub">{{ person.name }} · {{ person.get_course_code_display }}</p><h1>Learning centre</h1>
 {% if role == 'learner' %}
-<nav class="study-nav" aria-label="Learning centre">
-<a href="#readiness">Progress</a><a href="#study">Test prep</a><a href="#test">Signs quiz</a>
+<nav class="centre-nav" aria-label="Learning centre">
+<a href="#study">Test prep</a><a href="#test">Signs quiz</a><a href="#readiness">Scores</a>
 <a href="#attendance">Attendance</a><a href="#documents">Documents</a><a href="#family">Parent access</a>
 </nav>{% endif %}</header>
 {% if passed %}
-<section class="panel lead"><h2>Driving test passed</h2>
+<details class="panel lead" {% if review.errors %}open{% endif %}><summary>Driving test passed · Course review</summary>
 {% if role == 'learner' %}<p>How was your experience? Keep practising with a one-hour refresher for ₹700.</p>
 <form method="post">{% csrf_token %}{{ review.as_p }}<button name="action" value="review" class="btn">Save review</button></form>
-{% else %}<p>Review requested on the learner's dashboard.</p>{% endif %}</section>
+{% else %}<p>Review requested on the learner's dashboard.</p>{% endif %}</details>
 {% elif record.test_result == 'fail' or record.test_result == 'absent' %}
 <section class="panel warning"><h2>Prepare for a retest</h2>
-<p>Review the skills below and arrange an extra practice session with the office.</p>
+<p>Review your scores and arrange an extra practice session with the office.</p>
 <a href="{% url 'office:detail' person.pk %}">Open course record</a>
 {% if role == 'admin' and person.course_code == 'plus' %}<a class="btn" href="{% url 'slots' person.pk %}?purpose=test">Find a retest slot</a>{% endif %}</section>
 {% endif %}

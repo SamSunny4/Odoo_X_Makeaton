@@ -19,6 +19,7 @@ from .models import (
     InstructorProfile,
     Lesson,
     ServiceLog,
+    TestChecklist,
     VehicleOutage,
     VehicleProfile,
 )
@@ -1570,3 +1571,249 @@ class FleetAndInstructorPanelTests(TestCase):
         suggestions = services.suggest_vehicles_for_lesson(lesson)
         self.assertEqual(suggestions[0]["vehicle"].code, "CAR15")
         self.assertIn("Best equalisation score", suggestions[0]["reason"])
+
+
+class TestChecklistTests(TestCase):
+    def setUp(self):
+        self.admin = role_user("tc_admin", "admin")
+        self.coach_user = role_user("tc_coach", "instructor")
+        self.other_coach_user = role_user("tc_coach2", "instructor")
+        self.learner_user = role_user("tc_learner", "learner")
+        self.i01 = Instructor.objects.create(
+            code="T01",
+            name="Coach One",
+            shift_start=time(6, 0),
+            shift_end=time(20, 0),
+            user=self.coach_user,
+        )
+        self.i02 = Instructor.objects.create(
+            code="T02",
+            name="Coach Two",
+            shift_start=time(6, 0),
+            shift_end=time(20, 0),
+            user=self.other_coach_user,
+        )
+        self.car = Vehicle.objects.create(code="TCAR1", kind=Vehicle.Kind.CAR)
+        self.learner = Learner.objects.create(
+            name="Test Learner",
+            course_code="plus",
+            stage=Learner.Stage.ENROLLED,
+            phone="9999900099",
+            user=self.learner_user,
+        )
+        self.profile = VehicleProfile.objects.create(
+            vehicle=self.car,
+            dual_control_fitted=True,
+            insurance_valid_until=date(2099, 1, 1),
+            odometer_km=12500,
+        )
+        InstructorProfile.objects.create(
+            instructor=self.i01,
+            teaches_car=True,
+            instructor_licence_seen=True,
+            instructor_licence_valid_until=date(2099, 1, 1),
+        )
+        InstructorProfile.objects.create(
+            instructor=self.i02,
+            teaches_car=True,
+            instructor_licence_seen=True,
+            instructor_licence_valid_until=date(2099, 1, 1),
+        )
+        today = timezone.localdate()
+        self.day = today
+        self.test_lesson = Lesson.objects.create(
+            purpose=Lesson.Purpose.TEST,
+            learner=self.learner,
+            instructor=self.i01,
+            vehicle=self.car,
+            start=aware(today, time(10, 0)),
+            end=aware(today, time(11, 0)),
+            status=Lesson.Status.BOOKED,
+        )
+        self.practice_lesson = Lesson.objects.create(
+            purpose=Lesson.Purpose.PRACTICE,
+            learner=self.learner,
+            instructor=self.i01,
+            vehicle=self.car,
+            start=aware(today + timedelta(days=1), time(9, 0)),
+            end=aware(today + timedelta(days=1), time(10, 0)),
+            status=Lesson.Status.BOOKED,
+        )
+
+    def test_timing_gates_and_demo_override(self):
+        before = aware(self.day, time(9, 30))
+        during = aware(self.day, time(10, 15))
+        after = aware(self.day, time(11, 15))
+
+        with self.assertRaisesMessage(services.ScheduleError, "when the test begins"):
+            services.save_test_checklist(
+                lesson_id=self.test_lesson.pk,
+                user=self.coach_user,
+                data={"chk_mirrors_seat": True, "notes": "Early check"},
+                action="notes",
+                now=before,
+            )
+
+        # During test: notes & checkboxes save, post-test stays locked
+        checklist, outage, impacted = services.save_test_checklist(
+            lesson_id=self.test_lesson.pk,
+            user=self.coach_user,
+            data={
+                "chk_mirrors_seat": True,
+                "chk_brakes_handbrake": True,
+                "notes": "Steady steering and mirrors",
+            },
+            action="notes",
+            now=during,
+        )
+        self.assertEqual(checklist.checked_count, 2)
+        self.assertEqual(checklist.odometer_before_km, 12500)
+        self.assertIsNone(checklist.post_test_submitted_at)
+        self.assertIsNone(outage)
+        self.assertEqual(impacted, [])
+
+        with self.assertRaisesMessage(services.ScheduleError, "after the test ends"):
+            services.save_test_checklist(
+                lesson_id=self.test_lesson.pk,
+                user=self.coach_user,
+                data={"odometer_after_km": 12518},
+                action="post_test",
+                now=during,
+            )
+
+        # Demo mode unlocks both notes and post-test update even before start / on practice lesson
+        demo_check, _outage, _impacted = services.save_test_checklist(
+            lesson_id=self.practice_lesson.pk,
+            user=self.coach_user,
+            data={
+                "chk_mirrors_seat": True,
+                "chk_l_plate_docs": True,
+                "notes": "Demo checklist run",
+                "odometer_after_km": 12512,
+            },
+            action="post_test",
+            demo=True,
+            now=before,
+        )
+        self.assertTrue(demo_check.is_demo)
+        self.assertEqual(demo_check.odometer_before_km, 12500)
+        self.assertEqual(demo_check.odometer_after_km, 12512)
+        self.assertEqual(demo_check.distance_km, 12)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.odometer_km, 12512)
+
+        # After test: rollback rejected, valid odometer + issue + outage works
+        with self.assertRaisesMessage(services.ScheduleError, "cannot be lower"):
+            services.save_test_checklist(
+                lesson_id=self.test_lesson.pk,
+                user=self.coach_user,
+                data={"odometer_after_km": 12499},
+                action="post_test",
+                now=after,
+            )
+
+        with self.assertRaisesMessage(services.ScheduleError, "issue details"):
+            services.save_test_checklist(
+                lesson_id=self.test_lesson.pk,
+                user=self.coach_user,
+                data={"odometer_after_km": 12525, "has_issue": True, "issue_note": ""},
+                action="post_test",
+                now=after,
+            )
+
+        checklist, outage, impacted = services.save_test_checklist(
+            lesson_id=self.test_lesson.pk,
+            user=self.coach_user,
+            data={
+                "chk_mirrors_seat": True,
+                "chk_brakes_handbrake": True,
+                "chk_parking_reverse": True,
+                "notes": "Completed route smoothly",
+                "odometer_after_km": 12525,
+                "has_issue": True,
+                "issue_note": "Left indicator bulb out",
+                "mark_outage": True,
+            },
+            action="post_test",
+            now=after,
+        )
+        self.assertEqual(checklist.checked_count, 3)
+        self.assertTrue(checklist.has_issue)
+        self.assertIsNotNone(outage)
+        self.assertEqual(checklist.outage_id, outage.pk)
+        self.assertEqual(len(impacted), 1)
+        self.assertEqual(impacted[0].pk, self.practice_lesson.pk)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.odometer_km, 12525)
+
+    def test_permissions_privacy_and_views(self):
+        url = reverse("timetable:test_check", args=[self.test_lesson.pk])
+        self.assertRedirects(self.client.get(url), f"{reverse('login')}?next={url}")
+
+        # Admin, learner, and other coach cannot access instructor checklist form
+        for user in (self.admin, self.learner_user, self.other_coach_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, {"action": "notes"}).status_code, 403)
+
+        # Practice lesson without demo shows locked notice with demo button & rejects POST
+        self.client.force_login(self.coach_user)
+        practice_url = reverse("timetable:test_check", args=[self.practice_lesson.pk])
+        locked_page = self.client.get(practice_url)
+        self.assertEqual(locked_page.status_code, 200)
+        self.assertContains(locked_page, "Show checklist now (Demo)")
+        with self.assertRaisesMessage(services.ScheduleError, "only available for RTO test"):
+            services.save_test_checklist(
+                lesson_id=self.practice_lesson.pk,
+                user=self.coach_user,
+                data={"notes": "Nope"},
+                action="notes",
+            )
+
+        # Demo mode renders unlocked form on schedule and checklist page
+        day_page = self.client.get(
+            f"{reverse('timetable:day')}?date={self.day.isoformat()}&show_previous=1&demo_check=1"
+        )
+        self.assertEqual(day_page.status_code, 200)
+        self.assertContains(day_page, "Demo mode active")
+        self.assertContains(day_page, "Open test checklist (Demo)")
+
+        demo_page = self.client.get(f"{url}?demo=1")
+        self.assertEqual(demo_page.status_code, 200)
+        self.assertContains(demo_page, "1. During test")
+        self.assertContains(demo_page, "2. After test")
+
+        # ID-like numbers rejected in notes
+        bad = self.client.post(
+            f"{url}?demo=1",
+            {"action": "notes", "demo": "1", "notes": "ID 1234 5678 9012"},
+            follow=True,
+        )
+        self.assertContains(bad, "Remove ID-like numbers")
+
+        # Valid post-test submission via demo view shows up on admin vehicle page
+        resp = self.client.post(
+            f"{url}?demo=1",
+            {
+                "action": "post_test",
+                "demo": "1",
+                "chk_tyres_fuel": "on",
+                "chk_dual_controls": "on",
+                "notes": "Demo test run fine",
+                "odometer_after_km": "12530",
+                "has_issue": "on",
+                "issue_note": "Low washer fluid",
+            },
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "12,530 km")
+        self.assertContains(resp, "Vehicle issue logged")
+        self.assertFalse(VehicleOutage.objects.filter(vehicle=self.car).exists())
+
+        self.client.force_login(self.admin)
+        vpage = self.client.get(reverse("timetable:vehicle_detail", args=[self.car.pk]))
+        self.assertEqual(vpage.status_code, 200)
+        self.assertContains(vpage, "Low washer fluid")
+        self.assertContains(vpage, "12500 → 12530 km")
+        self.assertContains(vpage, "Demo")

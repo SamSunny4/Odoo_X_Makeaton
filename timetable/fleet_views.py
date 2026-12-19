@@ -32,7 +32,15 @@ from .fleet_forms import (
     VehicleCreateForm,
     VehicleProfileForm,
 )
-from .models import InstructorLeave, InstructorProfile, Lesson, ServiceLog, VehicleOutage, VehicleProfile
+from .models import (
+    InstructorLeave,
+    InstructorProfile,
+    Lesson,
+    ServiceLog,
+    TestChecklist,
+    VehicleOutage,
+    VehicleProfile,
+)
 from .services import ScheduleError
 
 FORBIDDEN_KEYS = frozenset(
@@ -137,6 +145,11 @@ def _vehicle_detail_context(vehicle, *, profile_form=None, service_form=None):
     all_vehicles = list(Vehicle.objects.order_by("kind", "code"))
     service_logs = list(ServiceLog.objects.filter(vehicle=vehicle)[:15])
     outages = list(VehicleOutage.objects.filter(vehicle=vehicle)[:10])
+    test_checklists = list(
+        TestChecklist.objects.filter(vehicle=vehicle)
+        .select_related("instructor", "lesson", "lesson__learner", "outage")
+        .order_by("-updated_at", "-pk")[:15]
+    )
     upcoming = list(
         Lesson.objects.filter(
             vehicle=vehicle,
@@ -163,6 +176,7 @@ def _vehicle_detail_context(vehicle, *, profile_form=None, service_form=None):
         ),
         "service_logs": service_logs,
         "outages": outages,
+        "test_checklists": test_checklists,
         "upcoming": upcoming,
         "today": today,
     }

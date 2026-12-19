@@ -3,6 +3,11 @@
 {% block workspace %}
 <header><h1>{% if original %}Move{% else %}Book{% endif %} · {{ title }}</h1>
 <p>{{ person.name }} · {{ person.get_course_code_display }}{% if person.pickup_minutes %} · {{ person.pickup_minutes }} min pickup allowance{% endif %}</p>
+{% if role == "learner" %}
+  {% if original %}<p>Current booking · {{ original.start|date:"D, j M, H:i" }}. Your time stays booked until you confirm a new one. No extra credit is needed.</p>
+  {% else %}<p>Confirming a time reserves one practice credit.</p>{% endif %}
+  <a href="{% url 'timetable:day' %}">Back to my schedule</a>
+{% endif %}
 {% if purpose != 'practice' %}<p class="badge">No course credit used</p>{% endif %}</header>
 <form class="panel actions" method="get">
 <input type="hidden" name="purpose" value="{{ purpose }}">{% if original %}<input type="hidden" name="move" value="{{ original.pk }}">{% endif %}
@@ -16,7 +21,7 @@
 {% csrf_token %}<input type="hidden" name="version" value="{{ original.updated_at.isoformat }}">
 <div><h2>{{ option.start|date:"H:i" }} – {{ option.end|date:"H:i" }}</h2>
 <strong>{{ option.coach.name }} · {{ option.car.code }}</strong>
-<p>{% if option.matched %}Instructor preference matched · {% elif person.instructor_preference %}Check instructor preference · {% endif %}{{ option.previous }} previous lessons in this vehicle · {{ option.minutes }} min reserved that day</p></div>
+{% if role == "admin" %}<p>{% if option.matched %}Instructor preference matched · {% elif person.instructor_preference %}Check instructor preference · {% endif %}{{ option.previous }} previous lessons in this vehicle · {{ option.minutes }} min reserved that day</p>{% endif %}</div>
 <button class="btn" name="choice" value="{{ option.start|date:'Hi' }}-{{ option.coach.pk }}-{{ option.car.pk }}">Confirm {{ option.start|date:"H:i" }}</button>
 </form>
 {% empty %}{% if not error %}<p class="panel">No eligible times left that day. Try an earlier start or another date.</p>{% endif %}{% endfor %}

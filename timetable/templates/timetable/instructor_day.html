@@ -49,24 +49,70 @@
   <section class="panel" aria-label="Choose day">
     <div class="tt-day-nav">
       <div class="tt-pill-links">
-        <a href="{% url 'timetable:day' %}?date={{ prev_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}">← Prev</a>
-        <a href="{% url 'timetable:day' %}?date={{ today|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}" {% if selected_date == today %}aria-current="true"{% endif %}>Today</a>
-        <a href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}" {% if selected_date == tomorrow %}aria-current="true"{% endif %}>Tomorrow</a>
-        <a href="{% url 'timetable:day' %}?date={{ next_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}">Next →</a>
+        <a href="{% url 'timetable:day' %}?date={{ prev_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}{% if demo_check %}&demo_check=1{% endif %}">← Prev</a>
+        <a href="{% url 'timetable:day' %}?date={{ today|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}{% if demo_check %}&demo_check=1{% endif %}" {% if selected_date == today %}aria-current="true"{% endif %}>Today</a>
+        <a href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}{% if demo_check %}&demo_check=1{% endif %}" {% if selected_date == tomorrow %}aria-current="true"{% endif %}>Tomorrow</a>
+        <a href="{% url 'timetable:day' %}?date={{ next_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}{% if demo_check %}&demo_check=1{% endif %}">Next →</a>
         {% if show_previous %}
-          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}" aria-current="true">Hide previous</a>
+          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}{% if demo_check %}&demo_check=1{% endif %}" aria-current="true">Hide previous</a>
         {% else %}
-          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}&show_previous=1">Show previous{% if previous_lessons_count %} ({{ previous_lessons_count }}){% endif %}</a>
+          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}&show_previous=1{% if demo_check %}&demo_check=1{% endif %}">Show previous{% if previous_lessons_count %} ({{ previous_lessons_count }}){% endif %}</a>
+        {% endif %}
+        {% if demo_check %}
+          <a class="tt-demo-toggle" href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}" aria-current="true">Exit demo checklist</a>
+        {% else %}
+          <a class="tt-demo-toggle" href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}{% if show_previous %}&show_previous=1{% endif %}&demo_check=1">Demo: show checklist</a>
         {% endif %}
       </div>
       <form method="get" class="tt-date-form">
         <label for="day-date">Date</label>
         <input id="day-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}">
         {% if show_previous %}<input type="hidden" name="show_previous" value="1">{% endif %}
+        {% if demo_check %}<input type="hidden" name="demo_check" value="1">{% endif %}
         <button class="btn" type="submit">Show day</button>
       </form>
     </div>
   </section>
+
+  {% if demo_check %}
+    <aside class="panel tt-demo-banner" role="status">
+      <div>
+        <strong>Demo mode active — test checklist unlocked early.</strong>
+        <p class="muted" style="margin: .15rem 0 0;">Preview the during-test checkboxes, test notes, post-test odometer update, and vehicle issue report even outside a scheduled RTO test slot.</p>
+      </div>
+      {% if demo_target %}
+        <a class="btn tt-btn-sm" href="{% url 'timetable:test_check' demo_target.pk %}?demo=1&date={{ selected_date|date:'Y-m-d' }}">Open checklist ({{ demo_target.vehicle.code }} · {{ demo_target.learner.name }}) →</a>
+      {% endif %}
+    </aside>
+  {% endif %}
+
+  {% if active_tests %}
+    <section class="panel" aria-labelledby="active-tests-heading">
+      <h2 id="active-tests-heading">RTO tests · Notes &amp; post-test vehicle check-in</h2>
+      <p class="muted">Checklist and notes open automatically while a test is running; odometer update and vehicle issue reporting open right after it ends.</p>
+      <div class="tt-cards" style="margin-top: .65rem;">
+        {% for test_lesson in active_tests %}
+          <div class="tt-test-bar">
+            <div class="tt-test-bar-info">
+              <strong>{{ test_lesson.start|date:"D d M · H:i" }}–{{ test_lesson.end|date:"H:i" }}</strong>
+              <span>{{ test_lesson.learner.name }} · {{ test_lesson.vehicle.code }}</span>
+              {% if test_lesson.check_stage.stage == 'during' %}
+                <span class="badge">In progress · notes open</span>
+              {% else %}
+                <span class="badge warning">Post-test check-in due</span>
+              {% endif %}
+              {% if test_lesson.checklist %}
+                <span class="badge tt-badge-muted">{{ test_lesson.checklist.checked_count }}/{{ test_lesson.checklist.total_checks }} checked</span>
+              {% endif %}
+            </div>
+            <a class="btn tt-btn-sm" href="{% url 'timetable:test_check' test_lesson.pk %}?date={{ selected_date|date:'Y-m-d' }}{% if demo_check %}&demo=1{% endif %}">
+              {% if test_lesson.check_stage.stage == 'during' %}Open test notes{% else %}Update odometer &amp; issues{% endif %} →
+            </a>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
 
   <section class="panel" aria-labelledby="day-lessons-heading">
     <h2 id="day-lessons-heading">{% if show_previous %}All lessons{% else %}Upcoming lessons{% endif %} on {{ selected_date|date:"D d M Y" }}</h2>
@@ -118,6 +164,38 @@
               <p class="tt-note-box warning">{{ lesson.disruption_reason }}</p>
             {% endif %}
 
+            {% if lesson.purpose == "test" or demo_check %}
+              {% if lesson.status == "booked" or lesson.status == "completed" %}
+                <div class="tt-test-bar">
+                  <div class="tt-test-bar-info">
+                    {% if lesson.checklist and lesson.checklist.post_test_submitted_at %}
+                      <span class="badge">Check-in saved</span>
+                      <span>{{ lesson.checklist.checked_count }}/{{ lesson.checklist.total_checks }} checked</span>
+                      <span>Odo {{ lesson.checklist.odometer_before_km }} → {{ lesson.checklist.odometer_after_km }} km</span>
+                      {% if lesson.checklist.has_issue %}<span class="badge tt-badge-danger">Issue reported</span>{% endif %}
+                    {% elif lesson.check_stage.stage == 'during' %}
+                      <span class="badge">Test in progress · notes open</span>
+                    {% elif lesson.check_stage.stage == 'after' %}
+                      <span class="badge warning">Post-test odometer &amp; issues due</span>
+                    {% elif demo_check %}
+                      <span class="badge tt-badge-muted">Demo checklist available</span>
+                    {% else %}
+                      <span class="muted">Test checklist opens at {{ lesson.start|date:"H:i" }}.</span>
+                    {% endif %}
+                  </div>
+                  <div class="tt-check-actions">
+                    {% if lesson.check_stage.can_notes %}
+                      <a class="btn tt-btn-sm" href="{% url 'timetable:test_check' lesson.pk %}?date={{ selected_date|date:'Y-m-d' }}{% if demo_check %}&demo=1{% endif %}">
+                        {% if lesson.checklist and lesson.checklist.post_test_submitted_at %}View / edit checklist{% elif demo_check %}Open test checklist (Demo){% elif lesson.check_stage.stage == 'during' %}Open test notes{% else %}Update odometer &amp; issues{% endif %}
+                      </a>
+                    {% else %}
+                      <a class="btn tt-btn-secondary tt-btn-sm" href="{% url 'timetable:test_check' lesson.pk %}?demo=1&date={{ selected_date|date:'Y-m-d' }}">Preview checklist (Demo)</a>
+                    {% endif %}
+                  </div>
+                </div>
+              {% endif %}
+            {% endif %}
+
             {% if lesson.purpose == "test" and lesson.status == "completed" %}<p>Test recorded by the office.</p>
             {% elif lesson.status == "completed" %}
               <div class="tt-completed-summary">
@@ -145,7 +223,7 @@
           No lessons assigned for {{ selected_date|date:"D d M Y" }}.
         {% elif previous_lessons_count %}
           No upcoming lessons left on {{ selected_date|date:"D d M Y" }}.
-          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}&show_previous=1">Show {{ previous_lessons_count }} previous lesson{{ previous_lessons_count|pluralize }}</a>.
+          <a href="{% url 'timetable:day' %}?date={{ selected_date|date:'Y-m-d' }}&show_previous=1{% if demo_check %}&demo_check=1{% endif %}">Show {{ previous_lessons_count }} previous lesson{{ previous_lessons_count|pluralize }}</a>.
         {% else %}
           No upcoming lessons assigned for {{ selected_date|date:"D d M Y" }}.
         {% endif %}

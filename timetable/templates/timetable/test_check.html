@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Test checklist · {{ lesson.vehicle.code }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/timetable.css' %}">{% endblock %}
+{% block content %}
+<div class="tt-stack">
+  <header class="tt-header">
+    <div>
+      <h1>Test notes &amp; vehicle check-in</h1>
+      <p class="muted">
+        {{ lesson.start|date:"D d M Y · H:i" }}–{{ lesson.end|date:"H:i" }}
+        · <strong>{{ lesson.learner.name }}</strong>
+        · {{ lesson.get_purpose_display }}
+        · Vehicle <strong>{{ lesson.vehicle.code }}</strong>{% if profile and profile.make_model %} ({{ profile.make_model }}){% endif %}
+      </p>
+    </div>
+    <div class="tt-check-actions">
+      {% if demo %}
+        <span class="badge warning tt-stage-pill">Demo mode · unlocked</span>
+        <a class="btn tt-btn-secondary tt-btn-sm" href="{{ live_url }}">Normal timing</a>
+      {% else %}
+        <a class="btn tt-btn-secondary tt-btn-sm tt-demo-toggle" href="{{ demo_url }}">Demo: unlock checklist</a>
+      {% endif %}
+      <a class="btn tt-btn-secondary tt-btn-sm" href="{{ back_url }}">← Back to schedule</a>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="panel tt-kpi-card">
+      <p class="muted">Current vehicle odometer</p>
+      <p class="tt-kpi">{{ current_odometer }} km</p>
+      <p class="muted">
+        {% if checklist and checklist.odometer_before_km is not None %}
+          Start reading: {{ checklist.odometer_before_km }} km
+        {% else %}
+          Captured on first save
+        {% endif %}
+      </p>
+    </div>
+    <div class="panel tt-kpi-card">
+      <p class="muted">Checklist progress</p>
+      <p class="tt-kpi" id="tt-check-count">{% if checklist %}{{ checklist.checked_count }}/{{ checklist.total_checks }}{% else %}0/10{% endif %}</p>
+      <p class="muted">Vehicle safety &amp; driving maneuvers</p>
+    </div>
+    <div class="panel tt-kpi-card">
+      <p class="muted">Timing status</p>
+      <p class="tt-kpi">
+        {% if demo %}Demo open
+        {% elif stage.stage == 'during' %}In progress
+        {% elif stage.stage == 'after' %}Post-test
+        {% elif stage.stage == 'before' %}Starts {{ lesson.start|date:"H:i" }}
+        {% else %}Practice slot{% endif %}
+      </p>
+      <p class="muted">
+        {% if checklist and checklist.post_test_submitted_at %}
+          Post-test saved {{ checklist.post_test_submitted_at|date:"d M, H:i" }}
+        {% elif checklist and checklist.notes_saved_at %}
+          Notes saved {{ checklist.notes_saved_at|date:"d M, H:i" }}
+        {% else %}
+          Not saved yet
+        {% endif %}
+      </p>
+    </div>
+  </div>
+
+  {% if demo %}
+    <aside class="panel tt-demo-banner" role="status">
+      <div>
+        <strong>Demo mode is on.</strong>
+        <p class="muted" style="margin: .15rem 0 0;">Both the during-test checklist/notes and the post-test odometer &amp; issue update are unlocked even though this slot is outside its live time window.</p>
+      </div>
+    </aside>
+  {% endif %}
+
+  {% if not stage.can_notes %}
+    <section class="panel" aria-labelledby="locked-heading">
+      <h2 id="locked-heading">Checklist opens during the test</h2>
+      <div class="tt-locked-box">
+        <div>
+          {% if stage.stage == 'before' %}
+            <p style="margin: 0;"><strong>Not time yet.</strong> Test notes and checkboxes open automatically at <strong>{{ lesson.start|date:"H:i" }}</strong> on {{ lesson.start|date:"D d M Y" }}, and the odometer &amp; issue update opens after <strong>{{ lesson.end|date:"H:i" }}</strong>.</p>
+          {% else %}
+            <p style="margin: 0;"><strong>Practice slot.</strong> Live test checklists automatically attach to RTO test bookings. Use demo mode to preview the full checklist flow on this slot.</p>
+          {% endif %}
+        </div>
+        <a class="btn" href="{{ demo_url }}">Show checklist now (Demo)</a>
+      </div>
+    </section>
+  {% else %}
+    <form method="post" action="{% url 'timetable:test_check' lesson.pk %}{% if demo %}?demo=1&date={{ return_date|date:'Y-m-d' }}{% else %}?date={{ return_date|date:'Y-m-d' }}{% endif %}" class="tt-stack" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="return_date" value="{{ return_date|date:'Y-m-d' }}">
+      {% if demo %}<input type="hidden" name="demo" value="1">{% endif %}
+
+      <section class="panel" aria-labelledby="during-heading">
+        <div class="tt-lesson-top" style="margin-bottom: .5rem;">
+          <div>
+            <h2 id="during-heading" style="margin: 0;">1. During test · Checklist &amp; notes</h2>
+            <p class="muted" style="margin: .2rem 0 0;">Tick each check as you inspect the car and run the test route.</p>
+          </div>
+          {% if checklist and checklist.notes_saved_at %}
+            <span class="badge">Notes saved {{ checklist.notes_saved_at|date:"H:i" }}</span>
+          {% else %}
+            <span class="badge">Open now</span>
+          {% endif %}
+        </div>
+
+        <div class="tt-check-groups">
+          <div class="tt-check-group">
+            <h3>Vehicle &amp; safety checks</h3>
+            {% for field in vehicle_fields %}
+              <label class="tt-checkbox-row" for="{{ field.id_for_label }}">
+                {{ field }}
+                <span>{{ field.label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+          <div class="tt-check-group">
+            <h3>Driving test maneuvers</h3>
+            {% for field in maneuver_fields %}
+              <label class="tt-checkbox-row" for="{{ field.id_for_label }}">
+                {{ field }}
+                <span>{{ field.label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <p class="tt-note-field" style="margin-top: .85rem;">
+          <label for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
+          {{ form.notes }}
+          <span class="muted">Keep notes brief (max 400 characters). Do not enter ID numbers or phone numbers.</span>
+        </p>
+
+        <div class="tt-check-actions" style="margin-top: .85rem;">
+          <button class="btn" type="submit" name="action" value="notes">Save notes &amp; checklist</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="after-heading">
+        <div class="tt-lesson-top" style="margin-bottom: .5rem;">
+          <div>
+            <h2 id="after-heading" style="margin: 0;">2. After test · Vehicle odometer &amp; issues</h2>
+            <p class="muted" style="margin: .2rem 0 0;">Record the ending odometer reading for {{ lesson.vehicle.code }} and report any fault for the office.</p>
+          </div>
+          {% if checklist and checklist.post_test_submitted_at %}
+            <span class="badge">Submitted {{ checklist.post_test_submitted_at|date:"d M, H:i" }}</span>
+          {% elif stage.can_post_test %}
+            <span class="badge warning">Open now</span>
+          {% else %}
+            <span class="badge tt-badge-muted">Opens at {{ lesson.end|date:"H:i" }}</span>
+          {% endif %}
+        </div>
+
+        {% if not stage.can_post_test %}
+          <div class="tt-locked-box">
+            <p style="margin: 0;">Odometer update and issue reporting unlock automatically after the test ends at <strong>{{ lesson.end|date:"H:i" }}</strong>.</p>
+            <a class="btn tt-btn-secondary tt-btn-sm" href="{{ demo_url }}">Unlock with demo mode</a>
+          </div>
+        {% else %}
+          <div class="tt-odo-row">
+            <div class="tt-odo-input">
+              <label for="{{ form.odometer_after_km.id_for_label }}">{{ form.odometer_after_km.label }}</label>
+              {{ form.odometer_after_km }}
+            </div>
+            <p class="muted" id="tt-odo-hint" style="margin: 0 0 .5rem;">
+              Minimum: <strong>{{ current_odometer }} km</strong>
+              {% if checklist and checklist.distance_km is not None %}
+                · Last recorded trip: <strong>+{{ checklist.distance_km }} km</strong>
+              {% endif %}
+            </p>
+          </div>
+
+          <div class="tt-issue-panel" style="margin-top: .85rem;">
+            <label class="tt-checkbox-row" for="{{ form.has_issue.id_for_label }}" style="padding: 0;">
+              {{ form.has_issue }}
+              <strong>{{ form.has_issue.label }}</strong>
+            </label>
+            <div id="tt-issue-details" class="tt-stack" style="gap: .55rem;">
+              <p class="tt-note-field">
+                <label for="{{ form.issue_note.id_for_label }}">{{ form.issue_note.label }}</label>
+                {{ form.issue_note }}
+              </p>
+              <label class="tt-checkbox-row" for="{{ form.mark_outage.id_for_label }}" style="padding: 0;">
+                {{ form.mark_outage }}
+                <span>{{ form.mark_outage.label }}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="tt-check-actions" style="margin-top: .85rem;">
+            <button class="btn" type="submit" name="action" value="post_test">Save post-test update</button>
+          </div>
+        {% endif %}
+      </section>
+    </form>
+
+    <script>
+      (function () {
+        const boxes = Array.from(document.querySelectorAll('.tt-check-groups input[type="checkbox"]'));
+        const counter = document.getElementById('tt-check-count');
+        function updateCount() {
+          if (!counter) return;
+          const done = boxes.filter(b => b.checked).length;
+          counter.textContent = done + '/' + boxes.length;
+        }
+        boxes.forEach(b => b.addEventListener('change', updateCount));
+        updateCount();
+
+        const hasIssue = document.getElementById('{{ form.has_issue.id_for_label }}');
+        const issueDetails = document.getElementById('tt-issue-details');
+        function syncIssue() {
+          if (!hasIssue || !issueDetails) return;
+          issueDetails.hidden = !hasIssue.checked;
+        }
+        if (hasIssue) {
+          hasIssue.addEventListener('change', syncIssue);
+          syncIssue();
+        }
+
+        const odoInput = document.getElementById('{{ form.odometer_after_km.id_for_label }}');
+        const odoHint = document.getElementById('tt-odo-hint');
+        const baseline = {{ checklist.odometer_before_km|default:current_odometer }};
+        const minOdo = {{ current_odometer }};
+        if (odoInput && odoHint) {
+          odoInput.addEventListener('input', function () {
+            const val = parseInt(odoInput.value, 10);
+            if (!isNaN(val) && val >= baseline) {
+              odoHint.textContent = 'Minimum: ' + minOdo + ' km · Trip distance: +' + (val - baseline) + ' km';
+            } else {
+              odoHint.textContent = 'Minimum: ' + minOdo + ' km';
+            }
+          });
+        }
+      })();
+    </script>
+  {% endif %}
+</div>
+{% endblock %}

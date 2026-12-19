@@ -7,7 +7,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_POST, require_safe
+from django.http import HttpResponseBadRequest
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from core.models import Instructor, Learner, Vehicle
 from core.roles import require_role, role_of
@@ -21,8 +22,19 @@ from .forms import (
     OutageForm,
     ReleaseForm,
     ResolveForm,
+    TestChecklistForm,
 )
-from .models import InstructorLeave, InstructorProfile, Lesson, VehicleOutage
+from .models import (
+    ALL_CHECK_FIELDS,
+    MANEUVER_CHECK_FIELDS,
+    VEHICLE_CHECK_FIELDS,
+    InstructorLeave,
+    InstructorProfile,
+    Lesson,
+    TestChecklist,
+    VehicleOutage,
+    VehicleProfile,
+)
 
 
 def _parse_date(raw):
@@ -129,6 +141,7 @@ def day(request):
         if instructor is None:
             raise PermissionDenied
         show_previous = request.GET.get("show_previous") == "1"
+        demo_check = request.GET.get("demo_check") == "1"
         week_qs = base.filter(instructor=instructor)
         if not show_previous:
             week_qs = week_qs.filter(end__gt=now)
@@ -146,7 +159,7 @@ def day(request):
         if not show_previous:
             lessons_qs = lessons_qs.filter(end__gt=now)
         lessons = list(
-            lessons_qs.select_related("vehicle__profile").order_by("start", "pk")
+            lessons_qs.select_related("vehicle__profile", "test_checklist").order_by("start", "pk")
         )
         previous_lessons_count = base.filter(
             instructor=instructor,
@@ -163,6 +176,21 @@ def day(request):
             .select_related("vehicle__profile")
             .order_by("start", "pk")
         )
+        active_tests = list(
+            base.filter(
+                instructor=instructor,
+                purpose=Lesson.Purpose.TEST,
+                status__in=(Lesson.Status.BOOKED, Lesson.Status.COMPLETED),
+            )
+            .filter(Q(start__lte=now) & (Q(test_checklist__isnull=True) | Q(test_checklist__post_test_submitted_at__isnull=True)))
+            .select_related("vehicle__profile", "test_checklist")
+            .order_by("start", "pk")
+        )
+        for test_item in active_tests:
+            test_item.check_stage = services.test_check_stage(
+                test_item, now=now, demo=demo_check
+            )
+            test_item.checklist = getattr(test_item, "test_checklist", None)
         day_minutes = sum(
             int((item.end - item.start).total_seconds() // 60)
             for item in lessons
@@ -175,6 +203,10 @@ def day(request):
         )
         for item in lessons:
             item.vehicle_has_outage = item.vehicle_id in active_outage_vehicle_ids
+            item.check_stage = services.test_check_stage(
+                item, now=now, demo=demo_check
+            )
+            item.checklist = getattr(item, "test_checklist", None)
 
         today = timezone.localdate()
         upcoming_lessons = list(
@@ -196,12 +228,22 @@ def day(request):
             instructor=instructor, date=selected_date
         ).exists()
         profile = InstructorProfile.objects.filter(instructor=instructor).first()
+        demo_target = None
+        if demo_check:
+            demo_target = (
+                next((item for item in active_tests), None)
+                or next((item for item in lessons if item.status in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED)), None)
+                or next((item for item in upcoming_lessons if item.status in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED)), None)
+            )
         context.update(
             {
                 "instructor": instructor,
                 "instructor_profile": profile,
                 "lessons": lessons,
                 "show_previous": show_previous,
+                "demo_check": demo_check,
+                "demo_target": demo_target,
+                "active_tests": active_tests,
                 "previous_lessons_count": previous_lessons_count,
                 "pending_completion": pending_completion,
                 "upcoming_lessons": upcoming_lessons,
@@ -233,7 +275,8 @@ def day(request):
     if learner is None:
         context.update({"lessons": Lesson.objects.none(), "upcoming": [], "has_learner": False})
         return render(request, "timetable/learner_day.html", context)
-    if learner.stage == Learner.Stage.ENROLLED:
+    calendar = bool(request.GET.get("date"))
+    if learner.stage == Learner.Stage.ENROLLED and calendar:
         context["week"] = _week(base.filter(learner=learner), selected_date)
     lessons = base.filter(
         learner=learner,
@@ -248,7 +291,11 @@ def day(request):
         )
         .order_by("start", "pk")
     )
-    context.update(now=now, cutoff=now + timedelta(hours=3))
+    cancellation_window = timedelta(minutes=services.FREE_CANCEL_MINUTES)
+    displayed = lessons if calendar else upcoming
+    for lesson in displayed:
+        lesson.free_until = lesson.start - cancellation_window
+    context.update(now=now, cutoff=now + cancellation_window)
     context["pending_changes"] = base.filter(
         learner=learner, change_pending=True, status="booked", end__gt=now
     )
@@ -560,3 +607,112 @@ def complete(request, lesson_id):
     else:
         messages.success(request, "Lesson completed and progress saved.")
     return _back_to_day(request)
+
+
+def _checklist_initial(checklist, profile):
+    initial = {
+        "odometer_after_km": (
+            checklist.odometer_after_km
+            if checklist and checklist.odometer_after_km is not None
+            else (profile.odometer_km if profile else 0)
+        ),
+    }
+    if checklist:
+        for field_name, _label in ALL_CHECK_FIELDS:
+            initial[field_name] = getattr(checklist, field_name)
+        initial["notes"] = checklist.notes
+        initial["has_issue"] = checklist.has_issue
+        initial["issue_note"] = checklist.issue_note
+        initial["mark_outage"] = bool(checklist.outage_id)
+    return initial
+
+
+def _checklist_url(lesson_id, *, demo=False, return_date=None):
+    params = []
+    if demo:
+        params.append("demo=1")
+    if return_date:
+        params.append(f"date={return_date.isoformat()}")
+    url = reverse("timetable:test_check", args=[lesson_id])
+    return f"{url}?{'&'.join(params)}" if params else url
+
+
+@require_role("instructor")
+@require_http_methods(["GET", "POST"])
+def test_check(request, lesson_id):
+    if request.FILES:
+        return HttpResponseBadRequest("File uploads are disabled.")
+    instructor = Instructor.objects.filter(user=request.user).first()
+    if instructor is None:
+        raise PermissionDenied
+    lesson = get_object_or_404(
+        Lesson.objects.select_related("learner", "instructor", "vehicle", "vehicle__profile"),
+        pk=lesson_id,
+    )
+    if lesson.instructor_id != instructor.pk:
+        raise PermissionDenied
+
+    now = timezone.now()
+    demo = request.GET.get("demo") == "1" or request.POST.get("demo") == "1"
+    return_date = (
+        _parse_date(request.GET.get("date"))
+        or _parse_date(request.POST.get("return_date"))
+        or timezone.localdate(lesson.start)
+    )
+    stage = services.test_check_stage(lesson, now=now, demo=demo)
+    profile = VehicleProfile.objects.filter(vehicle=lesson.vehicle).first()
+    checklist = TestChecklist.objects.filter(lesson=lesson).select_related("outage").first()
+
+    if request.method == "POST":
+        action = request.POST.get("action", "notes")
+        form = TestChecklistForm(request.POST)
+        if not form.is_valid():
+            _flash_form_errors(request, form)
+        else:
+            try:
+                checklist, outage, impacted = services.save_test_checklist(
+                    lesson_id=lesson.pk,
+                    user=request.user,
+                    data=form.cleaned_data,
+                    action=action,
+                    demo=demo,
+                    now=now,
+                )
+            except services.ScheduleError as exc:
+                messages.error(request, str(exc))
+            else:
+                if action == "notes":
+                    messages.success(request, "Test checklist and notes saved.")
+                else:
+                    msg = f"Post-test odometer updated to {checklist.odometer_after_km:,} km."
+                    if outage is not None:
+                        msg += f" Vehicle marked out of service; {len(impacted)} booking(s) flagged for reassignment."
+                    elif checklist.has_issue:
+                        msg += " Vehicle issue logged for the office."
+                    messages.success(request, msg)
+                return redirect(_checklist_url(lesson.pk, demo=demo, return_date=return_date))
+    else:
+        form = TestChecklistForm(initial=_checklist_initial(checklist, profile))
+
+    vehicle_fields = [form[name] for name, _label in VEHICLE_CHECK_FIELDS]
+    maneuver_fields = [form[name] for name, _label in MANEUVER_CHECK_FIELDS]
+    back_url = _day_url(return_date)
+    if demo:
+        back_url += ("&" if "?" in back_url else "?") + "demo_check=1"
+    context = {
+        "lesson": lesson,
+        "profile": profile,
+        "checklist": checklist,
+        "stage": stage,
+        "demo": demo,
+        "form": form,
+        "vehicle_fields": vehicle_fields,
+        "maneuver_fields": maneuver_fields,
+        "return_date": return_date,
+        "back_url": back_url,
+        "demo_url": _checklist_url(lesson.pk, demo=True, return_date=return_date),
+        "live_url": _checklist_url(lesson.pk, demo=False, return_date=return_date),
+        "current_odometer": profile.odometer_km if profile else 0,
+        "now": now,
+    }
+    return render(request, "timetable/test_check.html", context)

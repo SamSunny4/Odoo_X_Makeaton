@@ -65,3 +65,80 @@ class CompleteForm(forms.Form):
     note = forms.CharField(
         max_length=400, widget=forms.Textarea(attrs={"rows": 2, "maxlength": 400})
     )
+
+
+class TestChecklistForm(forms.Form):
+    # Vehicle & safety checks
+    chk_mirrors_seat = forms.BooleanField(
+        required=False, label="Mirrors & seat adjusted"
+    )
+    chk_l_plate_docs = forms.BooleanField(
+        required=False, label="L-plate & documents on board"
+    )
+    chk_brakes_handbrake = forms.BooleanField(
+        required=False, label="Brakes & handbrake working"
+    )
+    chk_lights_indicators = forms.BooleanField(
+        required=False, label="Lights, horn & indicators OK"
+    )
+    chk_tyres_fuel = forms.BooleanField(
+        required=False, label="Tyres & fuel level OK"
+    )
+    chk_dual_controls = forms.BooleanField(
+        required=False, label="Dual controls / controls responsive"
+    )
+
+    # Driving test maneuver checks
+    chk_start_moveoff = forms.BooleanField(
+        required=False, label="Smooth start & move-off"
+    )
+    chk_lane_signals = forms.BooleanField(
+        required=False, label="Signals, mirrors & lane discipline"
+    )
+    chk_parking_reverse = forms.BooleanField(
+        required=False, label="Parking / reversing maneuver"
+    )
+    chk_emergency_stop = forms.BooleanField(
+        required=False, label="Controlled braking / stop"
+    )
+
+    notes = forms.CharField(
+        required=False,
+        max_length=400,
+        label="Test notes",
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "maxlength": 400,
+                "placeholder": "Observations during the test (no ID or phone numbers).",
+            }
+        ),
+    )
+
+    # Post-test vehicle update
+    odometer_after_km = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=9999999,
+        label="Odometer after test (km)",
+    )
+    has_issue = forms.BooleanField(
+        required=False,
+        label="Report a vehicle issue after this trip",
+    )
+    issue_note = forms.CharField(
+        required=False,
+        max_length=200,
+        label="Issue details",
+        widget=forms.Textarea(
+            attrs={
+                "rows": 2,
+                "maxlength": 200,
+                "placeholder": "e.g. Clutch feels soft, left indicator bulb out.",
+            }
+        ),
+    )
+    mark_outage = forms.BooleanField(
+        required=False,
+        label="Take vehicle out of service now (flags future bookings)",
+    )

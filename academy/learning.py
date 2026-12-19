@@ -101,7 +101,7 @@ def learning(request, pk):
             answers = [request.POST.get(f"q{i}") for i in range(len(QUESTIONS))]
             if any(a not in ("0", "1", "2") for a in answers):
                 messages.error(request, "Answer all questions to receive a score.")
-                return redirect("learn", pk)
+                return redirect(reverse("learn", args=[pk]) + "#test")
             correct = sum(int(a) == q.key for a, q in zip(answers, QUESTIONS))
             Quiz.objects.create(learner=person, percent=round(100 * correct / len(QUESTIONS)))
             request.session[result_key] = answers
@@ -112,7 +112,7 @@ def learning(request, pk):
                     "token": uuid.uuid4(), "expires": timezone.now() + timedelta(days=7)})
             else:
                 FamilyAccess.objects.filter(learner=person).delete()
-            return redirect("learn", pk)
+            return redirect(reverse("learn", args=[pk]) + "#family")
         elif not admin and action == "review" and passed:
             review = ReviewForm(request.POST, instance=getattr(person, "review", None))
             if review.is_valid():
@@ -179,7 +179,7 @@ def documents(request, pk):
             EnrolmentFile.objects.update_or_create(learner=person, kind=kind, defaults={
                 "content": data, "mime": mime})
             messages.success(request, "Private demo document saved.")
-    return redirect("learn", pk)
+    return redirect(reverse("learn", args=[pk]) + "#documents")
 
 
 @never_cache

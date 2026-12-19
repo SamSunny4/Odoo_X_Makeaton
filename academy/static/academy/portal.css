@@ -89,3 +89,17 @@
   .quiz-bars > div { font-size:.76rem; }
   .quiz-bars time { font-size:.69rem; }
 }
+
+.learner-id, .learner-tools, .centre-nav { display:flex; gap:.65rem; flex-wrap:wrap; align-items:center; }
+.learner-id { margin-right:auto; color:var(--muted); }
+.learner-tools { color:var(--muted); font-size:.95rem; }
+.learner-tools a { font-weight:650; }
+.centre-nav { gap:.3rem 1.2rem; border-bottom:1px solid var(--border); scroll-margin-top:5rem; }
+.centre-nav a { padding:.7rem 0; font-weight:600; font-size:.94rem; color:var(--muted); text-decoration:none; }
+.centre-nav a:hover, .centre-nav [aria-current] { color:var(--accent-ink); box-shadow:inset 0 -3px var(--accent); }
+.work > section[hidden] { display:none; }
+@media (max-width:38rem) {
+  .centre-nav { display:grid; grid-template-columns:repeat(3,1fr); gap:.2rem; text-align:center; }
+  .centre-nav a { font-size:.84rem; }
+  .learner-id { order:3; width:100%; }
+}

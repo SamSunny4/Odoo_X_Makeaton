@@ -60,6 +60,40 @@ class Workflows(TestCase):
         self.assertEqual(moved.status, "cancelled")
         self.assertEqual(self.student.get(reverse("slots", args=[self.peer.pk])).status_code, 404)
 
+    def test_schedule_views_and_credit_cutoff(self):
+        from unittest.mock import patch
+
+        lesson = self.book(self.student, reverse("slots", args=[self.person.pk]) + f"?day={self.day}")
+        schedule_url = reverse("timetable:day")
+        cancel_url = reverse("my_cancel", args=[lesson.pk])
+        deadline = lesson.start - timedelta(hours=3)
+        with patch("django.utils.timezone.now", return_value=deadline):
+            page = self.student.get(schedule_url)
+            self.assertContains(page, "Manage lesson")
+            self.assertContains(page, f"?move={lesson.pk}")
+            self.assertContains(page, "Confirm cancellation")
+            self.assertNotContains(page, "Weekly timetable")
+            self.assertNotContains(page, "Show day")
+            self.assertNotContains(page, "Cancel and return credit")
+            calendar = self.student.get(schedule_url, {"date": self.day})
+            self.assertContains(calendar, "Weekly timetable")
+            self.assertContains(calendar, f'id="lesson-{lesson.pk}"', count=1)
+            self.assertContains(calendar, cancel_url)
+            self.assertContains(calendar, "Cancel by " + timezone.localtime(deadline).strftime("%d %b, %H:%M").lstrip("0"))
+        version = lesson.updated_at.isoformat()
+        with patch("django.utils.timezone.now", return_value=deadline + timedelta(seconds=1)):
+            page = self.student.get(schedule_url)
+            self.assertNotContains(page, f"?move={lesson.pk}")
+            self.assertContains(page, "cancelling now uses one lesson credit")
+            self.student.post(cancel_url, {"version": version})
+            lesson.refresh_from_db()
+            self.assertEqual(lesson.status, "booked")
+            before = schedule._credit_totals(self.person)
+            self.student.post(cancel_url, {"version": version, "late": "on"})
+            after = schedule._credit_totals(self.person)
+            self.assertEqual(after["used"], before["used"] + 1)
+            self.assertEqual(after["available"], before["available"])
+
     def test_trial_test_and_breakdown(self):
         trial = Learner.objects.get(name="Demo Trial")
         row = self.book(self.client, reverse("slots", args=[trial.pk]) + "?purpose=trial")

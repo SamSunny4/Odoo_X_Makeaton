@@ -10,7 +10,14 @@ from core.courses import COURSES
 from core.models import Instructor, Learner, Vehicle
 from core.roles import role_of
 
-from .models import InstructorLeave, Lesson, VehicleOutage
+from .models import (
+    ALL_CHECK_FIELDS,
+    InstructorLeave,
+    Lesson,
+    TestChecklist,
+    VehicleOutage,
+    VehicleProfile,
+)
 from .validators import FreeTextError, clean_free_text
 
 SCHOOL_OPEN = time(6, 0)
@@ -452,6 +459,164 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
         lesson.completed_at = now
         lesson.save()
         return lesson
+
+
+def test_check_stage(lesson, *, now=None, demo=False):
+    now = now or timezone.now()
+    is_test = lesson.purpose == Lesson.Purpose.TEST
+    if not is_test:
+        stage = "non_test"
+    elif now < lesson.start:
+        stage = "before"
+    elif now < lesson.end:
+        stage = "during"
+    else:
+        stage = "after"
+    return {
+        "stage": stage,
+        "is_test": is_test,
+        "is_demo": bool(demo),
+        "can_notes": (is_test and now >= lesson.start) or bool(demo),
+        "can_post_test": (is_test and now >= lesson.end) or bool(demo),
+    }
+
+
+@_busy_guard
+def save_test_checklist(
+    *,
+    lesson_id,
+    user,
+    data,
+    action="notes",
+    demo=False,
+    now=None,
+):
+    now = now or timezone.now()
+    if role_of(user) != "instructor":
+        raise PermissionDenied
+    if action not in ("notes", "post_test"):
+        raise ScheduleError("Unknown checklist action.")
+    clean_notes = _clean_text(
+        data.get("notes", ""),
+        field_name="test notes",
+        max_length=400,
+        required=False,
+    )
+    has_issue = bool(data.get("has_issue"))
+    mark_outage = bool(data.get("mark_outage"))
+    clean_issue = ""
+    if action == "post_test" and has_issue:
+        clean_issue = _clean_text(
+            data.get("issue_note", ""),
+            field_name="issue details",
+            max_length=200,
+            required=True,
+        )
+
+    with transaction.atomic():
+        try:
+            lesson = (
+                Lesson.objects.select_for_update()
+                .select_related("instructor", "vehicle")
+                .get(pk=lesson_id)
+            )
+        except Lesson.DoesNotExist:
+            raise ScheduleError("Lesson not found.")
+        instructor = Instructor.objects.filter(user=user).first()
+        if instructor is None or lesson.instructor_id != instructor.pk:
+            raise PermissionDenied
+        if lesson.status not in (Lesson.Status.BOOKED, Lesson.Status.COMPLETED):
+            raise ScheduleError("Checklists are only available for booked or completed slots.")
+        stage = test_check_stage(lesson, now=now, demo=demo)
+        if not stage["is_test"] and not demo:
+            raise ScheduleError(
+                "Test checklists are only available for RTO test slots unless demo mode is on."
+            )
+        if action == "notes" and not stage["can_notes"]:
+            raise ScheduleError(
+                "Test notes open when the test begins. Turn on demo mode to preview early."
+            )
+        if action == "post_test" and not stage["can_post_test"]:
+            raise ScheduleError(
+                "Post-test odometer and issue updates open after the test ends. Turn on demo mode to preview early."
+            )
+
+        profile, _ = VehicleProfile.objects.select_for_update().get_or_create(
+            vehicle=lesson.vehicle,
+            defaults={
+                "transmission": (
+                    VehicleProfile.Transmission.GEARLESS
+                    if lesson.vehicle.kind == Vehicle.Kind.SCOOTER
+                    else VehicleProfile.Transmission.MANUAL
+                ),
+                "service_interval_km": (
+                    3000 if lesson.vehicle.kind == Vehicle.Kind.SCOOTER else 5000
+                ),
+            },
+        )
+        checklist, _created = TestChecklist.objects.select_for_update().get_or_create(
+            lesson=lesson,
+            defaults={
+                "instructor": instructor,
+                "vehicle": lesson.vehicle,
+                "odometer_before_km": profile.odometer_km,
+            },
+        )
+        if checklist.odometer_before_km is None:
+            checklist.odometer_before_km = profile.odometer_km
+
+        for field_name, _label in ALL_CHECK_FIELDS:
+            setattr(checklist, field_name, bool(data.get(field_name)))
+        checklist.notes = clean_notes
+        checklist.notes_saved_at = now
+        checklist.is_demo = checklist.is_demo or bool(
+            demo and (not stage["is_test"] or now < lesson.end)
+        )
+
+        outage = None
+        impacted = []
+        if action == "post_test":
+            raw_odo = data.get("odometer_after_km")
+            if raw_odo is None or raw_odo == "":
+                raise ScheduleError("Enter the odometer reading after the test.")
+            try:
+                if isinstance(raw_odo, bool):
+                    raise ValueError
+                odometer_after = int(raw_odo)
+            except (TypeError, ValueError):
+                raise ScheduleError("Enter a valid odometer reading in km.")
+            if odometer_after < 0:
+                raise ScheduleError("Odometer reading cannot be negative.")
+            if odometer_after < profile.odometer_km:
+                raise ScheduleError(
+                    f"Odometer cannot be lower than the current reading ({profile.odometer_km:,} km)."
+                )
+            if odometer_after < checklist.odometer_before_km:
+                raise ScheduleError(
+                    f"Odometer cannot be lower than the start reading ({checklist.odometer_before_km:,} km)."
+                )
+
+            profile.odometer_km = odometer_after
+            profile.updated_by = user
+            profile.save(update_fields=["odometer_km", "updated_by", "updated_at"])
+
+            checklist.odometer_after_km = odometer_after
+            checklist.has_issue = has_issue
+            checklist.issue_note = clean_issue if has_issue else ""
+            checklist.post_test_submitted_at = now
+
+            if has_issue and mark_outage:
+                outage, _created_outage, impacted = _record_outage(
+                    vehicle=lesson.vehicle,
+                    reason=clean_issue,
+                    reported_by=user,
+                    ends_at=None,
+                    now=now,
+                )
+                checklist.outage = outage
+
+        checklist.save()
+        return checklist, outage, impacted
 
 
 def _record_outage(*, vehicle, reason, reported_by, ends_at, now):
