@@ -198,6 +198,8 @@ def update_intake(
 def mark_trial(learner_id):
     with transaction.atomic():
         learner = Learner.objects.get(pk=learner_id)
+        if learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn.")
         if learner.stage == Learner.Stage.ENROLLED:
             raise ValidationError("Course and stage cannot change after enrolment.")
         if learner.stage == Learner.Stage.TRIAL:
@@ -210,6 +212,8 @@ def mark_trial(learner_id):
 def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
     with transaction.atomic():
         learner = Learner.objects.get(pk=learner_id)
+        if learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn.")
         if learner.course_code not in COURSES:
             raise ValidationError("Selected course is not available.")
 
@@ -331,6 +335,8 @@ def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
 
     with transaction.atomic():
         learner = Learner.objects.get(pk=learner_id)
+        if learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn.")
         if learner.stage != Learner.Stage.ENROLLED:
             raise ValidationError("Extra lessons can only be added for enrolled learners.")
         if kind == Charge.Kind.EXTRA and learner.course_code == "refresh":

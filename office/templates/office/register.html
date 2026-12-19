@@ -16,7 +16,7 @@
     <h1>Student registration</h1>
     <p>Registration goes to the school for review after phone verification.</p>
   </header>
-  <form method="post" id="school" autocomplete="off">
+  <form method="post" enctype="multipart/form-data" id="school" autocomplete="off">
     {% csrf_token %}{{ form.request_key }}
     {% if form.errors %}
       <div role="alert" class="form-error form-error-card" tabindex="-1" autofocus>
@@ -61,7 +61,18 @@
       <h2>02 &nbsp; Student and course details</h2>
       <div class="fields">
         {% for field in form.visible_fields %}
-          {% if field.name == "instructor_preference" %}
+          {% if field.name == "photo" %}
+            <div class="field portrait-upload">
+              <img id="portrait-preview" class="portrait large" src="{% static 'brand/learner-placeholder.svg' %}" alt="Passport photo preview">
+              <div>
+                {{ field.label_tag }}
+                <p id="photo-help">Required · JPEG or PNG up to 2 MB. Choose a clear front-facing photo with your face centred. Use a fictional portrait for this demo.</p>
+                {{ field }}{{ field.errors }}
+                <p id="photo-status" role="status"></p>
+              </div>
+              <small>The office and your assigned instructors use this photo to identify you. We delete it when your course ends or you withdraw.</small>
+            </div>
+          {% elif field.name == "instructor_preference" %}
             <div class="field" id="instructor-preference-field" hidden>
               <label for="{{ field.id_for_label }}">{{ field }} {{ field.label }} <span>(optional)</span></label>
               {{ field.errors }}

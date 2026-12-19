@@ -17,7 +17,10 @@
       <div>
         {% if next_lesson %}
           <h2>{% if next_lesson.weather_hold %}Weather hold{% elif next_lesson.start <= now %}In progress{% else %}Next lesson{% endif %}</h2>
-          <strong>{{ next_lesson.learner.name }}</strong>
+          <div class="student-identity">
+            {% include "core/portrait.html" with student=next_lesson.learner size="large" %}
+            <strong>{{ next_lesson.learner.name }}</strong>
+          </div>
           <p>{% if next_lesson_day == today %}Today{% elif next_lesson_day == tomorrow %}Tomorrow{% else %}{{ next_lesson.start|date:"D, j M" }}{% endif %} · {{ next_lesson.start|time:"H:i" }}–{{ next_lesson.end|time:"H:i" }}</p>
           <p class="with-icon"><svg aria-hidden="true"><use href="#car"/></svg>{{ next_lesson.vehicle.code }} · {{ next_lesson.get_purpose_display }}</p>
           <p class="with-icon"><svg aria-hidden="true"><use href="#pin"/></svg>{{ next_lesson.learner.pickup|default:"Pickup not set" }}</p>
@@ -37,7 +40,10 @@
       {% for lesson in reminders %}
         <a class="row" href="{% url 'timetable:day' %}?date={{ tomorrow|date:'Y-m-d' }}#lesson-{{ lesson.pk }}">
           <time>{{ lesson.start|time:"H:i" }}<small>{{ lesson.end|time:"H:i" }}</small></time>
-          <span><strong>{{ lesson.learner.name }}</strong><small>{{ lesson.get_purpose_display }} · {{ lesson.vehicle.code }}</small></span>
+          <span class="student-identity">
+            {% include "core/portrait.html" with student=lesson.learner %}
+            <span><strong>{{ lesson.learner.name }}</strong><small>{{ lesson.get_purpose_display }} · {{ lesson.vehicle.code }}</small></span>
+          </span>
           <span class="with-icon"><svg aria-hidden="true"><use href="#pin"/></svg>{{ lesson.learner.pickup|default:"Pickup not set" }}</span>
           <svg aria-hidden="true"><use href="#chev"/></svg>
         </a>

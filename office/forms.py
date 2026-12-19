@@ -94,6 +94,16 @@ class OfflineLeadForm(forms.Form):
 
 
 class RegistrationForm(PublicEnquiryForm):
+    photo = forms.FileField(
+        label="Passport-size photo",
+        widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png", "aria-describedby": "photo-help"}),
+        error_messages={"required": "Choose a passport-size photo."},
+    )
+
+    def clean_photo(self):
+        from academy.portraits import prepare_photo
+        return prepare_photo(self.cleaned_data["photo"])
+
     GENDER_CHOICES = [
         ("", "Choose gender"),
         ("female", "Female"),

@@ -6,9 +6,16 @@
 <div class="office-stack">
   <div class="office-header-row">
     <div>
-      <h1>{{ learner.name }}</h1>
+      <div class="student-identity">
+        {% include "core/portrait.html" with student=learner size="large" %}
+        <div>
+          <h1>{{ learner.name }}</h1>
+          {% if learner.course_exit %}<small>{{ learner.get_course_exit_display }} · Passport photo deleted</small>
+          {% else %}<a href="{% url 'learn' learner.pk %}#documents">Add or replace photo</a>{% endif %}
+        </div>
+      </div>
       <p class="office-meta">
-        <span class="badge{% if learner.stage != 'enrolled' %} office-badge-muted{% endif %}">{{ learner.get_stage_display }}</span>
+        <span class="badge{% if learner.stage != 'enrolled' %} office-badge-muted{% endif %}">{{ learner.get_course_exit_display|default:learner.get_stage_display }}</span>
         · {{ course.label }}
         · Source: {{ learner.get_source_display }}
         · Phone: {{ learner.phone }}
@@ -27,9 +34,9 @@
   <div class="panel office-actions">
     <a href="{% url 'learn' learner.pk %}">Learning centre &amp; files</a>
     <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
-    {% if learner.stage == 'enrolled' %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
-    {% if is_admin and learner.stage == 'trial' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
-    {% if is_admin and learner.stage == 'enrolled' and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
+    {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
+    {% if is_admin and learner.stage == 'trial' and not learner.course_exit %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
+    {% if is_admin and learner.stage == 'enrolled' and not learner.course_exit and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
     {% if is_admin and not learner.user_id %}
       <details><summary>Create student login</summary><form method="post" action="{% url 'walkin' learner.pk %}">{% csrf_token %}
       <label>Password <input name="new_password1" type="password" autocomplete="new-password" required></label>
@@ -37,6 +44,23 @@
       <button class="btn">Create student_{{ learner.pk }}</button></form></details>
     {% elif is_admin %}Login · {{ learner.user.username }}{% endif %}
   </div>
+  {% if is_admin and not learner.course_exit %}
+    <details class="panel course-exit">
+      <summary>Complete course or record withdrawal</summary>
+      <form method="post" action="{% url 'office:close_course' learner.pk %}" class="office-form">
+        {% csrf_token %}
+        <label>Reason
+          <select name="reason" required>
+            <option value="">Choose a reason</option>
+            {% if learner.stage == "enrolled" %}<option value="completed">Course completed</option>{% endif %}
+            <option value="withdrawn">Student quit</option>
+          </select>
+        </label>
+        <label><input type="checkbox" name="confirm" value="yes" required> Permanently delete {{ learner.name }}’s passport photo. Existing bookings and payments stay on record.</label>
+        <button class="btn office-btn-danger">Close course and delete photo</button>
+      </form>
+    </details>
+  {% endif %}
   {% if is_admin and phone_matches %}
     <p class="panel">Check records sharing this phone before enrolment.
       {% for match in phone_matches %}<a href="{% url 'office:detail' match.pk %}">{{ match.name }} ({{ match.get_stage_display }})</a> {% endfor %}
@@ -105,7 +129,7 @@
           </div>
         </form>
 
-        {% if learner.stage != "enrolled" %}
+        {% if learner.stage != "enrolled" and not learner.course_exit %}
           <hr>
           <h3>Conversion</h3>
           <p class="office-meta">Trial requests create no charge or credit. Enrolling prices the course on the server ({{ course.price_paise|rupees }} for {{ course.label }}) once.</p>
@@ -130,7 +154,7 @@
       {% else %}
         <dl class="office-dl">
           <dt>Course</dt><dd>{{ course.label }}</dd>
-          <dt>Stage</dt><dd>{{ learner.get_stage_display }}</dd>
+          <dt>Stage</dt><dd>{{ learner.get_course_exit_display|default:learner.get_stage_display }}</dd>
           <dt>Preferred time</dt><dd>{{ learner.preferred_time|default:"—" }}</dd>
           <dt>Pickup point</dt><dd>{{ learner.pickup|default:"—" }}</dd>
           <dt>Instructor pref.</dt><dd>{{ learner.instructor_preference|default:"—" }}</dd>
@@ -221,7 +245,7 @@
         <p class="office-meta">No charges recorded yet.</p>
       {% endif %}
 
-      {% if is_admin and learner.stage == "enrolled" %}
+      {% if is_admin and learner.stage == "enrolled" and learner.course_exit != "withdrawn" %}
         <hr>
         <h3>Add extra or refresher lesson</h3>
         <p class="office-meta">Atomically adds one charge and one lesson credit.</p>

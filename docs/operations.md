@@ -57,7 +57,7 @@ Signed-in screens poll for schedule changes, including weather alerts for today 
 - **Public mock test** — Six questions adapted from the [Maharashtra question bank](https://transport.maharashtra.gov.in/Site/Upload/Pdf/Question-Bank-English.pdf) are scored without sign-in. The full guide adds explanations and six revision exercises after confirmed enrolment. Public attempts do not affect the learner record.
 - **Learning centre** — The separate road signs quiz saves scores. Readiness averages each skill’s ratings on a percentage scale, then gives equal weight to the practical average and latest quiz. The report suggests two weaker skills. It is a study aid. Staff can record attendance for theory, road signs and simulator sessions.
 - **Family progress** — The learner can create or revoke a seven-day link. Anyone holding it can read scores and recommendations. In loopback mode, use another browser on the same computer.
-- **Documents** — Use only fictional samples. The office and the learner may access files. Learners can type an enrolment acknowledgement. The local database stores the files and signature without additional encryption or malware scanning.
+- **Documents** — Use only fictional samples. The office and the learner may access files. Assigned instructors can view the passport portrait only. Learners can type an enrolment acknowledgement. The local database stores the files and signature without additional encryption or malware scanning.
 - **RTO test** — Enter the licence issue date. For Car + Licence, choose **Reserve familiar test car** within the eligible period. The school reservation uses the course duration. Record the result when the slot ends. A failure or absence creates a callback. A pass opens a review and refresher offer.
 
 ### Instructor test checklist & post-test vehicle check-in
@@ -118,3 +118,11 @@ Run the fleet & instructor tests with `.\.venv\Scripts\python.exe manage.py test
 ## Fuel and fines
 
 Use **Fuel, service & fines** to enter purchases. Increasing odometer readings on different dates give a mileage projection. Plan against the earlier of that projection and the scheduled date. Fine lookup uses the vehicle and local incident time to find a completed lesson. Verify the actual driver independently before confirming attribution.
+
+## Course completion and withdrawal
+
+In **Learners**, open the student’s record and expand **Complete course or record withdrawal**. Choose **Course completed** for early completion or **Student quit** for withdrawal. Check the confirmation and select **Close course and delete photo**. Only the office can perform this action.
+
+The system immediately deletes the passport photo from the active database. It keeps other enrolment documents, lesson history and payments. Review any outstanding reservations separately in the timetable. Withdrawal blocks new bookings, enrolment and extra lesson charges. The original intake stage remains available for historical reporting.
+
+The [registration guide](registration.md#passport-photos) explains automatic deletion at the end of training. The licence checklist’s **Photo seen** field records an office check and does not store an image.

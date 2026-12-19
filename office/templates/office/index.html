@@ -74,14 +74,14 @@
           <tbody>
             {% for row in rows %}
               <tr>
-                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a>
+                <td><a class="student-identity" href="{% url 'office:detail' row.learner.pk %}">{% include "core/portrait.html" with student=row.learner %}<strong>{{ row.learner.name }}</strong></a>
                   {% if row.learner.registration %}<div class="office-meta">Registration · {{ row.learner.registration.get_state_display }}</div>{% endif %}
                 </td>
                 <td>{{ row.learner.phone }}</td>
                 <td>{{ row.learner.get_source_display }}</td>
                 <td>
                   <span class="badge{% if row.learner.stage != 'enrolled' %} office-badge-muted{% endif %}">
-                    {{ row.learner.get_stage_display }}
+                    {{ row.learner.get_course_exit_display|default:row.learner.get_stage_display }}
                   </span>
                 </td>
                 <td>{{ row.course_label }}</td>

@@ -34,3 +34,11 @@
 }
 .registration .errorlist, .registration [role="alert"] { color: var(--danger-text); }
 .registration .form-error { margin-top: 1.25rem; }
+
+.registration .portrait-upload {
+  padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface-elevated);
+}
+.registration .portrait-upload p { font-size: .88rem; }
+.registration .portrait-upload input { border: 0; padding: .4rem 0; }
+.registration .portrait-upload .large { width: 7rem; }
+.registration #photo-status { color: var(--danger-text); }

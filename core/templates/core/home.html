@@ -6,7 +6,9 @@
 <div class="workspace">
   <header class="workspace-heading">
     <h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
-    {% if role == "learner" and user.learner.stage == "enrolled" %}
+    {% if role == "learner" and user.learner.course_exit %}
+      <span class="learner-id">{{ user.learner.name }} · {{ user.learner.get_course_exit_display }}</span>
+    {% elif role == "learner" and user.learner.stage == "enrolled" %}
       <span class="learner-id">{{ user.learner.name }} <span class="badge">Enrolled</span></span>
       <a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a>
     {% else %}<time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }} · Pune</time>{% endif %}
@@ -14,7 +16,7 @@
   {% if missing_profile %}
     <p class="panel warning">No {{ role }} record is linked to this account. Contact the school office.</p>
   {% else %}
-    {% if role == "learner" and user.learner.stage != "enrolled" %}
+    {% if role == "learner" and user.learner.stage != "enrolled" and not user.learner.course_exit %}
       <section class="panel registration-status" aria-labelledby="registration-title">
         <div>
           <h2 id="registration-title">Registration status</h2>
@@ -69,7 +71,10 @@
             {% for item in reminders %}
               <a href="{% url 'timetable:day' %}?date={{ item.start|date:'Y-m-d' }}#lesson-{{ item.pk }}">
                 <time datetime="{{ item.start|date:'c' }}">{{ item.start|date:"H:i" }}</time>
-                <span><strong>{{ item.learner.name }}</strong><small>{{ item.get_purpose_display }} · {{ item.instructor.name }}</small></span>
+                <span class="student-identity">
+                  {% include "core/portrait.html" with student=item.learner %}
+                  <span><strong>{{ item.learner.name }}</strong><small>{{ item.get_purpose_display }} · {{ item.instructor.name }}</small></span>
+                </span>
                 <span>{{ item.vehicle.code }}</span>
               </a>
             {% endfor %}

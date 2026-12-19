@@ -2,7 +2,10 @@
   <time>{{ lesson.start|time:"H:i" }}<small>{{ lesson.end|time:"H:i" }}</small></time>
   <div>
     <header>
-      <strong>{{ lesson.learner.name }}</strong>
+      <div class="student-identity">
+        {% include "core/portrait.html" with student=lesson.learner assignment=lesson size="large" %}
+        <strong>{{ lesson.learner.name }}</strong>
+      </div>
       {% if lesson.weather_hold %}<span class="flag warning">On hold</span>
       {% elif lesson.status == "booked" and lesson.end <= now %}
         {% if lesson.purpose != "test" %}<a href="{% url 'timetable:tasks' %}?lesson={{ lesson.pk }}#entry-{{ lesson.pk }}">Add lesson note</a>{% else %}<span class="flag">Test ended</span>{% endif %}

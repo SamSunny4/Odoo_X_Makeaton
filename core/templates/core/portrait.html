@@ -1,0 +1,3 @@
+{% load static %}
+<img class="portrait {{ size|default:'' }}" alt="" width="42" height="54" loading="lazy"
+     src="{% if student.course_exit or assignment and assignment.status != "booked" and assignment.status != "needs_reschedule" %}{% static 'brand/learner-placeholder.svg' %}{% else %}{% url 'portrait' student.pk %}{% endif %}">

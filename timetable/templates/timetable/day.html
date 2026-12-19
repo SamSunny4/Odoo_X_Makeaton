@@ -48,7 +48,7 @@
       {% for lesson in lessons %}
         <tr id="lesson-{{ lesson.pk }}">
           <td>{{ lesson.start|date:"H:i" }}–{{ lesson.end|date:"H:i" }}</td>
-          <td><a href="{% url 'timetable:history' lesson.learner.pk %}">{{ lesson.learner.name }}</a></td>
+          <td><a class="student-identity" href="{% url 'timetable:history' lesson.learner.pk %}">{% include "core/portrait.html" with student=lesson.learner %}{{ lesson.learner.name }}</a></td>
           <td>{{ lesson.learner.pickup|default:"—" }}</td>
           <td>{{ lesson.learner.preferred_time|default:"—" }}{% if lesson.learner.instructor_preference %}<div class="muted">Instructor: {{ lesson.learner.instructor_preference }}</div>{% endif %}</td>
           <td>{{ lesson.instructor.code }}</td>

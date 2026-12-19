@@ -40,6 +40,8 @@ Each checkout generates its own secret key, SQLite database and random demo pass
 | `coach_demo_02` through `coach_demo_10` | Instructors I02 through I10 | `.local/<username>.txt` |
 | `learner_demo` | Demo Learner | `.local/learner_demo.txt` |
 
+Registration requires a [passport-size portrait](docs/registration.md#passport-photos). The demo seed assigns fictional portraits to its learners. For an existing roster, `.\.venv\Scripts\python.exe manage.py seed_portraits` fills missing photos for matching demo names and numbers without changing bookings, replacing uploads or restoring closed-course photos.
+
 Run `seed_demo` again after updating a feature app. It calls `office.seed.seed(today)` followed by `timetable.seed.seed(today)` and preserves existing passwords. For a lost password, run `.\.venv\Scripts\python.exe manage.py changepassword learner_demo` with the relevant account name. A manual change leaves the original text file stale.
 
 ## Two-minute demo

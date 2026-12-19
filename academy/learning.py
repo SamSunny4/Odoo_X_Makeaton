@@ -4,7 +4,9 @@ from datetime import timedelta
 
 from django import forms
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.templatetags.static import static
 from django.http import HttpResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,6 +14,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from core.models import Learner
 from core.roles import require_role, role_of
 from office.models import Callback
 from office.services import schedule_callback
@@ -20,6 +23,7 @@ from timetable.models import Lesson
 
 from .booking import profile
 from .models import Attendance, EnrolmentFile, FamilyAccess, Quiz, Review
+from .portraits import prepare_photo, save_photo
 from .signs import GROUPS, PREVIEWS, QUESTIONS
 
 
@@ -27,8 +31,6 @@ from .signs import GROUPS, PREVIEWS, QUESTIONS
 @require_role("learner")
 @require_safe
 def road_signs(request):
-    from core.models import Learner
-
     person = get_object_or_404(Learner, user=request.user)
     return render(request, "academy/signs.html", {
         "person": person, "groups": GROUPS, "count": sum(map(len, GROUPS.values())),
@@ -148,6 +150,32 @@ def family(request, token):
     return response
 
 
+@never_cache
+@require_role("learner", "admin", "instructor")
+@require_safe
+def portrait(request, pk):
+    # This route can never serve a proof or a signature.
+    role = role_of(request.user)
+    learners = Learner.objects.filter(pk=pk)
+    if role == "learner":
+        learners = learners.filter(user=request.user)
+    elif role == "instructor":
+        learners = learners.filter(lessons__instructor__user=request.user,
+                                   lessons__status__in=("booked", "needs_reschedule"))
+    if not learners.exists():
+        raise Http404
+    photo = EnrolmentFile.objects.filter(
+        learner__in=learners.filter(course_exit=""), kind=EnrolmentFile.Kind.PHOTO,
+        mime__in=("image/jpeg", "image/png"),
+    ).first()
+    if not photo:
+        return redirect(static("brand/learner-placeholder.svg"))
+    response = HttpResponse(bytes(photo.content), content_type=photo.mime)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cross-Origin-Resource-Policy"] = "same-origin"
+    return response
+
+
 @require_role("learner", "admin")
 @require_POST
 def documents(request, pk):
@@ -159,6 +187,13 @@ def documents(request, pk):
     if request.POST.get("remove"):
         records.delete()
         messages.success(request, "File removed.")
+    elif kind == "photo":
+        try:
+            save_photo(person, prepare_photo(request.FILES.get("proof")))
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            messages.success(request, "Passport photo updated.")
     elif kind == "signature":
         if (role_of(request.user) != "learner" or not request.POST.get("consent")
                 or request.POST.get("name", "").strip().casefold() != person.name.casefold()):
@@ -173,7 +208,7 @@ def documents(request, pk):
         data = file.read() if file else b""
         allowed = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png", b"%PDF-": "application/pdf"}
         mime = next((v for k, v in allowed.items() if data.startswith(k)), None)
-        if not mime or len(data) > 2_000_000 or (kind == "photo" and mime == "application/pdf"):
+        if not mime or len(data) > 2_000_000:
             messages.error(request, "Choose a JPEG, PNG or document PDF under 2 MB.")
         else:
             EnrolmentFile.objects.update_or_create(learner=person, kind=kind, defaults={

@@ -200,9 +200,20 @@
   .coach main .agenda .row { grid-template-columns: auto 1fr auto; gap: .2rem .75rem; }
   .coach .agenda .with-icon { grid-column: 2; }
   .coach .agenda .row > svg { grid-column: 3; grid-row: 1; }
-  .coach .focus-lesson { background-size: 40% auto, auto, auto; background-position: right 2% top 2rem, center, center; }
   .coach .focus-lesson > div { width: 100%; }
-  .coach .focus-lesson strong { max-width: 58%; }
-  .coach .focus-lesson p { font-size: .95rem; max-width: 58%; }
+  .coach .focus-lesson p { font-size: .95rem; }
   .coach .theme-toggle-label { display: none; }
+}
+
+.coach .focus-lesson .student-identity { margin-block: .85rem .45rem; gap: 1rem; }
+.coach .focus-lesson strong { margin: 0; }
+.coach .lesson .portrait.large { width: 4.375rem; }
+@media (max-width: 40rem) {
+  .coach .focus-lesson .student-identity {
+    display: flex; flex-direction: column; align-items: start; gap: .65rem;
+  }
+  .coach .focus-lesson .portrait { width: 4.375rem; }
+  .coach .focus-lesson { background-position: right 3% top 3rem, center, center; background-size: min(42%, 12rem) auto, auto, auto; }
+  .coach main .agenda .row { margin-inline: .5rem; padding: .8rem; }
+  .coach .agenda .with-icon { margin-left: 3.175rem; }
 }

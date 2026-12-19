@@ -98,3 +98,9 @@
   .office-cb-retry input[type="date"] { width: 100%; }
   .office-cb-actions .btn { flex: 1 1 auto; text-align: center; }
 }
+
+.office-header-row .student-identity { margin-bottom: .65rem; }
+.office-header-row .student-identity h1 { margin-bottom: .35rem; }
+.course-exit summary { cursor: pointer; font-weight: 650; }
+.course-exit form { margin-top: 1rem; justify-items: start; }
+.course-exit select { font: inherit; padding: .65rem; max-width: 100%; }

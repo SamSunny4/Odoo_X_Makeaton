@@ -16,9 +16,15 @@ class Learner(models.Model):
         TRIAL = "trial", "Trial requested"
         ENROLLED = "enrolled", "Enrolled"
 
+    class Exit(models.TextChoices):
+        COMPLETED = "completed", "Course completed"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
     )
+    # Keep the original intake stage for historical enrolment and payment reports.
+    course_exit = models.CharField(max_length=12, choices=Exit, blank=True, default="")
     name = models.CharField(max_length=100)
     phone = models.CharField(max_length=20)
     source = models.CharField(max_length=12, choices=Source, default=Source.WEB)

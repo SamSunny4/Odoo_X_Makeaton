@@ -31,11 +31,24 @@
 </section>
 <section class="panel" id="documents"><h2>Enrolment documents</h2>
 <p>Use fictional samples only. The office and this learner can download these files. Uploading a replacement overwrites the previous copy.</p>
+{% if person.course_exit %}
+<p>{{ person.get_course_exit_display }} · Passport photo deleted.</p>
+{% else %}
+<form class="row portrait-upload" method="post" enctype="multipart/form-data" action="{% url 'documents' person.pk %}">
+  {% csrf_token %}<input type="hidden" name="kind" value="photo">
+  {% include "core/portrait.html" with student=person size="large" %}
+  <label>Passport-size photo · JPEG or PNG, up to 2 MB
+    <input type="file" name="proof" accept="image/jpeg,image/png" required>
+  </label>
+  <button class="btn">Save photo</button>
+  <small>Assigned instructors see this photo for identification. It is deleted when your course ends or you withdraw.</small>
+</form>
+{% endif %}
 {% for item in files %}<form method="post" action="{% url 'documents' person.pk %}" class="line row">{% csrf_token %}
 <a href="{% url 'download' person.pk item.kind %}">{{ item.get_kind_display }} · {{ item.updated|date:"d M Y" }}</a>
 <input type="hidden" name="kind" value="{{ item.kind }}"><button name="remove" value="yes">Remove</button></form>{% endfor %}
 <form class="actions row" method="post" enctype="multipart/form-data" action="{% url 'documents' person.pk %}">{% csrf_token %}
-<label>Document<select name="kind"><option value="id">Identity proof</option><option value="address">Address proof</option><option value="photo">Photograph</option></select></label>
+<label>Document<select name="kind"><option value="id">Identity proof</option><option value="address">Address proof</option></select></label>
 <label>JPEG, PNG or PDF up to 2 MB<input type="file" name="proof" accept="image/jpeg,image/png,application/pdf" required></label><button class="btn">Save document</button></form>
 {% if role == 'learner' %}<form class="row" method="post" action="{% url 'documents' person.pk %}">{% csrf_token %}
 <input type="hidden" name="kind" value="signature">

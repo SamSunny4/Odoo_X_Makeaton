@@ -47,7 +47,7 @@
           {% for item in items %}
             <a class="row" href="{% if item.end <= now %}{% querystring show_previous='1' date=date.isoformat %}{% else %}{% querystring date=date.isoformat %}{% endif %}#lesson-{{ item.pk }}">
               <time>{{ date|date:"D j" }}<small>{{ item.start|time:"H:i" }}–{{ item.end|time:"H:i" }}</small></time>
-              <span><strong>{{ item.learner.name }}</strong><small>{{ item.vehicle.code }} · {{ item.get_status_display }}</small></span>
+              <span class="student-identity">{% include "core/portrait.html" with student=item.learner assignment=item %}<span><strong>{{ item.learner.name }}</strong><small>{{ item.vehicle.code }} · {{ item.get_status_display }}</small></span></span>
               <svg aria-hidden="true"><use href="#chev"/></svg>
             </a>
           {% endfor %}
@@ -84,8 +84,8 @@
       {% for lesson in upcoming_lessons %}
         <a class="row" href="{% querystring date=lesson.start|date:'Y-m-d' %}">
           <time>{{ lesson.start|date:"j M" }}<small>{{ lesson.start|time:"H:i" }}</small></time>
-          <span><strong>{{ lesson.learner.name }}</strong><small>{{ lesson.vehicle.code }} · {{ lesson.learner.pickup|default:"Pickup not set" }}</small>
-            {% if lesson.status == "needs_reschedule" %}<span class="flag warning">{{ lesson.get_status_display }}</span>{% endif %}</span>
+          <span class="student-identity">{% include "core/portrait.html" with student=lesson.learner assignment=lesson %}<span><strong>{{ lesson.learner.name }}</strong><small>{{ lesson.vehicle.code }} · {{ lesson.learner.pickup|default:"Pickup not set" }}</small>
+            {% if lesson.status == "needs_reschedule" %}<span class="flag warning">{{ lesson.get_status_display }}</span>{% endif %}</span></span>
           <svg aria-hidden="true"><use href="#chev"/></svg>
         </a>
       {% empty %}<p class="empty">No bookings on other days.</p>{% endfor %}

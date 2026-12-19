@@ -15,6 +15,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from academy.models import EnrolmentFile
 from core.courses import COURSES
 from core.models import Learner
 
@@ -55,6 +56,10 @@ class OfficeBaseTestCase(TestCase):
 class PublicAndIntakeTests(OfficeBaseTestCase):
     verify = reverse("office:verify_phone")
 
+    def photo(self):
+        path = settings.BASE_DIR / "core" / "demo_portraits" / "01.jpg"
+        return SimpleUploadedFile("portrait.jpg", path.read_bytes(), content_type="image/jpeg")
+
     def demo_code(self):
         page = self.client.post(self.verify, {"action": "send"}, follow=True)
         self.assertContains(page, "Offline demo")
@@ -66,7 +71,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         key = str(self.client.get(url).context["form"]["request_key"].value())
         data = dict(name="Demo Student", phone="+91 00000 00178", course_code="car",
                     state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key)
-        self.assertRedirects(self.client.post(url, data), self.verify)
+        self.assertRedirects(self.client.post(url, {**data, "photo": self.photo()}), self.verify)
         code = self.demo_code()
         self.assertFalse(User.objects.filter(username="0000000178").exists())
         self.assertRedirects(self.client.post(self.verify, {"code": code}), reverse("office:set_password"))
@@ -84,6 +89,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         registered = Learner.objects.get(phone=payload["phone"])
         self.assertEqual(registered.pk, lead.pk)
         self.assertIsNotNone(registered.user_id)
+        self.assertTrue(EnrolmentFile.objects.filter(learner=registered, kind="photo").exists())
 
     def test_future_payments_and_reports(self):
         from .services import revenue_summary
@@ -119,7 +125,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         payload = dict(registration_key=registration["request_key"],
                        new_password1=password, new_password2=password)
         self.assertRedirects(Client().post(setup, payload), reverse("login"))
-        self.assertEqual(Client().post(reverse("office:register"), registration).status_code, 400)
+        self.assertEqual(Client().post(reverse("office:register"), {**registration, "photo": self.photo()}).status_code, 400)
         invalid = self.client.post(setup, {**payload, "new_password2": "mismatch"})
         self.assertIn("new_password2", invalid.context["form"].errors)
         self.assertRedirects(self.client.post(setup, payload), reverse("login"))
@@ -150,7 +156,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         other = Client()
         url = reverse("office:register")
         key = other.get(url).context["form"]["request_key"].value()
-        duplicate = other.post(url, {**registration, "phone": "0000000178", "request_key": str(key)})
+        duplicate = other.post(url, {**registration, "photo": self.photo(), "phone": "0000000178", "request_key": str(key)})
         self.assertEqual(duplicate.status_code, 400)
         self.assertRedirects(other.get(reverse("office:set_password")), reverse("login"))
         session = self.client.session
@@ -170,9 +176,9 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
                         state=state, gender="female", has_ll=answer, request_key=str(form["request_key"].value()))
             if answer == "no":
                 data["phone"] = "0000000143"
-            self.assertRedirects(self.client.post(url, data), self.verify)
+            self.assertRedirects(self.client.post(url, {**data, "photo": self.photo()}), self.verify)
             self.assertRedirects(self.client.post(self.verify, {"code": self.demo_code()}), reverse("office:set_password"))
-            self.assertRedirects(self.client.post(url, data), reverse("office:set_password"))
+            self.assertRedirects(self.client.post(url, {**data, "photo": self.photo()}), reverse("office:set_password"))
             learner = Learner.objects.get(registration__request_key=data["request_key"])
             self.assertEqual(learner.registration.state, state)
             self.assertEqual(learner.has_ll, answer == "yes")
@@ -222,7 +228,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         url = reverse("office:register")
         key = str(self.client.get(url).context["form"]["request_key"].value())
         self.client.post(url, dict(name="Demo Student", phone="0000000178", course_code="car",
-            state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key))
+            state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key, photo=self.photo()))
         code = self.demo_code()
         self.assertContains(self.client.post(self.verify, {"action": "send"}), "Wait at least")
         wrong = "000001" if code == "000000" else "000000"
@@ -241,8 +247,8 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         key = str(self.client.get(url, secure=True).context["form"]["request_key"].value())
         data = dict(name="Demo Student", phone="9876543210", course_code="car",
                     state="KL", gender="prefer_not_to_say", has_ll="no", request_key=key)
-        self.assertEqual(self.client.post(url, data).status_code, 400)
-        self.assertEqual(self.client.post(url, data, secure=True).url, self.verify)
+        self.assertEqual(self.client.post(url, {**data, "photo": self.photo()}).status_code, 400)
+        self.assertEqual(self.client.post(url, {**data, "photo": self.photo()}, secure=True).url, self.verify)
         send = {"action": "send", "recaptcha": "test-token"}
         http.side_effect = OSError()
         page = self.client.post(self.verify, send, secure=True)
@@ -264,6 +270,26 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
                          reverse("office:set_password"))
         self.assertIn(b"provider-session", http.call_args.args[0].data)
 
+    def test_registration_requires_one_valid_photo_before_verification(self):
+        url = reverse("office:register")
+        form = self.client.get(url).context["form"]
+        self.assertFalse(form.is_bound)
+        data = dict(name="Demo", phone="0000000178", course_code="car", state="KL",
+                    gender="male", has_ll="yes", request_key=str(form["request_key"].value()))
+        for files in ({}, {"photo": SimpleUploadedFile("bad.jpg", b"not an image")},
+                      {"photo": [self.photo(), self.photo()]}, {"proof": self.photo()},
+                      {"photo": SimpleUploadedFile("large.png", b"X" * 2_000_001)}):
+            self.assertEqual(self.client.post(url, {**data, **files}).status_code, 400)
+            self.assertNotIn("phone_flow", self.client.session)
+        self.assertEqual(self.client.post(url, {**data, "photo": self.photo()}).status_code, 302)
+        flow = self.client.session["phone_flow"]
+        self.assertNotIn("photo", flow["data"])
+        self.assertFalse(Learner.objects.filter(phone=data["phone"]).exists())
+        from django.core.cache import cache
+        cache.delete(flow["photo_key"])
+        self.assertRedirects(self.client.post(self.verify, {"code": self.demo_code()}), url)
+        self.assertFalse(Learner.objects.filter(phone=data["phone"]).exists())
+
     def test_registration_rejects_missing_choice_and_private_pdf_fields(self):
         url = reverse("office:register")
         form = self.client.get(url).context["form"]
@@ -272,7 +298,7 @@ class PublicAndIntakeTests(OfficeBaseTestCase):
         before = Learner.objects.count()
         self.assertEqual(self.client.post(url, data).status_code, 400)
         for extra in ({"birth": "1999-01-01"}, {"stage": "enrolled"}, {"state": "XX"}):
-            self.assertEqual(self.client.post(url, {**data, "has_ll": "no", **extra}).status_code, 400)
+            self.assertEqual(self.client.post(url, {**data, "has_ll": "no", "photo": self.photo(), **extra}).status_code, 400)
         self.assertEqual(Learner.objects.count(), before)
 
     def test_course_links_preselect_the_enquiry_without_javascript(self):

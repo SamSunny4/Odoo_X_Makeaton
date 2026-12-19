@@ -6,9 +6,19 @@
 
 1. Open [Register](http://127.0.0.1:8000/register/) while signed out. Choose a state and indicate whether you have a learner’s licence. The same Form 2 is available for all listed locations.
 2. If you choose **No**, download the blank Form 2 PDF to fill by hand before submitting. Keep the downloaded document private. Registration does not submit a government application.
-3. Enter a fictional name, a unique 10-digit phone starting with `000` such as `0000000817`, course, **Gender** (`Female`, `Male`, or `Prefer not to say`), **Preferred lesson time** (`Morning` or `Afternoon` dropdown), and optional pickup area. An optional **Prefer woman instructor** checkbox appears only when **Female** or **Prefer not to say** is selected (and is cleared server-side for other choices). Select **Continue to verification**, then **Show demo code**. Enter the six digits shown and choose **Verify and continue**. Only then does the school receive a pending registration. No charge or booking is created. A callback enquiry alone does not create a login.
+3. Enter a fictional name, a unique 10-digit phone starting with `000` such as `0000000817`, course, **Gender** (`Female`, `Male`, or `Prefer not to say`), **Preferred lesson time** (`Morning` or `Afternoon` dropdown), and optional pickup area. An optional **Prefer woman instructor** checkbox appears only when **Female** or **Prefer not to say** is selected (and is cleared server-side for other choices). Choose a **passport-size photo** and check the preview. Select **Continue to verification**, then **Show demo code**. Enter the six digits shown and choose **Verify and continue**. Only then does the school receive a pending registration. No charge or booking is created. A callback enquiry alone does not create a login.
 4. Set and confirm your password in the same browser within 30 minutes. If you close the tab, use **Finish password setup** on the sign-in page in that session. Passwords must satisfy Django’s configured validators. Never reuse a real password.
 5. [Sign in](http://127.0.0.1:8000/login/) with the registered phone and password. The phone accepts spaces, parentheses, hyphens and an optional Indian country code. The normalized ten digits, including leading zeros, are the account username. Existing staff and seeded accounts keep their original usernames.
+
+### Passport photos
+
+School registration requires one front-facing JPEG or PNG, up to 2 MB and 20 megapixels. Use a fictional sample from [the demo portraits](../core/demo_portraits/) when testing. Choose an image at least 140 × 180 pixels and centre the face. The preview uses a 7:9 crop. The server corrects orientation, removes camera metadata and saves a 280 × 360 JPEG after verification. It does not verify identity or check whether the image meets government passport rules.
+
+Before verification, the processed image is held temporarily in the local cache for up to 30 minutes. If the session expires or the server restarts, select the file again. A callback request does not require a photo.
+
+- Open **My record → Add or replace photo** or **Learning centre → Documents** to update it. Office staff can use the same controls on a learner’s record.
+- Instructors see photos alongside assigned bookings and lesson tasks. A missing photo shows a neutral placeholder. Family links do not show photos.
+- The application deletes the photo when the final training credit is consumed, including a charged late cancellation. For **Car + Licence**, the photo remains through the test and retests. Recording a pass deletes it. Staff can also [close a course manually](operations.md#course-completion-and-withdrawal).
 
 ### Tracking a registration
 

@@ -4,6 +4,8 @@ asgiref==3.14.0
     # via django
 django==5.2.20
     # via -r requirements.in
+pillow==13.0.0
+    # via -r requirements.in
 sqlparse==0.6.1
     # via django
 tzdata==2026.6

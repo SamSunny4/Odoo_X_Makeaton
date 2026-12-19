@@ -9,7 +9,7 @@
       <h1>Test notes &amp; vehicle check-in</h1>
       <p class="muted">
         {{ lesson.start|date:"D d M Y · H:i" }}–{{ lesson.end|date:"H:i" }}
-        · <strong>{{ lesson.learner.name }}</strong>
+        · <span class="student-identity">{% include "core/portrait.html" with student=lesson.learner assignment=lesson %}<strong>{{ lesson.learner.name }}</strong></span>
         · {{ lesson.get_purpose_display }}
         · Vehicle <strong>{{ lesson.vehicle.code }}</strong>{% if profile and profile.make_model %} ({{ profile.make_model }}){% endif %}
       </p>

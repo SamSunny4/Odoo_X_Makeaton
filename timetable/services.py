@@ -97,6 +97,16 @@ def _credit_totals(learner):
     }
 
 
+def _finish_practice_course(lesson):
+    if lesson.purpose != Lesson.Purpose.PRACTICE:
+        return
+    learner = Learner.objects.select_for_update().get(pk=lesson.learner_id)
+    # The licence package still needs its test, even after all practice credits are used.
+    if learner.course_code != "plus" and not learner.course_exit and _credit_totals(learner)["unused"] <= 0:
+        from academy.portraits import end_course
+        end_course(learner.pk, Learner.Exit.COMPLETED)
+
+
 def credit_breakdown(learner, totals=None, completed=None):
     """Distinguish instruction received from chargeable late cancellations."""
     if totals is None:
@@ -181,6 +191,8 @@ def _validate_slot(
     purpose="practice",
 ):
     course = _course_for(learner)
+    if learner.course_exit == Learner.Exit.WITHDRAWN:
+        raise ScheduleError("This learner has withdrawn.")
     if purpose == "trial":
         if learner.stage not in ("trial", "enrolled") or (not exclude_lesson_id and learner.stage != "trial"):
             raise ScheduleError("Mark the trial request before booking.")
@@ -419,6 +431,8 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None):
             else Lesson.Status.LATE_CANCELLED
         )
         lesson.save()
+        if lesson.status == Lesson.Status.LATE_CANCELLED:
+            _finish_practice_course(lesson)
         return lesson
 
 
@@ -493,6 +507,7 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
         lesson.status = Lesson.Status.COMPLETED
         lesson.completed_at = now
         lesson.save()
+        _finish_practice_course(lesson)
         TrainingDraft.objects.filter(lesson=lesson).delete()
         return lesson
 

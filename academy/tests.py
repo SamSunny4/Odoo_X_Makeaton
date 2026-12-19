@@ -194,7 +194,7 @@ class Workflows(TestCase):
         proof = SimpleUploadedFile("sample.pdf", b"%PDF-1.5 fictional sample")
         self.assertEqual(self.student.post(url, {"kind":"id", "proof":proof}).status_code, 302)
         self.student.post(url, {"kind":"signature", "name":self.person.name, "consent":"yes"})
-        self.assertEqual(EnrolmentFile.objects.count(), 2)
+        self.assertEqual(EnrolmentFile.objects.filter(learner=self.person).exclude(kind="photo").count(), 2)
         self.assertEqual(self.client.get(reverse("download", args=[self.person.pk,"id"])).status_code, 200)
         self.assertEqual(self.student.get(reverse("download", args=[self.peer.pk,"id"])).status_code, 404)
 

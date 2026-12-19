@@ -8,6 +8,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from core.models import Instructor, Learner, Vehicle
+from .seed_portraits import seed_portraits
 from core.roles import role_of
 from office import seed as office_seed
 from timetable import seed as timetable_seed
@@ -83,6 +84,7 @@ class Command(BaseCommand):
         today = timezone.localdate()
         office_seed.seed(today)
         timetable_seed.seed(today)
+        seed_portraits()
 
         # Feature tests can seed a disposable DB without replacing local passwords.
         if passwords and connection.settings_dict["NAME"] == settings.DEMO_DATABASE:

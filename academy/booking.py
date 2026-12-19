@@ -23,6 +23,8 @@ def profile(request, pk):
 
 
 def available(learner, day, earliest, purpose, original=None, limit=3):
+    if learner.course_exit == Learner.Exit.WITHDRAWN:
+        raise s.ScheduleError("This learner has withdrawn.")
     course = COURSES[learner.course_code]
     kind = course["kind"]
     now = timezone.now()

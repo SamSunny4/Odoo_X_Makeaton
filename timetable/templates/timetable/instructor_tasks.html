@@ -11,8 +11,10 @@
       <h2 class="section-head">RTO tests <span class="count">{{ active_tests|length }}</span></h2>
       {% for item in active_tests %}
         <div class="test-row">
-          <div><strong>{{ item.learner.name }} · {{ item.vehicle.code }}</strong>
-            <small>{{ item.start|date:"D, j M · H:i" }}–{{ item.end|time:"H:i" }}{% if item.test_checklist %} · {{ item.test_checklist.checked_count }}/{{ item.test_checklist.total_checks }} checked{% endif %}</small>
+          <div class="student-identity">
+            {% include "core/portrait.html" with student=item.learner assignment=item %}
+            <div><strong>{{ item.learner.name }} · {{ item.vehicle.code }}</strong>
+            <small>{{ item.start|date:"D, j M · H:i" }}–{{ item.end|time:"H:i" }}{% if item.test_checklist %} · {{ item.test_checklist.checked_count }}/{{ item.test_checklist.total_checks }} checked{% endif %}</small></div>
           </div>
           <a class="btn" href="{% url 'timetable:test_check' item.pk %}?date={{ item.start|date:'Y-m-d' }}">{% if item.end > now %}Open test notes{% else %}Update odometer &amp; issues{% endif %}</a>
         </div>
@@ -24,7 +26,7 @@
     <datalist id="skill-list">{% for skill in skill_suggestions %}<option value="{{ skill }}">{% endfor %}</datalist>
     {% for lesson in pending_completion %}
       <details class="completion" id="entry-{{ lesson.pk }}"{% if lesson.pk == focus %} open{% endif %}>
-        <summary><span>{{ lesson.learner.name }}<small>{{ lesson.start|date:"D, j M Y · H:i" }}–{{ lesson.end|time:"H:i" }} · {{ lesson.vehicle.code }} · {{ lesson.get_purpose_display }}</small></span></summary>
+        <summary><span class="student-identity">{% include "core/portrait.html" with student=lesson.learner %}<span>{{ lesson.learner.name }}<small>{{ lesson.start|date:"D, j M Y · H:i" }}–{{ lesson.end|time:"H:i" }} · {{ lesson.vehicle.code }} · {{ lesson.get_purpose_display }}</small></span></span></summary>
         {% with draft=lesson.assigned_draft %}
         <form method="post" action="{% url 'timetable:complete' lesson.pk %}" class="note-form">
           {% if draft %}<strong>Review your training notes before sharing</strong>{% endif %}

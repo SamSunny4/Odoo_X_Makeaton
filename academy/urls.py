@@ -11,6 +11,7 @@ urlpatterns = [
     path("recover/", booking.recover, name="recover"),
     path("learn/<int:pk>/", learning.learning, name="learn"),
     path("family/<uuid:token>/", learning.family, name="family"),
+    path("portrait/<int:pk>/", learning.portrait, name="portrait"),
     path("files/<int:pk>/", learning.documents, name="documents"),
     path("files/<int:pk>/<slug:kind>/", learning.download, name="download"),
     path("statement/<int:pk>/", operations.statement, name="statement"),

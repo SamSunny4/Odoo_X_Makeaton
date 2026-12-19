@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.conf import settings
 from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.models import Group, User
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.views.decorators.cache import never_cache
@@ -14,6 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from academy.portraits import save_photo, end_course
 from core.courses import COURSES
 from core.forms import student_phone
 from . import otp
@@ -205,13 +207,15 @@ def register(request):
     initial = {"request_key": uuid.uuid4()}
     if request.GET.get("course") in COURSES:
         initial["course_code"] = request.GET["course"]
-    form = RegistrationForm(request.POST if request.method == "POST" else None, initial=initial)
+    form = RegistrationForm(
+        request.POST if request.method == "POST" else None, request.FILES or None, initial=initial,
+    )
     if settings.OTP_MODE == "firebase":
         form.fields["phone"].widget.attrs["placeholder"] = "10-digit Indian mobile number"
     if form.is_bound:
-        if request.FILES or set(request.POST) - {"csrfmiddlewaretoken", *form.fields} or any(
-            len(values) != 1 for _, values in request.POST.lists()
-        ):
+        allowed = {"csrfmiddlewaretoken", *form.fields} - {"photo"}
+        if (set(request.FILES) - {"photo"} or set(request.POST) - allowed
+                or any(len(values) != 1 for _, values in request.POST.lists())):
             return HttpResponseBadRequest("Unexpected registration fields.")
         if form.is_valid():
             data = form.cleaned_data
@@ -234,9 +238,21 @@ def _taken(phone):
     ).filter(Q(user__isnull=False) | Q(registration__isnull=False)).exists()
 
 
+def _discard_flow(request):
+    old = request.session.pop("phone_flow", None)
+    if old and old.get("photo_key"):
+        cache.delete(old["photo_key"])
+
+
 def _begin(request, phone, data=None):
+    _discard_flow(request)
+    # Keep only an opaque handle in the session until the phone number is verified.
+    photo_key = None
+    if data is not None:
+        photo_key = f"registration-photo:{uuid.uuid4().hex}"
+        cache.set(photo_key, data.pop("photo"), timeout=1800)
     request.session["phone_flow"] = {
-        "phone": phone, "data": data, "mode": settings.OTP_MODE,
+        "phone": phone, "data": data, "mode": settings.OTP_MODE, "photo_key": photo_key,
         "expires": timezone.now().timestamp() + 1800,
     }
     return redirect("office:verify_phone")
@@ -268,7 +284,7 @@ def _student(phone):
     return None
 
 
-def _create_registration(data, enquiry_id=None):
+def _create_registration(data, photo, enquiry_id=None):
     if _taken(data["phone"]) or SchoolRegistration.objects.filter(request_key=data["request_key"]).exists():
         return None
     user = User.objects.create_user(username=data["phone"], password=None)
@@ -276,7 +292,7 @@ def _create_registration(data, enquiry_id=None):
     # Reuse only this browser's own unconverted request after phone verification.
     # Never attach a walk-in, an enrolled account or another family's record by phone.
     learner = Learner.objects.filter(
-        pk=enquiry_id, phone=data["phone"], name__iexact=data["name"],
+        pk=enquiry_id, phone=data["phone"], name__iexact=data["name"], course_exit="",
         source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
         user__isnull=True, registration__isnull=True, licence_record__isnull=True,
     ).first()
@@ -290,6 +306,7 @@ def _create_registration(data, enquiry_id=None):
         if data[field]:
             setattr(learner, field, data[field])
     learner.save()
+    save_photo(learner, photo)
     registration = SchoolRegistration.objects.create(
         learner=learner, state=data["state"], request_key=data["request_key"]
     )
@@ -298,10 +315,14 @@ def _create_registration(data, enquiry_id=None):
 
 @transaction.atomic
 def _finish_verification(request, flow):
-    request.session.pop("phone_flow", None)
     reset = flow["data"] is None
+    photo = cache.get(flow["photo_key"]) if flow.get("photo_key") else None
+    _discard_flow(request)
+    if not reset and not photo:
+        messages.error(request, "Your photo expired. Select it again to register.")
+        return redirect("office:register")
     registration = _student(flow["phone"]) if reset else _create_registration(
-        flow["data"], request.session.pop("web_enquiry", None)
+        flow["data"], photo, request.session.pop("web_enquiry", None)
     )
     if not registration:
         messages.error(request, "Unable to continue. Sign in or contact the office.")
@@ -324,7 +345,7 @@ def verify_phone(request):
     flow = request.session.get("phone_flow")
     if (not flow or flow["mode"] != settings.OTP_MODE or otp.unavailable(request, flow["phone"])
             or timezone.now().timestamp() >= flow["expires"]):
-        request.session.pop("phone_flow", None)
+        _discard_flow(request)
         messages.info(request, "Start registration or password recovery again.")
         return redirect("login")
     reset = flow["data"] is None
@@ -560,6 +581,23 @@ def detail(request, learner_id):
 
 @require_role("admin")
 @require_POST
+@transaction.atomic
+def close_course(request, learner_id):
+    learner = get_object_or_404(Learner.objects.select_for_update(), pk=learner_id)
+    reason = request.POST.get("reason")
+    if reason not in Learner.Exit.values or request.POST.get("confirm") != "yes":
+        return HttpResponseBadRequest("Choose a reason and confirm permanent photo deletion.")
+    if reason == Learner.Exit.COMPLETED and learner.stage != Learner.Stage.ENROLLED:
+        return HttpResponseBadRequest("Only an enrolled learner can complete a course.")
+    end_course(learner.pk, reason)
+    messages.success(request, "Course closed. The passport photo has been deleted.")
+    if learner.lessons.filter(status__in=["booked", "needs_reschedule"]).exists():
+        messages.warning(request, "Review remaining reservations in the timetable. No lessons were cancelled.")
+    return redirect("office:detail", learner_id=learner.pk)
+
+
+@require_role("admin")
+@require_POST
 def intake_update(request, learner_id):
     rejected = _reject_uploads_or_forbidden(request)
     if rejected is not None:
@@ -687,6 +725,8 @@ def licence_update(request, learner_id):
     record.checked_by = request.user
     record.checked_at = timezone.now()
     record.save()
+    if record.test_result == LicenceRecord.TestResult.PASS:
+        end_course(learner.pk, Learner.Exit.COMPLETED)
     if record.test_date and record.test_result != LicenceRecord.TestResult.PENDING:
         if reserved:
             reserved.status = "cancelled" if record.test_result == "absent" else "completed"

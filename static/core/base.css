@@ -543,3 +543,32 @@ main .weather-alert form label { display: flex; align-items: center; gap: .55rem
   .site-header nav.shell, .header-actions { gap: .2rem; }
   .site-header .header-actions .btn { padding-inline: .45rem; }
 }
+
+/* The same 35 × 45 mm proportions are used for previews and saved portraits. */
+.student-identity { display: inline-flex; align-items: center; gap: .75rem; min-width: 0; vertical-align: middle; }
+.student-identity > :is(span,div,strong) { min-width: 0; overflow-wrap: anywhere; }
+.portrait {
+  width: 2.625rem; height: auto; aspect-ratio: 7 / 9; display: block; flex: none;
+  border-radius: .65rem; object-fit: cover; box-shadow: 0 0 0 1px var(--border);
+  background: var(--surface-alt) url("../brand/learner-placeholder.svg") center / cover;
+}
+.portrait.large { width: 5.25rem; border-radius: .9rem; }
+.portrait-upload {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: 1rem; grid-column: 1 / -1; min-width: 0;
+}
+.portrait-upload small { grid-column: 1 / -1; color: var(--muted); }
+.portrait-upload input[type="file"] { width: 100%; min-width: 0; box-sizing: border-box; }
+.portrait-upload input::file-selector-button {
+  font: inherit; font-weight: 650; border: 0; border-radius: 2rem; cursor: pointer;
+  background: var(--accent-soft); color: var(--accent-ink); margin-right: .65rem; padding: .55rem .9rem;
+}
+.portrait-upload .btn { grid-column: 2; justify-self: start; }
+@media (max-width: 38rem) {
+  .portrait-upload { grid-template-columns: minmax(0,1fr); gap: .75rem; }
+  .portrait-upload .btn { grid-column: 1; }
+  .student-identity { gap: .55rem; }
+  .reminder-list .portrait { width: 2rem; }
+  .reminder-list a { gap: .45rem; padding: .7rem; }
+}
+@media print { .portrait { display: none; } }
