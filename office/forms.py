@@ -240,6 +240,26 @@ class PaymentForm(forms.Form):
         return validate_request_key(self.cleaned_data["request_key"])
 
 
+class LearnerPayForm(forms.Form):
+    ONLINE_MODES = [
+        (Payment.Mode.UPI, "UPI (Razorpay — coming later)"),
+        (Payment.Mode.CARD, "Card (Razorpay — coming later)"),
+    ]
+    amount = forms.CharField(
+        max_length=20,
+        label="Amount to pay (₹)",
+        widget=forms.TextInput(attrs={"inputmode": "decimal", "placeholder": "e.g. 3750"}),
+    )
+    mode = forms.ChoiceField(choices=ONLINE_MODES, label="Payment method", initial=Payment.Mode.UPI)
+    request_key = forms.CharField(max_length=64, widget=forms.HiddenInput)
+
+    def clean_amount(self):
+        return parse_rupees_to_paise(self.cleaned_data["amount"])
+
+    def clean_request_key(self):
+        return validate_request_key(self.cleaned_data["request_key"])
+
+
 class ExtraChargeForm(forms.Form):
     kind = forms.ChoiceField(choices=ADDON_CHOICES, label="Add-on lesson")
     charged_on = forms.DateField(

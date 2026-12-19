@@ -25,6 +25,7 @@ from .forms import (
     CallbackUpdateForm,
     ExtraChargeForm,
     IntakeUpdateForm,
+    LearnerPayForm,
     LicenceRecordForm,
     OfflineLeadForm,
     PaymentForm,
@@ -105,6 +106,7 @@ def _detail_context(
     intake_form=None,
     licence_form=None,
     payment_form=None,
+    learner_pay_form=None,
     extra_form=None,
     callback_form=None,
 ):
@@ -177,6 +179,16 @@ def _detail_context(
                 ),
                 "today": timezone.localdate(),
                 "enrol_request_key": _new_request_key("enr"),
+            }
+        )
+    elif learner.stage == Learner.Stage.ENROLLED and totals["outstanding_paise"] > 0:
+        whole, frac = divmod(totals["outstanding_paise"], 100)
+        prefill = f"{whole}.{frac:02d}" if frac else str(whole)
+        context["learner_pay_form"] = learner_pay_form or LearnerPayForm(
+            initial={
+                "amount": prefill,
+                "mode": Payment.Mode.UPI,
+                "request_key": _new_request_key("lpy"),
             }
         )
     return context
@@ -686,6 +698,54 @@ def payment_create(request, learner_id):
 
     if created:
         messages.success(request, "Payment recorded.")
+    else:
+        messages.info(request, "Duplicate payment submission ignored.")
+    return redirect("office:detail", learner_id=learner.pk)
+
+
+@require_role("learner")
+@require_POST
+def learner_pay(request, learner_id):
+    rejected = _reject_uploads_or_forbidden(request)
+    if rejected is not None:
+        return rejected
+
+    learner = get_object_or_404(Learner.objects.filter(user=request.user), pk=learner_id)
+    form = LearnerPayForm(request.POST)
+    if not form.is_valid():
+        return render(
+            request,
+            "office/detail.html",
+            _detail_context(request, learner, learner_pay_form=form),
+            status=400,
+        )
+
+    try:
+        payment, created = record_payment(
+            learner.pk,
+            amount_paise=form.cleaned_data["amount"],
+            mode=form.cleaned_data["mode"],
+            paid_on=timezone.localdate(),
+            request_key=form.cleaned_data["request_key"],
+            actor=request.user,
+        )
+    except ValidationError as exc:
+        form.add_error(None, exc.messages[0])
+        return render(
+            request,
+            "office/detail.html",
+            _detail_context(request, learner, learner_pay_form=form),
+            status=400,
+        )
+
+    if created:
+        whole, frac = divmod(payment.amount_paise, 100)
+        amt = f"₹{whole:,}.{frac:02d}" if frac else f"₹{whole:,}"
+        messages.success(
+            request,
+            f"Demo payment of {amt} recorded via {payment.get_mode_display()}. "
+            "No real money was charged — Razorpay integration will be implemented later.",
+        )
     else:
         messages.info(request, "Duplicate payment submission ignored.")
     return redirect("office:detail", learner_id=learner.pk)

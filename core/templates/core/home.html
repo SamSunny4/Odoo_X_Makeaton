@@ -153,7 +153,12 @@
         <section class="panel">
           <h2>Balance due</h2>
           <p>{% if balance != None %}<strong class="figure">{{ balance|rupees }}</strong>{% else %}Balance unavailable{% endif %}</p>
-          <a href="{% url 'office:detail' user.learner.pk %}">My record →</a>
+          <div class="card-links">
+            {% if balance and balance > 0 and user.learner.stage == "enrolled" %}
+              <a href="{% url 'office:detail' user.learner.pk %}#pay-online">Pay now →</a>
+            {% endif %}
+            <a href="{% url 'office:detail' user.learner.pk %}">My record →</a>
+          </div>
         </section>
       </div>
     {% endif %}

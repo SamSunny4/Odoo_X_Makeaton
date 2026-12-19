@@ -17,6 +17,7 @@ urlpatterns = [
     path("office/learners/<int:learner_id>/stage/", views.stage_action, name="stage"),
     path("office/learners/<int:learner_id>/licence/", views.licence_update, name="licence"),
     path("office/learners/<int:learner_id>/payments/", views.payment_create, name="payment"),
+    path("office/learners/<int:learner_id>/pay/", views.learner_pay, name="learner_pay"),
     path("office/learners/<int:learner_id>/extras/", views.extra_create, name="extra"),
     path("office/collections/", views.collections, name="collections"),
     path("office/callbacks/", views.callbacks, name="callbacks"),

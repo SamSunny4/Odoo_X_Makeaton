@@ -3,8 +3,8 @@
 {% block title %}Student registration · FirstGear{% endblock %}
 {% block body_class %}landing{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'office/landing.css' %}">
-<link rel="stylesheet" href="{% static 'office/register.css' %}">
+<link rel="stylesheet" href="{% static 'office/landing.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'office/register.css' %}?v=2">
 <script defer src="{% static 'office/register.js' %}"></script>
 {% endblock %}
 {% block demo_notice %}{% endblock %}
@@ -18,7 +18,33 @@
   </header>
   <form method="post" id="school" autocomplete="off">
     {% csrf_token %}{{ form.request_key }}
-    {% if form.errors %}<p role="alert" class="form-error">Please check your registration details. {{ form.non_field_errors }}{{ form.request_key.errors }}</p>{% endif %}
+    {% if form.errors %}
+      <div role="alert" class="form-error form-error-card" tabindex="-1" autofocus>
+        <div class="form-error-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 8v5M12 16h.01"/>
+          </svg>
+        </div>
+        <div class="form-error-body">
+          <strong>Please fix the highlighted issue{% if form.errors|length > 1 %}s{% endif %} below</strong>
+          <ul class="form-error-list">
+            {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            {% for field in form %}
+              {% for error in field.errors %}
+                <li><span>{{ field.label }}:</span> {{ error }}</li>
+              {% endfor %}
+            {% endfor %}
+          </ul>
+          {% if form.phone.errors and "Cannot register" in form.phone.errors.0 %}
+            <div class="error-actions">
+              <a class="error-btn error-btn-primary" href="{% url 'login' %}">Sign in →</a>
+              <a class="error-btn error-btn-secondary" href="{% url 'office:forgot_password' %}">Reset password</a>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
     <section>
       <h2>01 &nbsp; Licence status</h2>
       <div class="field">{{ form.state.label_tag }}{{ form.state }}{{ form.state.errors }}</div>

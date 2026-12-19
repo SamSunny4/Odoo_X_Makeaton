@@ -278,6 +278,38 @@
             <button class="btn" type="submit">Record payment</button>
           </div>
         </form>
+      {% elif not is_admin and learner.stage == "enrolled" %}
+        <hr>
+        {% if totals.outstanding_paise > 0 and learner_pay_form %}
+          <div id="pay-online">
+            <h3>Pay balance online</h3>
+            <p class="office-info-box" style="margin: .4rem 0 .85rem; font-size: .9rem;">
+              <strong>Demo checkout:</strong> Clicking <strong>Proceed to pay</strong> completes this payment immediately with no real charge. Razorpay integration will be implemented later.
+            </p>
+            <form class="office-form" action="{% url 'office:learner_pay' learner.pk %}" method="post" novalidate>
+              {% csrf_token %}
+              {% if learner_pay_form.non_field_errors %}
+                <div class="form-error" role="alert">{{ learner_pay_form.non_field_errors }}</div>
+              {% endif %}
+              {% for field in learner_pay_form %}
+                {% if field.is_hidden %}
+                  {{ field }}
+                {% else %}
+                  <div class="office-field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+                  </div>
+                {% endif %}
+              {% endfor %}
+              <div class="office-actions">
+                <button class="btn" type="submit">Proceed to pay (Demo) →</button>
+              </div>
+            </form>
+          </div>
+        {% else %}
+          <p><span class="badge">Paid in full — no balance due</span></p>
+        {% endif %}
       {% endif %}
     </section>
   </div>

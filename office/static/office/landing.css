@@ -430,9 +430,9 @@
   padding: .65rem;
 }
 .field :is(input,select):focus { border-color: var(--orange); }
-.field [aria-invalid] { border-color: #b91c1c; }
-.field .errorlist { list-style: none; font-size: .9rem; padding: .4rem 0 0; }
-.form-error { color: var(--danger-text); margin-top: 1rem; }
+.field [aria-invalid] { border-color: var(--danger-solid); box-shadow: 0 0 0 2px rgba(220, 38, 38, .18); }
+.field .errorlist { list-style: none; padding: .55rem .8rem; margin-top: .45rem; }
+.form-error { margin-top: 1rem; }
 .questions details { border-block-start: 1px solid var(--border); }
 .questions details:last-child { border-bottom: 1px solid var(--border); }
 .questions summary { cursor: pointer; font-weight: 750; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.15rem 0; }
