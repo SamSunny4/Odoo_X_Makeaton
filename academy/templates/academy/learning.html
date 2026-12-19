@@ -17,6 +17,8 @@
 {% if role == 'learner' %}
 <section class="panel" id="test">
 <h2>Road signs practice</h2>
+<p class="actions"><a href="{% url 'mock_test' %}">Try the Maharashtra mock test</a>
+{% if person.stage == "enrolled" %}<a class="btn" href="{% url 'licence_guide' %}">Open full study guide</a>{% else %}The full study guide unlocks after enrolment.{% endif %}</p>
 {% if feedback %}<h3>Score · {{ latest.percent }}%</h3>
 {% for prompt,answer,right in feedback %}<div class="row">{{ prompt }}<br><strong>{% if right %}Correct{% else %}Review{% endif %} · {{ answer }}</strong></div>{% endfor %}{% endif %}
 <details {% if not latest %}open{% endif %}><summary>Take the six-question test</summary>

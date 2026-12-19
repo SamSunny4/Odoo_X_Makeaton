@@ -10,6 +10,7 @@
 {% block public_nav %}
   <div id="page-links">
     <a href="#courses">Courses</a>
+    <a href="{% url 'mock_test' %}">Mock test</a>
     <a href="#how-it-works">How it works</a>
     <a href="#faq">FAQs</a>
     <a href="{% url 'office:register' %}">Register</a>
@@ -46,6 +47,14 @@
     <li><svg class="icon" aria-hidden="true"><use href="{{ icons }}#home"/></svg><div><strong>Home pickup</strong><span>On car learner courses</span></div></li>
     <li><svg class="icon" aria-hidden="true"><use href="{{ icons }}#licence"/></svg><div><strong>Licence support</strong><span>Forms and test booking</span></div></li>
   </ul>
+</section>
+
+<section class="wrap mock-invite" aria-labelledby="mock-heading">
+  <div>
+    <h2 id="mock-heading">Don’t have a learner’s licence yet?</h2>
+    <p>Try six challenging questions from Maharashtra’s learner’s licence question bank. Free, no sign-in needed.</p>
+  </div>
+  <a class="primary" href="{% url 'mock_test' %}">Take a mock test <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg></a>
 </section>
 
 <section class="wrap showcase" aria-labelledby="showcase-heading">

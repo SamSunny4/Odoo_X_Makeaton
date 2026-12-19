@@ -1,0 +1,26 @@
+.mock{width:min(92%,46rem);margin:auto;padding:2rem 0 5rem}
+.mock [hidden]{display:none!important}
+.mock header{margin:2rem 0}
+.mock h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.1;letter-spacing:-.05em;margin:.45rem 0 1rem}
+.landing .mock h2{font-size:1.45rem;letter-spacing:-.03em}
+.mock p,.mock h3{margin:.5rem 0}
+.mock .mock-kicker,.mock small,#mock-meter span{font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--accent-ink)}
+.mock form,.mock-access{background:var(--surface-alt);border:1px solid var(--border);border-radius:1.25rem;padding:clamp(1rem,4vw,2rem)}
+#mock-meter progress{display:block;width:100%;height:.7rem;accent-color:var(--orange);margin-top:.6rem}
+.mock fieldset{padding:0;border:0;min-width:0;margin:1.5rem 0}
+.mock legend{font-size:1.25rem;line-height:1.4;font-weight:800;margin-bottom:.6rem;padding:0}
+.mock label{display:flex;align-items:center;gap:.9rem;padding:1rem;margin-top:.65rem;border:1px solid var(--border);border-radius:.8rem;background:var(--surface);cursor:pointer}
+.mock input[type=radio]{flex:none;width:1.15rem;height:1.15rem;accent-color:var(--orange-ink)}
+.mock label:hover,.mock label:has(:checked){border-color:var(--orange);box-shadow:0 0 0 1px var(--orange)}
+.mock-actions,.mock-score{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+.mock .primary{margin-left:auto;cursor:pointer}
+#mock-prev{font:inherit;color:inherit;background:none;border:0;font-weight:700;cursor:pointer;padding:.6rem}
+.mock-score{background:#272c30;color:white;border-radius:1rem;padding:1rem 1.5rem}
+.mock-score strong{font-size:3.5rem;letter-spacing:-.06em;color:#ffab81}
+.mock-score h2{margin:0 0 .25rem}
+.mock-score a{color:white;text-decoration:underline}
+.mock header p a,.mock-review a{color:var(--accent-ink);text-decoration:underline}
+.mock-access{margin:1rem 0 2rem}
+.mock-access h2{margin-top:0}
+.mock-access a{margin:.65rem 1rem 0 0}
+.mock-review{border-top:1px solid var(--border);padding:1.2rem 0}

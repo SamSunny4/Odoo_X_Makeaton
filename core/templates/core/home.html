@@ -13,6 +13,7 @@
   <div class="panel">
     {% if user.learner.stage == "enrolled" %}<a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a> {% endif %}
     <a href="{% url 'learn' user.learner.pk %}">Practice tests, documents &amp; family access</a>
+    <p><a href="{% url 'mock_test' %}">Learner’s licence mock test</a>{% if user.learner.stage == "enrolled" %} · <a href="{% url 'licence_guide' %}">Full study guide</a>{% endif %}</p>
     {% if licence_result == 'pass' %}<p>Congratulations! Open the learning centre to review your course and explore refresher lessons.</p>{% elif licence_result == 'fail' %}<p>Open the learning centre to prepare for your retest.</p>{% endif %}
   </div>
   {% endif %}

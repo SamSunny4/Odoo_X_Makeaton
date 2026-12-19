@@ -1,7 +1,9 @@
 from django.urls import path
-from . import alerts, booking, learning, operations, intake
+from . import mock, alerts, booking, learning, operations, intake
 
 urlpatterns = [
+    path("mock-test/", mock.mock_test, name="mock_test"),
+    path("licence-guide/", mock.guide, name="licence_guide"),
     path("updates/", alerts.updates, name="schedule_updates"),
     path("slots/<int:pk>/", booking.slots, name="slots"),
     path("cancel/<int:pk>/", booking.cancel, name="my_cancel"),

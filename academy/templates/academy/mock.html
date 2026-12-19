@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Learner’s licence mock test{% endblock %}
+{% block body_class %}landing{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'office/landing.css' %}">
+<link rel="stylesheet" href="{% static 'academy/mock.css' %}">
+<script defer src="{% static 'academy/mock.js' %}"></script>
+{% endblock %}
+{% block content %}
+<div class="mock">
+  <a class="text-link" href="{% url 'office:landing' %}">← FirstGear Pune</a>
+  <header>
+    <p class="mock-kicker">Maharashtra · Advanced practice</p>
+    <h1>Learner’s licence mock test</h1>
+    <p>Six questions adapted from the <a href="{{ bank }}" target="_blank" rel="noopener">Maharashtra Motor Vehicle Department question bank</a>. This practice score has no effect on your licence application.</p>
+  </header>
+  {% if review %}
+    <section class="mock-score">
+      <strong>{{ score }}/{{ total }}</strong>
+      <div><h2>{% if score == total %}All six correct{% else %}Your practice score{% endif %}</h2>
+      <a href="{% url 'mock_test' %}">Try again →</a></div>
+    </section>
+    <section class="mock-access">
+      {% if enrolled %}
+        <h2>Your full study guide is ready</h2>
+        <p>Review the reasoning behind each answer, then try six more scenarios.</p>
+        <a class="primary" href="{% url 'licence_guide' %}">Open full study guide →</a>
+      {% elif person %}
+        <h2>Unlock the full study guide</h2>
+        <p>Your registration is with the office. Once you’re enrolled, the guide and six extra practice questions will appear in your learning centre.</p>
+        <a class="primary" href="{% url 'home' %}">Check enrolment status →</a>
+      {% elif user.is_authenticated %}
+        <p>Enrolled learners can open the full study guide from their learning centre.</p>
+      {% else %}
+        <h2>Enrol in a class to unlock the full study guide</h2>
+        <p>Get step-by-step explanations and six more practice questions. Register now for access once the office confirms your enrolment.</p>
+        <a class="primary" href="{% url 'office:register' %}">Register for a class →</a>
+        <a class="text-link" href="{% url 'login' %}?next={% url 'licence_guide' %}">Already enrolled? Sign in</a>
+      {% endif %}
+    </section>
+    <h2>Answer review</h2>
+    {% for item in review %}
+      <article class="mock-review">
+        <small>Bank Q{{ item.number }} · {% if item.correct %}Correct{% else %}Review{% endif %}</small>
+        <h3>{{ forloop.counter }}. {{ item.topic }}</h3>
+        {% if not item.correct %}<p>Your answer · {{ item.chosen }}</p>{% endif %}
+        <p><strong>Correct answer</strong> · {{ item.answer }}</p>
+        {% if enrolled %}<a href="{% url 'licence_guide' %}#q{{ item.number }}">See explanation →</a>{% endif %}
+      </article>
+    {% endfor %}
+  {% else %}
+    {% if incomplete %}<p role="alert">Choose one answer for every question. Your completed answers are still selected.</p>{% endif %}
+    <form method="post" id="mock-test">
+      {% csrf_token %}
+      <div id="mock-meter" hidden><span aria-live="polite"></span><progress max="{{ total }}" value="1"></progress></div>
+      {% for item in fields %}
+        <fieldset class="mock-item">
+          <legend tabindex="-1">{{ forloop.counter }}. {{ item.prompt }}</legend>
+          {% for option in item.options %}
+          <label><input type="radio" name="{{ item.name }}" value="{{ forloop.counter0 }}" required {% if item.selected == forloop.counter0 %}checked{% endif %}><span>{{ option }}</span></label>
+          {% endfor %}
+        </fieldset>
+      {% endfor %}
+      <div class="mock-actions">
+        <button id="mock-prev" type="button" hidden>← Back</button>
+        <button type="submit" class="primary">See my score →</button>
+      </div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
