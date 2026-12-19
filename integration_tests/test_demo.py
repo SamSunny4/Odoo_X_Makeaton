@@ -90,6 +90,42 @@ class DemoFlowTests(TestCase):
         self.assertContains(home, "₹4,200")
         self.assertContains(home, "20 available · 1 reserved · 0 used")
 
+    @skipUnless("callback" in apps.get_app_config("office").models, "Office callbacks unavailable")
+    def test_callbacks_are_staff_only_and_do_not_change_credits_or_balances(self):
+        queue = reverse("office:callbacks")
+        create = reverse("office:callback_create")
+        detail = reverse("office:detail", args=[self.learner.learner.pk])
+        self.assertContains(self.office.get(self.home), "Open callbacks")
+        before = self.student.get(self.home).context
+        form = self.office.get(queue).context["create_form"]
+        key = form["request_key"].value()
+        note = "Confirm renewal appointment"
+        data = {"learner": self.learner.learner.pk, "reason": "renewal",
+                "due_date": timezone.localdate(), "note": note, "request_key": key}
+        for _ in range(2):
+            self.assertRedirects(self.office.post(create, data), queue)
+        due = self.office.get(queue).context["due_today"]
+        callback, = [item for item in due if item.request_key == key]
+        update = reverse("office:callback_update", args=[callback.pk])
+        self.assertEqual(self.client.get(queue).status_code, 302)
+        for client in (self.student, self.coach):
+            self.assertNotContains(client.get(self.home), queue)
+            self.assertEqual(client.get(queue).status_code, 403)
+            self.assertEqual(client.post(create, data).status_code, 403)
+            self.assertEqual(client.post(update, {"outcome": "declined"}).status_code, 403)
+        self.assertNotContains(self.student.get(detail), note)
+        self.assertNotContains(self.coach.get(reverse("timetable:day")), note)
+        callback.refresh_from_db()
+        self.assertEqual(callback.outcome, "pending")
+        self.assertRedirects(self.office.post(update, {"outcome": "declined"}), queue)
+        remaining = self.office.get(queue).context
+        self.assertIn(callback, remaining["history"])
+        for group in ("overdue", "due_today", "upcoming"):
+            self.assertNotIn(callback, remaining[group])
+        after = self.student.get(self.home).context
+        for field in ("schedule", "unused", "balance"):
+            self.assertEqual(after[field], before[field])
+
     def test_replacement_updates_all_three_sessions_without_losing_a_credit(self):
         tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
         day = reverse("timetable:day") + "?date=" + tomorrow

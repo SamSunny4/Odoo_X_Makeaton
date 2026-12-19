@@ -24,8 +24,12 @@
               <a href="{% url 'timetable:day' %}" {% if request.resolver_match.view_name == 'timetable:day' %}aria-current="page"{% endif %}>{% if role == "admin" %}Timetable{% else %}My schedule{% endif %}</a>
             {% endif %}
             {% if role == "admin" %}
-              <a href="{% url 'office:index' %}">Learners</a>
-              <a href="{% url 'office:collections' %}">Collections</a>
+              <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' %}aria-current="page"{% endif %}>Learners</a>
+              {% url 'office:callbacks' as callback_url %}
+              {% if callback_url %}
+                <a href="{{ callback_url }}" {% if request.resolver_match.view_name == 'office:callbacks' %}aria-current="page"{% endif %}>Callbacks</a>
+              {% endif %}
+              <a href="{% url 'office:collections' %}" {% if request.resolver_match.view_name == 'office:collections' %}aria-current="page"{% endif %}>Collections</a>
             {% elif role == "learner" and user.learner %}
               <a href="{% url 'timetable:history' user.learner.pk %}">Progress</a>
               <a href="{% url 'office:detail' user.learner.pk %}">My record</a>

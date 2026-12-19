@@ -19,8 +19,11 @@ Use [the Antigravity handoff](ANTIGRAVITY.md) for the office worktree. Run the s
 
 ```powershell
 .\.venv\Scripts\python.exe relay.py status --after 3
+.\.venv\Scripts\python.exe relay.py status --after 3 --wait 60
 .\.venv\Scripts\python.exe relay.py send "Please verify the latest checkpoint."
 ```
+
+Use the last event number you saw for `--after`. With `--wait 60`, status returns when a newer message or task update arrives, or after one minute. Each call waits once.
 
 Run `update TASK working|blocked|done "note"` with one state from the owning branch. Include paths, test results, visible changes and blockers. Messages and task updates share one local SQLite log in the main checkout at `.local/relay.sqlite3`. Git supplies the current branch and commit. This is a cooperative log for trusted local sessions. Check it at each checkpoint. It cannot wake a stopped agent, run commands or merge branches. Never post credentials or learner data.
 

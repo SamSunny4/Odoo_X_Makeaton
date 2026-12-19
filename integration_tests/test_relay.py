@@ -3,11 +3,25 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
-from relay import board, connect, post
+from relay import board, connect, post, wait_for_event
 
 
 class RelayTests(TestCase):
+    def test_wait_observes_a_new_post_without_replaying_old_events(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "relay.sqlite3"
+            with closing(connect(path)) as reader, closing(connect(path)) as writer:
+                seq = post(writer, "fg/codex", "abc", "Starting")
+                self.assertFalse(wait_for_event(reader, seq, 0))
+                with patch("relay.time.sleep") as sleep:
+                    sleep.side_effect = lambda _: post(
+                        writer, "fg/antigravity", "def", "Callback routes ready", "callbacks", "working"
+                    )
+                    self.assertTrue(wait_for_event(reader, seq, 5))
+                    sleep.assert_called_once()
+
     def test_independent_connections_share_progress_and_filter_by_sequence(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "relay.sqlite3"

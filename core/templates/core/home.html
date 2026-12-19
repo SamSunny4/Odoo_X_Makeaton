@@ -39,6 +39,14 @@
           {% endif %}
           <a href="{% url 'office:index' %}">Learner search →</a>
         </section>
+        {% url 'office:callbacks' as callback_url %}
+        {% if callback_url %}
+          <section class="panel">
+            <h2>Follow-up calls</h2>
+            <p>Review overdue calls and those due today.</p>
+            <a href="{{ callback_url }}">Open callbacks →</a>
+          </section>
+        {% endif %}
         <section class="panel">
           <h2>Payments</h2>
           <p>Check payments and outstanding balances.</p>
