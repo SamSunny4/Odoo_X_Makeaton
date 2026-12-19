@@ -1,0 +1,19 @@
+This is the things that i inferred from the given problemstatemnt
+
+problem statement driving school Management system
+
+things to make 
+driving school landing page which has all details for student enquiries, help license renewals,
+student login to see when training time and schedules are
+admin login to control no of instructors ,2 wheelers, cars, see registrations,set instructor leave,
+instructor login per instructor time table, vehicle damage report,
+home dashboard white board table - where all overall timetable can be seen
+
+
+standout thingi
+ai call center feature
+revenue page and portfolio page
+maintenance suggestions based on usage 
+car usage equalization based on parameters as car cost, car mileage,fuel efficiency etc
+chatbot at the home page for queries and assistance loccaly run llm hosted
+
