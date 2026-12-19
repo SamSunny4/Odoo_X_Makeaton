@@ -4,7 +4,9 @@
 {% block body_class %}landing{% endblock %}
 {% block extra_head %}
   <link rel="stylesheet" href="{% static 'office/landing.css' %}">
+  <link rel="stylesheet" href="{% static 'chatbox.css' %}">
   <script defer src="{% static 'office/landing.js' %}"></script>
+  <script defer src="{% static 'chatbox.js' %}"></script>
 {% endblock %}
 {% block public_nav %}
   <div id="page-links">
@@ -177,4 +179,26 @@
 <footer>
   <div class="wrap"><strong>FirstGear · Pune</strong><span>Practical driving lessons &amp; RTO licence support</span><a href="#">Back to top ↑</a></div>
 </footer>
+<div id="fg-chatbox" data-endpoint="{% url 'office:chat' %}" data-csrf="{{ csrf_token }}">
+  <button id="fg-chat-toggle" class="fg-chat-launcher" type="button" aria-expanded="false" aria-controls="fg-chat-panel">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    Ask FirstGear
+  </button>
+  <section id="fg-chat-panel" class="fg-chat-panel" hidden aria-label="FirstGear Assistant">
+    <div class="fg-chat-head">
+      <div>
+        <h2 class="fg-chat-title">FirstGear Assistant</h2>
+        <p class="fg-chat-sub">Courses, timings &amp; callback help (Pune)</p>
+      </div>
+      <button id="fg-chat-close" class="fg-chat-close" type="button" aria-label="Close chat">Close</button>
+    </div>
+    <div id="fg-chat-log" class="fg-chat-log" role="log" aria-live="polite"></div>
+    <div id="fg-chat-chips" class="fg-chat-chips" aria-label="Quick questions"></div>
+    <form id="fg-chat-form" class="fg-chat-form">
+      <label for="fg-chat-input" class="sr-only" style="position:absolute;left:-9999px;">Ask a question</label>
+      <input id="fg-chat-input" class="fg-chat-input" type="text" maxlength="500" placeholder="Ask about courses, fees, or callbacks..." autocomplete="off">
+      <button id="fg-chat-send" class="fg-chat-send" type="submit">Send</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

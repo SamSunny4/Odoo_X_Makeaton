@@ -1,10 +1,16 @@
 # FirstGear Chatbox (Standalone Test Sandbox)
 
-Isolated website chatbox built to match FirstGear's courses and rules without touching the main Django website yet. When you say **"add it to website"**, we can drop `chatbox.css`, `chatbox.js`, and the widget snippet straight into `templates/base.html` or `office/templates/office/landing.html` (backed by a CSRF-protected Django view).
+The standalone sandbox and the landing page use the same rule-based assistant. The sandbox saves callbacks locally. The landing page sends them to the school office.
+
+## Conversation memory
+
+Ask about Car Learner, then try “How much?”, “With 2 extra lessons?” and “Is pickup included?”. Ask “What about a scooter?” to carry the pickup question over to the Two-Wheeler course.
+
+The widget keeps the current course, topic and unfinished callback fields in memory. A side question pauses the form. Use **Back** to correct a field or **Cancel** to abandon the request. Starting a new chat or refreshing the page clears this context. Previously submitted callbacks remain saved.
 
 ## What's inside
 - `assistant.py` — Offline FirstGear assistant powered directly by `core/courses.py`, with privacy guards (blocks Aadhaar/PAN/DL/card numbers) and guided callback capture into `chatbox/sandbox_leads.json`.
-- `static/chatbox.css` & `static/chatbox.js` — Floating bottom-right chatbox widget (`Ask FirstGear`) styled in the Cobalt/Sky dashboard palette.
+- `static/chatbox.css` and `static/chatbox.js` — The Ask FirstGear widget offers quick replies for lesson credits, instructor selection, fees and cancellations. **More questions** opens the rest of the FAQ.
 - `sandbox.html` & `server.py` — Standalone local server on **port 8010** so it won't clash with the main app on port 8000.
 - `tests.py` — Unit + live HTTP integration tests (`8/8 passing`).
 

@@ -1,29 +1,66 @@
 {% extends 'academy/base.html' %}
-{% block title %}Find a time{% endblock %}
+{% block title %}{% if original %}Reschedule{% else %}Book{% endif %} a time{% endblock %}
 {% block workspace %}
-<header><h1>{% if original %}Move{% else %}Book{% endif %} · {{ title }}</h1>
-<p>{{ person.name }} · {{ person.get_course_code_display }}{% if person.pickup_minutes %} · {{ person.pickup_minutes }} min pickup allowance{% endif %}</p>
+<header><h1>{% if purpose == "test" %}{% if original %}Change your test car or instructor{% else %}Reserve a car for the driving test{% endif %}{% else %}{% if original %}Reschedule{% else %}Book{% endif %} {% if role == "learner" %}your{% else %}a{% endif %} {% if purpose == "practice" %}driving lesson{% else %}trial lesson{% endif %}{% endif %}</h1>
+<p>{{ person.name }} · {{ person.get_course_code_display }}{% if person.pickup_minutes %} · {{ person.pickup_minutes }} minutes for pickup{% endif %}</p>
 {% if role == "learner" %}
-  {% if original %}<p>Current booking · {{ original.start|date:"D, j M, H:i" }}. Your time stays booked until you confirm a new one. No extra credit is needed.</p>
-  {% else %}<p>Confirming a time reserves one practice credit.</p>{% endif %}
+  {% if purpose == "test" %}<p>Choose a school instructor and car for your driving test. This reserves school resources only. Confirm your RTO appointment separately.</p>
+  {% elif original %}<p>You’re booked for <strong>{{ original.start|date:"D, j M" }} at {{ original.start|time:"H:i" }}</strong> with {{ original.instructor.name }}. Your booking stays in place until you confirm a new time. Rescheduling uses the same credit.</p>
+  {% else %}<p>Choose a time to reserve one lesson credit.</p>{% endif %}
   <a href="{% url 'timetable:day' %}">Back to my schedule</a>
 {% endif %}
 {% if purpose != 'practice' %}<p class="badge">No course credit used</p>{% endif %}</header>
 <form class="panel actions" method="get">
 <input type="hidden" name="purpose" value="{{ purpose }}">{% if original %}<input type="hidden" name="move" value="{{ original.pk }}">{% endif %}
-<label>Date<input type="date" name="day" min="{{ today|date:'Y-m-d' }}" value="{{ day|date:'Y-m-d' }}" required></label>
-<label>At or after<input type="time" name="after" value="{{ after|time:'H:i' }}" required></label>
-<button class="btn">Find available times</button>
+<label>{% if fixed_date %}Recorded test date{% else %}Date{% endif %}<input type="date" name="day" min="{{ today|date:'Y-m-d' }}" value="{{ day|date:'Y-m-d' }}" {% if fixed_date %}readonly{% endif %} required></label>
+<label>Earliest start time<input type="time" name="after" value="{{ after|time:'H:i' }}" required></label>
+{% if role == "learner" or purpose == "test" %}
+<label>Preferred instructor
+  <select name="coach">
+    <option value="">Any available instructor</option>
+    {% for coach in instructors %}
+    <option value="{{ coach.pk }}"{% if preferred.pk == coach.pk %} selected{% endif %}>{{ coach.name }} · {{ coach.code }}</option>
+    {% endfor %}
+  </select>
+</label>
+{% endif %}
+{% if purpose == "test" %}
+<label>Test car
+  <select name="car">
+    <option value="">{% if familiar_cars %}Most familiar available car{% else %}Any available school car{% endif %}</option>
+    {% for car in familiar_cars %}
+      <option value="{{ car.pk }}"{% if test_car.pk == car.pk %} selected{% endif %}>{{ car.code }} · {{ car.practices }} practice lesson{{ car.practices|pluralize }}</option>
+    {% endfor %}
+  </select>
+</label>
+{% endif %}
+<button class="btn">Show available times</button>
 </form>
+{% if purpose == "test" %}
+<p class="sub">We check your chosen car first, then other cars you’ve driven. Your instructor choice applies only to test day.</p>
+{% if different_car %}<p class="panel warning">{{ test_car.code }} is unavailable for this search. Review the alternative car before you confirm.</p>{% endif %}
+{% elif role == "learner" %}
+<p class="sub">{% if preferred and preferred.pk != person.preferred_instructor_id %}Confirming a lesson saves {{ preferred.name }} as your preferred instructor, even if you choose a substitute.{% elif person.preferred_instructor %}Your usual instructor is {{ person.preferred_instructor.name }}. Booking a substitute keeps this preference.{% else %}Choose an instructor and confirm a lesson to remember your choice.{% endif %} <a href="{% url 'office:detail' person.pk %}#preferred-coach">Manage preference</a></p>
+{% endif %}
 {% if error %}<p class="panel warning">{{ error }}</p>{% endif %}
+{% if fallback %}
+<section class="panel warning" role="status">
+  <h2>Other instructors are available</h2>
+  <p>{{ preferred.name }} is unavailable for the options below. Choose a substitute or change your search.</p>
+</section>
+{% elif preferred and options %}
+<h2>Available with {{ preferred.name }} · {{ day|date:"D, j M" }}</h2>
+{% endif %}
 {% for option in options %}
 <form method="post" class="panel line {% if forloop.first %}lead{% endif %}">
 {% csrf_token %}<input type="hidden" name="version" value="{{ original.updated_at.isoformat }}">
 <div><h2>{{ option.start|date:"H:i" }} – {{ option.end|date:"H:i" }}</h2>
 <strong>{{ option.coach.name }} · {{ option.car.code }}</strong>
-{% if role == "admin" %}<p>{% if option.matched %}Instructor preference matched · {% elif person.instructor_preference %}Check instructor preference · {% endif %}{{ option.previous }} previous lessons in this vehicle · {{ option.minutes }} min reserved that day</p>{% endif %}</div>
-<button class="btn" name="choice" value="{{ option.start|date:'Hi' }}-{{ option.coach.pk }}-{{ option.car.pk }}">Confirm {{ option.start|date:"H:i" }}</button>
+{% if preferred %}<span class="badge{% if fallback %} warning{% endif %}">{% if fallback %}Alternative{% else %}Preferred instructor{% endif %}</span>{% endif %}
+{% if purpose == "test" %}<p>{% if option.previous %}{{ option.previous }} completed practice lesson{{ option.previous|pluralize }} in this car{% else %}No previous practice in this car{% endif %}</p>
+{% elif role == "admin" %}<p>{% if option.matched %}Instructor preference matched · {% elif person.instructor_preference %}Check instructor preference · {% endif %}{{ option.previous }} previous lessons in this vehicle · {{ option.minutes }} min reserved that day</p>{% endif %}</div>
+<button class="btn" name="choice" value="{{ option.start|date:'Hi' }}-{{ option.coach.pk }}-{{ option.car.pk }}">{% if purpose == "test" %}Reserve {{ option.car.code }} at{% else %}Confirm{% endif %} {{ option.start|date:"H:i" }}{% if fallback %} with {{ option.coach.name }}{% endif %}</button>
 </form>
-{% empty %}{% if not error %}<p class="panel">No eligible times left that day. Try an earlier start or another date.</p>{% endif %}{% endfor %}
+{% empty %}{% if not error %}<p class="panel">No lessons are available at that time. Try an earlier start or another date.</p>{% endif %}{% endfor %}
 <p class="sub">Times are in Pune local time. Availability is checked again when you confirm.</p>
 {% endblock %}

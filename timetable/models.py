@@ -128,6 +128,28 @@ class InstructorLeave(models.Model):
         return f"{self.instructor.code} leave · {self.date}"
 
 
+class LeaveRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Awaiting office review"
+        APPROVED = "approved", "Approved"
+        DECLINED = "declined", "Declined"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    instructor = models.ForeignKey("core.Instructor", on_delete=models.PROTECT)
+    date = models.DateField(db_index=True)
+    reason = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True)
+    decided_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["instructor", "date"], condition=models.Q(status="pending"),
+                                    name="unique_pending_leave_day"),
+        ]
+
+
 class VehicleIssue(models.Model):
     """A report for office review, independent of the vehicle's availability."""
 

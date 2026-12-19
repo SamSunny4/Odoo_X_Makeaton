@@ -45,6 +45,7 @@
 }
 .coach-grid { grid-template-columns: minmax(0, 1.95fr) minmax(19rem, 1fr); }
 .coach .sheet { background: var(--surface); }
+.coach .leave-strip { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; justify-content:space-between; margin-bottom:1rem; padding:.7rem 1rem; }
 .coach .sheet, .coach .focus-lesson {
   border: 1px solid var(--border); border-radius: var(--panel-radius);
   box-shadow: var(--panel-shadow);

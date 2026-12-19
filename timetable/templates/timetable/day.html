@@ -6,6 +6,7 @@
 <div class="tt-stack admin-day">
 <div class="tt-header">
   <h1>Timetable</h1>
+  <a href="{% url 'timetable:leave_requests' %}">Leave requests{% if pending_leave_count %} <span class="badge warning">{{ pending_leave_count }} pending</span>{% endif %}</a>
   <span class="badge{% if summary.unresolved %} warning{% else %} tt-badge-muted{% endif %}">Unresolved lessons: {{ summary.unresolved }}</span>
 </div>
 {% include "timetable/weather_status.html" %}
@@ -117,7 +118,7 @@
     <p>{{ item.learner.name }} · {{ item.start|date:"d M H:i" }} · {{ item.vehicle.code }} ·
       <a href="{% url 'office:detail' item.learner_id %}">Follow up{% if not item.learner.user_id %} by phone{% endif %}</a></p>
   {% endfor %}
-  <h2>Unresolved lessons</h2>
+  <h2 id="unresolved">Unresolved lessons</h2>
   {% if unresolved_lessons %}<form method="post" action="{% url 'recover' %}">{% csrf_token %}
     {% for item in unresolved_lessons %}{% if item.start > now %}<input type="hidden" name="lesson" value="{{ item.pk }}">{% endif %}{% endfor %}
     <button class="btn">Restore times with available cars and instructors</button>
@@ -184,6 +185,7 @@
 
 <section class="panel">
   <h2>Instructor leave on {{ selected_date|date:"D d M Y" }}</h2>
+  <a href="{% url 'timetable:leave_requests' %}">Review leave requests →</a>
   <p class="muted">{% for item in leaves_today %}{{ item.instructor.code }}{% if not forloop.last %}, {% endif %}{% empty %}No leave recorded for this day.{% endfor %}</p>
   <form method="post" action="{% url 'timetable:leave' %}" class="tt-fields">
     {% csrf_token %}

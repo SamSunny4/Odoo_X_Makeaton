@@ -35,6 +35,8 @@
         </details>
       </div>
     </details>
+  {% elif lesson.status == "booked" and lesson.purpose == "test" and lesson.start >= cutoff %}
+    <a href="{% url 'slots' learner.pk %}?move={{ lesson.pk }}">Change test car or instructor</a>
   {% elif lesson.status == "needs_reschedule" %}
     <p>The office is arranging a replacement.</p>
   {% endif %}

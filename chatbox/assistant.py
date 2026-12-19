@@ -8,6 +8,8 @@ import tempfile
 import re
 import sys
 from datetime import datetime
+from typing import Callable
+
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -34,9 +36,10 @@ PHONE_ALLOWED_RE = re.compile(r"^[0-9+\-\s()]{7,20}$", re.ASCII)
 
 QUICK_REPLIES_HOME = [
     "Compare all courses",
-    "Which course includes a licence?",
+    "How do credits work?",
+    "Choose an instructor",
     "Timings & cancellation rule",
-    "Form 2 & learner's licence",
+    "More questions",
     "Request a callback",
 ]
 
@@ -77,9 +80,9 @@ def _course_summary(code: str) -> str:
 
 def _detect_course_code(text: str) -> str | None:
     low = text.lower()
-    if any(k in low for k in ("two", "scooter", "scooty", "bike", "2 wheeler", "2-wheeler")):
+    if re.search(r"\b(?:(?:two|2)[ -]?wheeler|scooter|scooty|bike|motorcycle)\b", low):
         return "two"
-    if any(k in low for k in ("plus", "car +", "car and licence", "car and license", "with licence", "with license", "rto test")):
+    if re.search(r"\bcar\s*\+|\b(?:car (?:and|plus)|with) (?:a )?licen[cs]e\b|\bcar plus\b|^(?:what about |and )?plus\??$", low):
         return "plus"
     if any(k in low for k in ("refresh", "already have a licence", "already have licence", "licence holder", "license holder")):
         return "refresh"
@@ -103,6 +106,17 @@ def _save_sandbox_lead(lead: dict, leads_path: Path = DEFAULT_LEADS_PATH) -> Non
 
 
 def _valid_state(state):
+    result = _callback_state(state)
+    if isinstance(state, dict):
+        code = state.get("course")
+        if isinstance(code, str) and code in COURSES:
+            result["course"] = code
+        if state.get("topic") in ("price", "length", "pickup", "extra", "includes", "credits", "instructor"):
+            result["topic"] = state["topic"]
+    return result
+
+
+def _callback_state(state):
     fields = ("name", "phone", "course_code", "preferred_time")
     steps = ("cb_name", "cb_phone", "cb_course", "cb_time", "cb_ll")
     if not isinstance(state, dict) or state.get("flow") not in steps:
@@ -126,7 +140,12 @@ def _new_state() -> dict:
     return {"flow": None, "lead": {}}
 
 
-def _handle_callback_flow(user_text: str, state: dict, leads_path: Path) -> tuple[str, dict, list[str]]:
+def _handle_callback_flow(
+    user_text: str,
+    state: dict,
+    leads_path: Path,
+    on_save_lead: Callable[[dict], None] | None = None,
+) -> tuple[str, dict, list[str]]:
     low = user_text.strip().lower()
     if low in {"cancel", "stop", "exit", "nevermind", "never mind"}:
         return (
@@ -192,9 +211,9 @@ def _handle_callback_flow(user_text: str, state: dict, leads_path: Path) -> tupl
         )
 
     if step == "cb_ll":
-        if re.search(r"\b(no|not|never|need|pending|don['’]?t|haven['’]?t|expired)\b", low):
+        if re.search(r"^(?:no\b|not yet\b|never\b|pending\b|expired\b|(?:i )?(?:need|don['’]?t|haven['’]?t|do not)\b)", low):
             lead["has_ll"] = False
-        elif re.search(r"\b(yes|have|held|hold)\b", low):
+        elif re.search(r"^(?:yes\b|held$|(?:i )?(?:already )?(?:have|hold) (?:an? |my )?(?:valid )?(?:ll|learner['’]?s? licen[cs]e|one)\b)", low):
             lead["has_ll"] = True
         else:
             return (
@@ -203,17 +222,30 @@ def _handle_callback_flow(user_text: str, state: dict, leads_path: Path) -> tupl
                 ["Yes, I have an LL", "No, need Form 2"],
             )
 
-        lead["source"] = "call"
+        lead["source"] = "call" if on_save_lead is None else "web"
         lead["captured_at"] = datetime.now().isoformat(timespec="seconds")
         try:
-            _save_sandbox_lead(lead, leads_path=leads_path)
+            if on_save_lead is not None:
+                on_save_lead(lead)
+            else:
+                _save_sandbox_lead(lead, leads_path=leads_path)
         except (OSError, ValueError):
-            return ("Could not save. Check the local lead file and retry.", state, ["Cancel"])
+            msg = (
+                "Could not save. Check the local lead file and retry."
+                if on_save_lead is None
+                else "Could not save your callback request right now. Please try again or use the callback form."
+            )
+            return (msg, state, ["Cancel"])
 
         ll_note = "Held" if lead["has_ll"] else "Pending (you can download blank Form 2 on /register/)"
         course = COURSES[lead["course_code"]]
+        header = (
+            "Saved your callback request in the test sandbox (not yet in the live database):"
+            if on_save_lead is None
+            else "Saved your callback request for our office team:"
+        )
         summary = (
-            f"Saved your callback request in the test sandbox (not yet in the live database):\n"
+            f"{header}\n"
             f"• Name: {lead['name']}\n"
             f"• Phone: {lead['phone']}\n"
             f"• Course: {course['label']} ({_rupees_text(course['price_paise'])})\n"
@@ -231,6 +263,7 @@ def reply_to_message(
     state: dict | None = None,
     *,
     leads_path: Path = DEFAULT_LEADS_PATH,
+    on_save_lead: Callable[[dict], None] | None = None,
 ) -> dict:
     """Process one chatbox turn and return {'reply', 'state', 'suggestions', 'blocked'}."""
     text = (message or "").strip()
@@ -238,7 +271,7 @@ def reply_to_message(
 
     if not text:
         return {
-            "reply": "Hi! Ask me about FirstGear courses, fees, timings, Form 2, or request a callback.",
+            "reply": "Hi! I can help you choose a course, understand lesson credits or find an instructor. What would you like to know?",
             "state": state,
             "suggestions": QUICK_REPLIES_HOME,
             "blocked": False,
@@ -256,144 +289,250 @@ def reply_to_message(
         return {
             "reply": (
                 "Privacy check: please do not enter Aadhaar, PAN, driving licence, or bank/card numbers here. "
-                "Use fictional examples in this sandbox."
+                "Please use fictional details in this demo."
             ),
             "state": state,
             "suggestions": ["Request a callback", "Compare all courses"],
             "blocked": True,
         }
 
+    low = text.casefold().strip(" .!?")
+    if low in {"reset", "start over", "new chat", "forget everything"}:
+        return _answer(_new_state(), "Let’s start again. What would you like to know?", QUICK_REPLIES_HOME)
+
     if state.get("flow"):
-        reply, next_state, suggestions = _handle_callback_flow(text, state, leads_path)
-        return {
-            "reply": reply,
-            "state": next_state,
-            "suggestions": suggestions,
-            "blocked": False,
-        }
+        step = state["flow"]
+        if low in {"back", "go back", "previous"}:
+            index = list(PROMPTS).index(step)
+            if not index:
+                return _answer(_new_state(), "Callback cancelled.", QUICK_REPLIES_HOME)
+            state["flow"] = list(PROMPTS)[index - 1]
+            return _resume(_valid_state(state))
+        if low in {"cancel", "stop", "exit", "nevermind", "never mind", "cancel callback"}:
+            return _answer(_new_state(), "Callback cancelled. No request was saved.", QUICK_REPLIES_HOME)
 
-    low = text.lower()
+        # A question must never be mistaken for consent or a callback field.
+        ll_answer = step == "cb_ll" and re.match(r"^(yes|no|not|never|pending|expired)\b", low)
+        question = ("?" in text or re.match(
+            r"^(who|what|how|when|where|why|which|is|are|can|does|do|will|tell me|compare)\b", low
+        ) or re.search(r"\b(fees?|cost|price|pickup|timings?|credits?|refund|instructor|hours|extra|form 2|cancellation)\b", low))
+        if step == "cb_name" and (_detect_course_code(text) or re.search(r"\b(?:callback|booking|trial|licen[cs]e|quiz)\b", low)):
+            question = True
+        if question and ("?" in text or not ll_answer):
+            context = _new_state()
+            context["course"] = state["lead"].get("course_code") or state.get("course")
+            if step == "cb_ll" and re.search(r"\b(?:one|have it|need it|without it)\b", low):
+                text = "Learner’s licence"
+            side = _faq(text, context)
+            if not state["lead"].get("course_code") and context.get("course"):
+                state["course"] = context["course"]
+            return _resume(state, side["reply"])
+        if step == "cb_course" and low in {"same", "that one", "yes"} and state.get("course"):
+            text = COURSES[state["course"]]["label"]
+        reply, next_state, suggestions = _handle_callback_flow(text, state, leads_path, on_save_lead=on_save_lead)
+        course = next_state["lead"].get("course_code") or state.get("course")
+        if course:
+            next_state["course"] = course
+        if next_state["flow"] == "cb_course" and course:
+            return _resume(next_state, reply if step == "cb_course" else "")
+        return _answer(next_state, reply, suggestions)
 
-    if any(k in low for k in ("callback", "call back", "call me", "enquir", "join", "trial", "sign up")):
-        return {
-            "reply": (
-                "I can record a callback request for our Pune office team (trial requests don't charge you or lock a slot).\n"
-                "First, what name should we put on the enquiry? (Use a fictional name in demo.)"
-            ),
-            "state": {"flow": "cb_name", "lead": {}},
-            "suggestions": ["Aarav Kulkarni", "Cancel"],
-            "blocked": False,
-        }
+    if "trial" in low and re.search(r"\b(free|credits?|cost|fee|what|how much)\b", low):
+        return _answer(state, "A trial is free and uses no practice credits. Request a callback and the office will confirm a time, instructor and vehicle.", ["Request a callback", "Compare all courses"])
+    if re.search(r"\b(callback|call back|call me|enquir\w*|join|trial|sign up)\b", low):
+        course = _detect_course_code(text) or state.get("course")
+        next_state = {"flow": "cb_name", "lead": {}, "course": course}
+        detail = f" for {COURSES[course]['label']}" if course else ""
+        return _resume(next_state, f"I can take a callback request{detail}. The office confirms trials and bookings separately.")
+    return _faq(text, state)
 
-    code = _detect_course_code(text)
-    if code and "compare" not in low and not re.search(r"\b(book|cancel|reschedule|pickup|pay|card|timings)\b", low):
-        extras = re.search(r"\b([0-9]{1,2})\s+(extra|refresher)", low)
-        estimate = ""
-        if extras:
-            qty = int(extras[1])
-            total = 70000 * qty if code == "refresh" else COURSES[code]["price_paise"] + 45000 * qty
-            estimate = f"\nEstimated total for your request: {_rupees_text(total)}."
-        return {"reply": _course_summary(code) + estimate, "state": state, "blocked": False,
-                "suggestions": ["Compare all courses", "Request a callback", "Timings & cancellation rule"]}
 
-    if any(k in low for k in ("compare", "all course", "courses", "price", "fee", "cost", "how much")):
-        lines = ["Here are FirstGear Pune's 4 courses:"]
-        for code in ("two", "car", "plus", "refresh"):
-            lines.append(_course_summary(code))
-        lines.append(
-            f"\nExtra practical lessons (for non-refresher courses) are ₹{EXTRA_LESSON_RUPEES} per lesson."
-        )
-        return {
-            "reply": "\n".join(lines),
-            "state": state,
-            "suggestions": ["Which course includes a licence?", "Request a callback", "Timings & cancellation rule"],
-            "blocked": False,
-        }
+PROMPTS = {
+    "cb_name": ("What fictional name should I use?", ["Aarav Kulkarni"]),
+    "cb_phone": ("What’s your 10-digit demo phone number starting with 000?", ["0000000817"]),
+    "cb_course": ("Which course would you like?", [c["label"] for c in COURSES.values()]),
+    "cb_time": ("Would you prefer morning or afternoon lessons?", ["Morning", "Afternoon"]),
+    "cb_ll": ("Do you have a valid learner’s licence?", ["Yes, I have an LL", "No, need Form 2"]),
+}
 
-    if any(k in low for k in ("which course", "car +", "rto", "test day", "include a licence", "includes a licence")):
-        return {
-            "reply": (
-                f"{_course_summary('plus')}\n\n"
-                f"If you already plan to handle RTO paperwork yourself, Car Learner ({_rupees_text(COURSES['car']['price_paise'])}) covers the same 20 driving lessons, pickup, theory, and 4 simulator sessions."
-            ),
-            "state": state,
-            "suggestions": ["Request a callback", "Form 2 & learner's licence", "Compare all courses"],
-            "blocked": False,
-        }
 
-    if re.search(r"\b(form 2|ll|sarathi|expiry|validity|valid|30 days?|6 months?|learner['’]?s licen[cs]e)\b", low):
-        return {
-            "reply": (
-                "Learner's licence (LL) rules at FirstGear:\n"
-                "• Don't have an LL yet? Choose 'No' on /register/ to download a blank Form 2 PDF to fill by hand, or register while pending.\n"
-                "• Test eligibility starts 30 days after LL issue date.\n"
-                "• LL validity is 6 calendar months (school reminders only — not RTO approval). Staff verify ID, address proof, and photo in person and review fictional samples in the learning centre."
-            ),
-            "state": state,
-            "suggestions": ["Request a callback", "Compare all courses"],
-            "blocked": False,
-        }
+def _answer(state, reply, suggestions):
+    return {"reply": reply, "state": state, "suggestions": suggestions, "blocked": False}
 
-    if any(k in low for k in ("timing", "hour", "open", "close", "cancel", "resched", "breakdown", "late")):
-        return {
-            "reply": (
-                f"• School hours: {SCHOOL_HOURS} daily (Morning or Afternoon preferences).\n"
-                f"• Cancellation rule: Free if cancelled at least {FREE_CANCEL_HOURS} hours before lesson start. Cancelling under {FREE_CANCEL_HOURS} hours marks the lesson as used.\n"
-                "• Breakdowns / school disruptions: Your credit stays reserved and the office reassigns another car using our equalisation ranking."
-            ),
-            "state": state,
-            "suggestions": ["Woman instructor option?", "Compare all courses", "Request a callback"],
-            "blocked": False,
-        }
 
-    if any(k in low for k in ("woman", "female", "lady", "pickup", "home pickup", "area")):
-        return {
-            "reply": (
-                "• Home pickup is included with Car Learner and Car + Licence courses (enter your pickup area on registration).\n"
-                "• On /register/, selecting Female or Prefer not to say unlocks an optional 'Prefer woman instructor' checkbox for staff to confirm."
-            ),
-            "state": state,
-            "suggestions": ["Compare all courses", "Request a callback"],
-            "blocked": False,
-        }
+def _resume(state, prefix=""):
+    prompt, choices = PROMPTS[state["flow"]]
+    if state["flow"] == "cb_course" and state.get("course"):
+        label = COURSES[state["course"]]["label"]
+        prompt = f"Should I use {label} for the callback? You can also choose another course."
+        choices = [label] + [c for c in choices if c != label]
+    return _answer(state, (prefix + "\n\n" + prompt).strip(), choices + ["Cancel"])
 
-    if any(k in low for k in ("whatsapp", "book", "pay", "upi", "cash", "card", "installment")):
-        return {
-            "reply": (
-                "• Payments: Staff record Cash, Card, or UPI once you enrol (partial payments are supported).\n"
-                "• Slot booking & WhatsApp: Enrolled learners can book from My schedule. This sandbox cannot book slots or send WhatsApp messages."
-            ),
-            "state": state,
-            "suggestions": ["Request a callback", "Compare all courses"],
-            "blocked": False,
-        }
 
-    matched_code = _detect_course_code(text)
-    if matched_code:
-        return {
-            "reply": (
-                f"{_course_summary(matched_code)}\n\n"
-                "Would you like to request a callback or compare the other courses?"
-            ),
-            "state": state,
-            "suggestions": ["Request a callback", "Compare all courses", "Timings & cancellation rule"],
-            "blocked": False,
-        }
+def _faq(text, state):
+    low = text.casefold().strip(" .!?")
+    explicit = _detect_course_code(low)
+    code = explicit or state.get("course")
+    topic = state.get("topic")
+    previous = state.get("course")
+    asks_test_car = re.search(r"\b(?:test (?:car|vehicle|day)|familiar (?:car|vehicle)|car for (?:the |my )?test|rto test)\b", low)
+    if asks_test_car:
+        explicit = "plus"
+    if explicit:
+        state["course"] = explicit
 
-    if re.search(r"\b(hi|hello|hey|namaste)\b", low):
-        return {
-            "reply": "Hello! Welcome to FirstGear Driving School (Pune). How can I help you today?",
-            "state": state,
-            "suggestions": QUICK_REPLIES_HOME,
-            "blocked": False,
-        }
+    def say(reply, suggestions, subject=None):
+        state["topic"] = subject
+        return _answer(state, reply, suggestions)
 
-    return {
-        "reply": (
-            "I can help with FirstGear's 4 courses & fees, timings (6 AM–8 PM), the 3-hour cancellation rule, "
-            "Form 2 / learner's licence rules, home pickup, or recording a callback request. What would you like to check?"
-        ),
-        "state": state,
-        "suggestions": QUICK_REPLIES_HOME,
-        "blocked": False,
-    }
+    def asks(pattern):
+        return re.search(r"\b(?:" + pattern + r")\b", low)
+
+    choices = [c["label"] for c in COURSES.values()]
+    callback = "Request a callback"
+    compare = "Compare all courses"
+    follow = ["How long is each lesson?", "Is pickup included?", "Extra lesson cost", callback]
+
+    if low in {"help", "menu", "main menu", "topics"}:
+        return say("Choose a topic or type your question.", QUICK_REPLIES_HOME)
+    if low in {"more questions", "faq", "faqs", "other questions", "q&a"}:
+        return say("What else would you like help with?", [
+            "Book a lesson", "Is a trial free?", "Home pickup", "Payments", "Test car",
+            "Mock test", "Form 2 & learner's licence", "My progress", "Documents",
+            "Parent access", "Main menu",
+        ])
+    if asks(r"parent|family|share progress"):
+        return say("Open Learn → Parent access and create a link. Anyone with it can view scores and recommendations for seven days. Revoke it there to stop sharing early.",
+                   ["My progress", "Road signs quiz", "Main menu"])
+    if asks(r"progress|readiness|ratings?|scores?|attendance"):
+        return say("Open Progress for completed lessons, instructor ratings and your last five signs quizzes. The combined score gives equal weight to practical skills and your latest quiz. Find attendance under Learn → Attendance.",
+                   ["Road signs quiz", "Parent access", "How do credits work?"])
+    if asks(r"documents?|upload|proof|photo|signature"):
+        return say("Open Learn → Documents to upload fictional identity or address proof as JPEG, PNG or PDF up to 2 MB. Photos must be JPEG or PNG. Sign your enrolment there. Keep documents out of chat.",
+                   ["Form 2 & learner's licence", "My progress", "Main menu"])
+    if asks(r"transfer|transferable|return(?:ed)? credits?|credit refund"):
+        return say("Cancelling at least 3 hours ahead returns the credit to your own balance for another lesson. Credits cannot be sent to someone else. A returned credit does not trigger a cash refund.",
+                   ["Cancellation policy", "How many credits do I get?", "Book a lesson"], "credits")
+    if asks(r"remaining|balance|left") and (asks("credits?|lessons?") or topic == "credits"):
+        return say("Open Progress to see your balance. Available credits can be booked now. Reserved credits cover upcoming lessons. Used credits include completed lessons and late cancellations. I can’t access your personal balance here.",
+                   ["How many credits do I get?", "Extra lesson cost", "Cancellation policy"], "credits")
+    if asks(r"unavailable|substitute|fallback|on leave|fully booked") or (
+            topic == "instructor" and asks(r"not available|not free|busy|absent|another one")):
+        return say("We check the rest of your selected day first. If your preferred instructor has no suitable time, you’ll see other qualified instructors. Confirm a substitute or try a different day. Your saved preference stays the same.",
+                   ["Change my instructor", "Book a lesson", "Test car"], "instructor")
+    if asks(r"clear|remove|reset|change") and (topic == "instructor" or asks(r"instructor|coach|preference")):
+        return say("Open My record → Preferred instructor. Choose another name, or select Any available instructor to clear the preference. Select Save preference. Existing bookings keep their assigned instructor.",
+                   ["What if they’re unavailable?", "Reschedule a lesson", "Main menu"], "instructor")
+    if asks(r"compare|all courses|vs|versus|difference between"):
+        codes = list(COURSES)
+        if "all" not in low:
+            parts = re.split(r"\s+(?:vs\.?|versus|and|with|to)\s+", low)
+            named = list(dict.fromkeys(filter(None, map(_detect_course_code, parts))))
+            if len(named) == 1 and previous and named[0] != previous:
+                named.insert(0, previous)
+            if len(named) >= 2:
+                codes = named
+        state.pop("course", None)
+        lines = [_course_summary(k) for k in codes]
+        lines.append(f"Extra practice costs ₹{EXTRA_LESSON_RUPEES} per lesson outside the Refresher course.")
+        return say("\n".join(lines), [COURSES[k]["label"] for k in codes] + [callback])
+
+    if asks(r"mock test|study guide|road signs?|quiz|practice test"):
+        return say("Take the free six-question mock test on the homepage. Enrolled learners can open Learn → Test prep for the full guide. The separate signs quiz saves your scores under Progress.",
+                   ["Learner’s licence", "How do credits work?", callback])
+    if asks_test_car:
+        return say("Car + Licence includes a school car for test day. Open My record → Reserve familiar test car. Choose a car you’ve practised in and a school instructor. Review any substitutes before confirming. This uses no practice credit. Confirm the RTO appointment separately.",
+                   ["Car + Licence", "Choose an instructor", callback])
+    if asks(r"woman|female|lady"):
+        return say("You can request a woman instructor during registration. The office confirms availability. You can also choose a named instructor in My record.",
+                   ["Choose an instructor", "Home pickup", callback], "instructor")
+    if asks(r"instructors?|coach|trainer|teacher"):
+        return say("Under My record, choose a preferred instructor and save. We check that instructor first on your chosen date. If unavailable, you can confirm a substitute or change dates. A substitute won’t replace your saved preference.",
+                   ["What if they’re unavailable?", "Change my instructor", "Woman instructor option?", "Test car"], "instructor")
+    if (asks(r"credits?") and asks(r"how many|number of|per student")) or (
+            topic == "credits" and (low == "how many" or explicit and not asks("price|cost|pickup|extra|cancel|book"))):
+        state["topic"] = "credits"
+        return _credits(code, state)
+    if asks(r"reschedul\w*|cancel\w*|breakdown|late|move (?:a |my )?lesson"):
+        hours = f"School hours are {SCHOOL_HOURS} daily.\n" if asks(r"timings?|hours?") else ""
+        return say(hours + f"Open My schedule → Upcoming → Manage lesson. Rescheduling keeps the same credit.\nCancel at least {FREE_CANCEL_HOURS} hours before the start to get it back. Later cancellations use one credit. Within that window, contact the office to move a lesson. For school disruptions, the credit stays reserved for a replacement.",
+                   ["How many credits do I get?", "Can I transfer credits?", "Book a lesson"], "credits")
+    if asks(r"credits?") and not asks("extra|additional"):
+        if explicit:
+            state["topic"] = "credits"
+            return _credits(code, state)
+        return say("One credit covers one practical lesson.\n• Available — ready to book.\n• Reserved — held for an upcoming lesson.\n• Used — a completed lesson or late cancellation.\nFor example, with 20 credits, 11 used and 3 reserved, you can book 6 more lessons.",
+                   ["How many credits do I get?", "Credits left", "Cancellation policy", "Can I transfer credits?", "Extra lesson cost"], "credits")
+
+    if asks(r"form 2|ll|sarathi|expiry|validity|learner['’]?s? licen[cs]e"):
+        return say("If your learner’s licence is pending, select No during registration to download blank Form 2. FirstGear shows reminders for 30 days after issue and six calendar months after issue. Check My record for your dates.",
+                   ["Mock test", "Test car", callback])
+    if asks(r"timings?|opening|hours?|open|close|shifts?|weekends?|sunday|saturday"):
+        return say(f"FirstGear Pune is open daily from {SCHOOL_HOURS}. Choose a date and earliest start time under My schedule to see available lessons.",
+                   ["Book a lesson", "Cancellation policy", callback])
+    if asks(r"payments?|pay|upi|cash|card|instalments?|installments?|refund"):
+        return say("The office records cash, card and UPI payments, including partial payments. Open My record to check your balance. Contact the office for refunds.",
+                   ["How much?", "How do credits work?", callback])
+    if asks(r"book\w*|slots?|whatsapp|availability|available"):
+        return say("Enrolled learners can open My schedule → Find a lesson, choose a date and confirm an available time. I can’t see live slots, book here or send WhatsApp messages.",
+                   ["Choose an instructor", "How do credits work?", callback])
+    if asks(r"which course includes|rto|licence package|license package|paperwork"):
+        code = state["course"] = "plus"
+        return say(_course_summary(code) + "\nCar Learner covers the same practical lessons without the licence package.", follow)
+    subject = None
+    for key, pattern in (
+        ("extra", r"extra|additional|more lessons?|\d+ more"),
+        ("pickup", r"pick[ -]?up|area"),
+        ("length", r"minutes?|duration|how long|how many(?: practical)? (?:classes|lessons|sessions)|lesson length|class length"),
+        ("price", r"prices?|fees?|costs?|how much|charges?|rate"),
+        ("includes", r"included?|includes|inclusions|theory|simulator"),
+    ):
+        if asks(pattern):
+            subject = key
+            break
+    if not subject and explicit and (not previous or low.startswith(("what about", "and ", "how about"))):
+        subject = topic
+    if not code and subject == "pickup":
+        return say("Home pickup is included with Car Learner and Car + Licence. Enter your pickup area during registration.", choices, subject)
+    if not code and subject == "extra":
+        return say(f"Extra practical lessons cost ₹{EXTRA_LESSON_RUPEES} each. Refresher lessons cost ₹700 each. Which course should I calculate the total for?", choices, subject)
+    if not code and (subject == "price" or asks("courses|packages")):
+        return _faq("Compare all courses", state)
+    if not code and subject:
+        return say("Which course do you mean?", choices, subject)
+    if code and (explicit or subject or low in {"that one", "this one", "more", "tell me more"}):
+        c = COURSES[code]
+        label = c["label"]
+        price = c["price_paise"]
+        quantity = re.search(r"(?<![\d.])([1-9]\d?)\s+(?:extra|additional|more|refresher|lessons?)\b", low)
+        if subject == "extra" or (quantity and code == "refresh"):
+            unit = price if code == "refresh" else EXTRA_LESSON_RUPEES * 100
+            reply = f"{label} · {_rupees_text(unit)} per " + ("lesson." if code == "refresh" else "extra lesson.")
+            if quantity:
+                count = int(quantity[1])
+                total = count * unit + (0 if code == "refresh" else price)
+                unit_label = "lesson" if code == "refresh" else "extra lesson"
+                reply += f"\nEstimated total for {label} with {count} {unit_label}{'s' if count != 1 else ''} is {_rupees_text(total)}."
+        elif subject == "pickup":
+            reply = (f"{label} includes home pickup. Enter your pickup area during registration."
+                     if code in ("car", "plus") else f"Home pickup isn’t listed for {label}. Ask the office about your area.")
+        elif subject == "length":
+            reply = (f"Each {label} lesson lasts {c['minutes']} minutes." if c["included"] == 1 else
+                     f"{label} includes {c['included']} practical lessons of {c['minutes']} minutes each.")
+        elif subject == "price":
+            reply = f"{label} costs {_rupees_text(price)}" + (" per lesson." if code == "refresh" else ".")
+        else:
+            reply = _course_summary(code)
+        return say(reply, follow, subject)
+    if asks("hi|hello|hey|namaste"):
+        return say("Welcome to FirstGear Pune. Which course are you interested in?", QUICK_REPLIES_HOME)
+    return say("I can help with course fees, lesson credits, pickup, instructors and test preparation. What would you like to check?", QUICK_REPLIES_HOME)
+
+
+def _credits(code, state):
+    if not code:
+        lines = [f"• {c['label']} — {c['included']} credit{'s' if c['included'] != 1 else ''}" for c in COURSES.values()]
+        return _answer(state, "Starting credits depend on the course.\n" + "\n".join(lines),
+                       [c["label"] for c in COURSES.values()])
+    c = COURSES[code]
+    return _answer(state, f"{c['label']} includes {c['included']} practice credit{'s' if c['included'] != 1 else ''}. Each covers one lesson. Check My progress for your remaining balance.", ["Extra lesson cost", "Cancellation policy"])

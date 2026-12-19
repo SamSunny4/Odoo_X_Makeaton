@@ -30,6 +30,7 @@ from .models import (
     MANEUVER_CHECK_FIELDS,
     VEHICLE_CHECK_FIELDS,
     InstructorLeave,
+    LeaveRequest,
     Lesson,
     TestChecklist,
     VehicleOutage,
@@ -107,6 +108,9 @@ def day(request):
     }
 
     if role == "admin":
+        context["pending_leave_count"] = LeaveRequest.objects.filter(
+            status="pending", date__gte=context["today"]
+        ).count()
         instructor_filter = _int_or_none(request.GET.get("instructor"))
         vehicle_filter = _int_or_none(request.GET.get("vehicle"))
         status_filter = request.GET.get("status") or ""
@@ -206,7 +210,7 @@ def day(request):
         upcoming_leaves = list(
             InstructorLeave.objects.filter(
                 instructor=instructor, date__gte=today
-            ).order_by("date")[:10]
+            ).order_by("date")
         )
         on_leave_selected_day = InstructorLeave.objects.filter(
             instructor=instructor, date=selected_date
@@ -230,6 +234,9 @@ def day(request):
                 "pending_count": pending.count(),
                 "upcoming_lessons": upcoming_lessons,
                 "upcoming_leaves": upcoming_leaves,
+                "pending_leave_count": LeaveRequest.objects.filter(
+                    instructor=instructor, date__gte=today, status="pending"
+                ).count(),
                 "on_leave_selected_day": on_leave_selected_day,
                 "day_minutes": day_minutes,
                 "now": now,
@@ -472,6 +479,7 @@ def leave(request):
     data = form.cleaned_data
     try:
         _leave, _created, impacted = services.mark_instructor_leave(
+            actor=request.user,
             instructor_id=data["instructor"].pk,
             date=data["date"],
             reason=data["reason"],

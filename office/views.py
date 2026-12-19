@@ -1,3 +1,4 @@
+import json
 import uuid
 
 from django.contrib import messages
@@ -10,12 +11,13 @@ from django.db import transaction
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.db.models import Q
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from academy.portraits import save_photo, end_course
+from chatbox.assistant import reply_to_message
 from core.courses import COURSES
 from core.forms import student_phone
 from . import otp
@@ -120,6 +122,7 @@ def _detail_context(
     payments = list(Payment.objects.filter(learner=learner))
     totals = ledger_totals(learner)
     included = course["included"] if course and learner.stage == Learner.Stage.ENROLLED else 0
+    from timetable.services import instructor_choices
 
     context = {
         "learner": learner,
@@ -131,6 +134,7 @@ def _detail_context(
         "payments": payments,
         "totals": totals,
         "included_lessons": included,
+        "coach_choices": instructor_choices(learner) if not is_admin and course else [],
         "entitled_lessons": included + learner.added_credits if learner.stage == Learner.Stage.ENROLLED else 0,
     }
     if is_admin:
@@ -459,6 +463,46 @@ def enquiry(request):
         "Enquiry received. Our office will follow up using your fictional contact details.",
     )
     return redirect("office:landing")
+
+
+@require_POST
+def chat(request):
+    if len(request.body) > 16_384:
+        return JsonResponse({"error": "Payload too large"}, status=413)
+    try:
+        payload = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"error": "Invalid JSON body"}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"error": "JSON object required"}, status=400)
+
+    message = payload.get("message", "")
+    state = payload.get("state")
+    if not isinstance(message, str) or (state is not None and not isinstance(state, dict)):
+        return JsonResponse({"error": "Invalid message or state"}, status=400)
+
+    def save_lead(lead):
+        key = "chat:" + uuid.uuid4().hex
+        with transaction.atomic():
+            learner = Learner.objects.create(
+                name=lead["name"],
+                phone=lead["phone"],
+                course_code=lead["course_code"],
+                preferred_time=lead["preferred_time"],
+                has_ll=bool(lead.get("has_ll")),
+                source=Learner.Source.WEB,
+                stage=Learner.Stage.ENQUIRY,
+            )
+            schedule_callback(
+                learner.pk,
+                Callback.Reason.ENQUIRY,
+                timezone.localdate(),
+                key,
+                note="Captured via website chatbox",
+            )
+
+    result = reply_to_message(message, state, on_save_lead=save_lead)
+    return JsonResponse(result)
 
 
 def _index_rows(learners):

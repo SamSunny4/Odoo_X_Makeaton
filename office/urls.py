@@ -10,6 +10,7 @@ urlpatterns = [
     path("forgot-password/", views.forgot_password, name="forgot_password"),
     path("register/password/", views.set_password, name="set_password"),
     path("enquiry/", views.enquiry, name="enquiry"),
+    path("chat/", views.chat, name="chat"),
     path("office/", views.index, name="index"),
     path("office/leads/new/", views.lead_create, name="lead_create"),
     path("office/learners/<int:learner_id>/", views.detail, name="detail"),

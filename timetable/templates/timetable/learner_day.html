@@ -11,7 +11,14 @@
     <div><h1>My schedule</h1>
       {% if has_learner %}<p>{{ learner.name }} · Pune time</p>{% endif %}
     </div>
-    {% if learner.stage == "enrolled" and learner.course_exit != "withdrawn" %}<a class="btn" href="{% url 'slots' learner.pk %}">Find a lesson</a>{% endif %}
+    {% if learner.stage == "enrolled" and learner.course_exit != "withdrawn" %}
+      <div class="tt-header">
+        {% if learner.course_code == "plus" and not learner.course_exit and learner.licence_record.test_result != "pass" %}
+          <a href="{% url 'slots' learner.pk %}?purpose=test">Test car &amp; instructor</a>
+        {% endif %}
+        <a class="btn" href="{% url 'slots' learner.pk %}">Find a lesson</a>
+      </div>
+    {% endif %}
   </header>
   {% if not has_learner %}
     <p class="panel">No learner record is linked to this account yet.</p>

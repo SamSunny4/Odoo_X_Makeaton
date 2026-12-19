@@ -14,6 +14,7 @@ from . import weather
 from .models import (
     ALL_CHECK_FIELDS,
     InstructorLeave,
+    LeaveRequest,
     Lesson,
     TestChecklist,
     TrainingDraft,
@@ -147,6 +148,13 @@ def vehicle_issue(vehicle, day):
         if expiry and expiry < day:
             return f"{label} expired before the lesson date."
     return None
+
+
+def instructor_choices(learner):
+    kind = COURSES[learner.course_code]["kind"]
+    today = timezone.localdate()
+    return [coach for coach in Instructor.objects.select_related("profile").order_by("name", "code")
+            if not instructor_issue(coach, kind, today)]
 
 
 def instructor_issue(instructor, kind, day):
@@ -821,8 +829,10 @@ def close_outage(*, outage_id, now=None):
 
 
 @_busy_guard
-def mark_instructor_leave(*, instructor_id, date, reason="", now=None):
+def mark_instructor_leave(*, instructor_id, date, reason="", now=None, actor=None):
     now = now or timezone.now()
+    if date < timezone.localdate(now):
+        raise ScheduleError("Choose today or a future date for leave.")
     with transaction.atomic():
         try:
             instructor = Instructor.objects.get(pk=instructor_id)
@@ -835,6 +845,9 @@ def mark_instructor_leave(*, instructor_id, date, reason="", now=None):
             instructor=instructor,
             date=date,
             defaults={"reason": clean_reason},
+        )
+        LeaveRequest.objects.filter(instructor=instructor, date=date, status="pending").update(
+            status="approved", decided_at=now, decided_by=actor
         )
         day_start, day_end = _local_bounds(date)
         affected_ids = list(

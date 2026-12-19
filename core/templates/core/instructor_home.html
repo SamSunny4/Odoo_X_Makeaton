@@ -54,7 +54,7 @@
     {% include "timetable/task_link.html" %}
 
     <section class="sheet profile">
-      <h2>Licence &amp; leave</h2>
+      <div class="section-head"><h2>Licence &amp; leave</h2><a href="{% url 'timetable:leave_requests' %}">My leave →</a></div>
       <dl>
         <dt>Licence expiry</dt>
         <dd>{{ instructor_profile.instructor_licence_valid_until|date:"j M Y"|default:"Pending" }}

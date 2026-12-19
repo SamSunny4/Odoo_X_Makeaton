@@ -13,6 +13,14 @@
     <button class="quiet" type="submit">Go</button>
   </form>
 </header>
+<section class="sheet leave-strip">
+  <div><strong>Upcoming leave</strong>
+    {% if upcoming_leaves %} · {{ upcoming_leaves.0.date|date:"D, j M" }}{% if upcoming_leaves|length > 1 %} and {{ upcoming_leaves|length|add:"-1" }} more{% endif %}
+    {% else %} · None approved{% endif %}
+    {% if pending_leave_count %}<span class="flag warning">{{ pending_leave_count }} awaiting review</span>{% endif %}
+  </div>
+  <a class="quiet" href="{% url 'timetable:leave_requests' %}">Apply for leave</a>
+</section>
 {% include "timetable/weather_status.html" %}
 {% if on_leave_selected_day %}<p class="notice-line warning" role="status">You’re on leave on {{ selected_date|date:"j M" }}. Check any remaining bookings with the office.</p>{% endif %}
 {% if summary.unresolved %}<p class="notice-line warning" role="status">{{ summary.unresolved }} lesson{{ summary.unresolved|pluralize }} awaiting rescheduling. Check with the office before pickup.</p>{% endif %}
@@ -90,11 +98,6 @@
         </a>
       {% empty %}<p class="empty">No bookings on other days.</p>{% endfor %}
     </section>
-    <details class="sheet profile">
-      <summary>Upcoming leave ({{ upcoming_leaves|length }})</summary>
-      {% for leave in upcoming_leaves %}<p>{{ leave.date|date:"D, j M Y" }} · {{ leave.reason|default:"On leave" }}</p>
-      {% empty %}<p>No leave scheduled.</p>{% endfor %}
-    </details>
     {% if not demo_check %}<a class="demo-link" href="{% querystring demo_check='1' %}">Preview test checklist in demo mode</a>{% endif %}
   </aside>
 </div>

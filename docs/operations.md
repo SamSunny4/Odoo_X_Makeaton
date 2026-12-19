@@ -30,7 +30,16 @@ Instructors have access while they have a booking for that learner marked **Book
 4. **Progress** shows rated skills, completed lessons, instructor notes and the last five signs quizzes from oldest to newest. The change compares the first and last displayed percentages. An empty score means no rating or quiz has been recorded.
 5. **Learn** also links to attendance, enrolment documents and parent access.
 
+### Instructor leave
+
+1. Open **My schedule → Apply for leave** or **Home → My leave**. Select one full day and optionally add a short reason. Submit a separate request for each date.
+2. Pending requests leave the timetable active. An instructor can withdraw their own pending request.
+3. Office staff open **Timetable → Leave requests** to check affected bookings before approving or declining. Approval blocks new bookings and flags affected lessons for reassignment. Declining leaves the timetable active.
+4. The office can still mark leave directly. This also approves a pending request for the same instructor and date. Instructors can review decisions under **My leave**.
+
 ### Scheduling and training
+
+Choose **My record → Preferred instructor → Save preference** to set a usual instructor. Select **Any available instructor** there to clear the choice. Booking and rescheduling search for the saved instructor first. To change the preference while booking, choose another instructor, select **Show available times** and confirm a lesson. If the requested instructor is unavailable on the chosen date after the selected start time, the learner can confirm a substitute without losing the requested instructor as their preference.
 
 - **Learner** — Choose **Book a lesson** on Home. The next three feasible starts use shift availability, course duration, pickup time, vehicle eligibility, teaching skills and previous assignments. Use **My schedule → Upcoming → Manage lesson** to choose another time or review a cancellation. **Calendar** opens the weekly timetable and day picker. A move keeps the same reserved credit. Cancel at least three hours before the lesson to make the credit available again. Inside three hours, contact the office to move a lesson or acknowledge the one-credit cost to cancel. Returning a credit applies only to the same learner’s lesson balance.
 - **Instructor** — Open **Home** for the next assignment, tomorrow’s lessons and the number of unfinished tasks. Choose a date under **My schedule** for the daily list, or expand **Weekly timetable**. On the current day, **Show previous** reveals ended lessons. Past dates show all lessons automatically.
@@ -68,7 +77,7 @@ Signed-in screens poll for schedule changes, including weather alerts for today 
 - **Learning centre** — The separate road signs quiz saves scores. Readiness averages each skill’s ratings on a percentage scale, then gives equal weight to the practical average and latest quiz. The report suggests two weaker skills. It is a study aid. Staff can record attendance for theory, road signs and simulator sessions.
 - **Family progress** — The learner can create or revoke a seven-day link. Anyone holding it can read scores and recommendations. In loopback mode, use another browser on the same computer.
 - **Documents** — Use only fictional samples. The office and the learner may access files. Assigned instructors can view the passport portrait only. Learners can type an enrolment acknowledgement. The local database stores the files and signature without additional encryption or malware scanning.
-- **RTO test** — Enter the licence issue date. For Car + Licence, choose **Reserve familiar test car** within the eligible period. The school reservation uses the course duration. Record the result when the slot ends. A failure or absence creates a callback. A pass opens a review and refresher offer.
+- **RTO test** — After the office records the licence issue date, enrolled Car + Licence learners can open **My record → Reserve familiar test car**. Choose a school instructor and a car from completed practice lessons. If the requested pairing is unavailable, the search prioritises the chosen car, then other familiar cars. Review substitutes before confirming. The school reserves the vehicle and instructor for the course duration without using a lesson credit. Confirm the RTO appointment separately. Staff record the result after the slot ends. A failure or absence creates a callback. A pass opens a review and refresher offer.
 
 ### Instructor test checklist & post-test vehicle check-in
 

@@ -4,6 +4,7 @@ from datetime import time, timedelta
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
@@ -22,7 +23,7 @@ def profile(request, pk):
     return get_object_or_404(records, pk=pk)
 
 
-def available(learner, day, earliest, purpose, original=None, limit=3):
+def available(learner, day, earliest, purpose, original=None, limit=3, *, preferred_id=None, car_id=None):
     if learner.course_exit == Learner.Exit.WITHDRAWN:
         raise s.ScheduleError("This learner has withdrawn.")
     course = COURSES[learner.course_code]
@@ -60,7 +61,14 @@ def available(learner, day, earliest, purpose, original=None, limit=3):
     for row in rows:
         minutes[row.vehicle_id] += (row.end - row.start).seconds // 60
     prefer = learner.instructor_preference.lower()
+
+    def saved_match(coach):
+        return (coach.code.lower() in prefer or coach.name.lower() in prefer or
+                (("woman" in prefer or "female" in prefer) and coach.profile.woman_instructor))
+
+    coaches.sort(key=lambda i: (i.pk != preferred_id, not saved_match(i), -usual[i.pk], i.code))
     result = []
+    alternatives = []
     start = max(s._aware(day, earliest), s._aware(day, s.SCHOOL_OPEN))
     duration = timedelta(minutes=course["minutes"])
     while start + duration <= s._aware(day, s.SCHOOL_CLOSE):
@@ -76,19 +84,48 @@ def available(learner, day, earliest, purpose, original=None, limit=3):
                          and not any(o.vehicle_id == v.pk and o.starts_at < end and
                                      (not o.ends_at or o.ends_at > pickup) for o in outages)]
             if free_staff and free_cars:
-                def preferred(i):
-                    return bool(prefer and (i.code.lower() in prefer or i.name.lower() in prefer or
-                                (("woman" in prefer or "female" in prefer) and i.profile.woman_instructor)))
-                coach = min(free_staff, key=lambda i: (not preferred(i), -usual[i.pk], i.code))
-                car = min(free_cars, key=lambda v: (-familiar[v.pk], minutes[v.pk],
+                coach = free_staff[0]
+                car = min(free_cars, key=lambda v: (v.pk != car_id, -familiar[v.pk], minutes[v.pk],
                                                      v.profile.daily_cost_paise, v.code))
-                result.append(dict(start=start, end=end, coach=coach, car=car,
-                                   previous=familiar[car.pk], minutes=minutes[car.pk],
-                                   matched=preferred(coach)))
-                if len(result) == limit:
+                # A later shift may still have room with the requested instructor.
+                fallback = preferred_id is not None and coach.pk != preferred_id
+                target = alternatives if fallback else result
+                if purpose == "test" or len(target) < limit:
+                    target.append(dict(start=start, end=end, coach=coach, car=car,
+                                       previous=familiar[car.pk], minutes=minutes[car.pk],
+                                       matched=not fallback if preferred_id else saved_match(coach)))
+                if purpose != "test" and len(result) == limit:
                     break
         start += timedelta(minutes=15)
-    return result
+    if purpose == "test":
+        # Compare the whole day before suggesting a different car or instructor.
+        def priority(slot):
+            return (
+                slot["car"].pk != car_id,
+                not slot["previous"],
+                preferred_id is not None and not slot["matched"],
+                -slot["previous"],
+            )
+        ranked = sorted(result + alternatives, key=priority)
+        if ranked:
+            best = priority(ranked[0])
+            return [slot for slot in ranked if priority(slot) == best][:limit]
+    return result or alternatives
+
+
+@require_role("learner")
+@require_POST
+def save_instructor(request):
+    person = get_object_or_404(Learner, user=request.user)
+    selection = request.POST.get("coach")
+    coach = next((i for i in s.instructor_choices(person) if str(i.pk) == selection), None)
+    if selection != "" and coach is None:
+        messages.error(request, "Choose an instructor from the list.")
+    else:
+        person.preferred_instructor = coach
+        person.save(update_fields=["preferred_instructor"])
+        messages.success(request, "Preferred instructor saved." if coach else "Instructor preference cleared.")
+    return redirect("office:detail", person.pk)
 
 
 @require_role("admin", "learner")
@@ -105,25 +142,50 @@ def slots(request, pk):
         original = get_object_or_404(Lesson, pk=data["move"], learner=person, status__in=s.ACTIVE_STATUSES)
     purpose = original.purpose if original else data.get("purpose", "practice")
     if purpose not in Lesson.Purpose.values or (not admin and (
-        purpose != "practice" or person.stage != "enrolled" or
+        purpose not in ("practice", "test") or person.stage != "enrolled" or
+        (purpose == "test" and (person.course_code != "plus" or person.course_exit)) or
         (original and original.status != "booked")
     )):
         raise PermissionDenied
     default = today + timedelta(days=1)
+    familiar_cars = []
+    test_car = fixed_date = None
     if purpose == "test":
+        familiar_cars = list(Vehicle.objects.filter(
+            kind="car", lessons__learner=person, lessons__purpose="practice", lessons__status="completed"
+        ).annotate(practices=Count("lessons")).order_by("-practices", "code"))
+        test_car = next((v for v in familiar_cars if str(v.pk) == data.get("car")), None)
         record = getattr(person, "licence_record", None)
         if record and record.ll_issue_date:
-            default = max(default, record.test_date or record.ll_issue_date + timedelta(days=30))
+            if not admin and record.test_result == "pending" and record.test_date:
+                fixed_date = record.test_date
+            default = fixed_date or max(default, record.test_date or record.ll_issue_date + timedelta(days=30))
     if original:
         default = max(today, timezone.localdate(original.start))
     morning = person.preferred_time.lower()
     earliest = time(13 if "after" in morning else 16 if "even" in morning else 6)
+    if purpose == "test":
+        earliest = timezone.localtime(original.start).time() if original else s.SCHOOL_OPEN
     day = default
     options = []
     error = ""
+    instructors = []
+    preferred = None
+    selection = ""
+    if not admin or purpose == "test":
+        instructors = s.instructor_choices(person)
+        selection = data.get("coach", str(person.preferred_instructor_id or ""))
+        preferred = next((i for i in instructors if str(i.pk) == selection), None)
+        if preferred is None and selection and selection == str(person.preferred_instructor_id):
+            preferred = person.preferred_instructor
+            instructors.append(preferred)
     try:
         if data.get("day"):
             day = today.fromisoformat(data["day"])
+        if fixed_date and day != fixed_date:
+            raise s.ScheduleError("Use your recorded test date. Contact the office to change it.")
+        if purpose == "test" and data.get("car") and not test_car:
+            raise s.ScheduleError("Choose a car from your practice history.")
         if not today <= day <= today + timedelta(days=365):
             raise s.ScheduleError("Choose a date within the next year.")
         if data.get("after"):
@@ -132,7 +194,11 @@ def slots(request, pk):
             raise s.ScheduleError("This lesson has already started.")
         if not admin and original and original.start < timezone.now() + timedelta(minutes=s.FREE_CANCEL_MINUTES):
             raise s.ScheduleError("Within three hours, contact the office to change a lesson.")
-        options = available(person, day, earliest, purpose, original)
+        if selection and not preferred:
+            raise s.ScheduleError("That instructor is no longer listed. Choose another instructor or any available instructor.")
+        options = available(person, day, earliest, purpose, original,
+                            preferred_id=preferred.pk if preferred else None,
+                            car_id=test_car.pk if test_car else None)
         if request.method == "POST":
             selected = next((o for o in options if
                 f"{o['start']:%H%M}-{o['coach'].pk}-{o['car'].pk}" == request.POST.get("choice")), None)
@@ -141,6 +207,12 @@ def slots(request, pk):
             args = dict(instructor_id=selected["coach"].pk, vehicle_id=selected["car"].pk,
                         date=day, start_time=selected["start"].time())
             with transaction.atomic():
+                if purpose == "test" and not admin:
+                    current_person = profile(request, pk)
+                    current_record = getattr(current_person, "licence_record", None)
+                    if current_person.course_exit or (current_record and current_record.test_result == "pending"
+                            and current_record.test_date and current_record.test_date != day):
+                        raise s.ScheduleError("Your test details changed. Check your learner record.")
                 if original:
                     current = get_object_or_404(Lesson, pk=original.pk, learner=person)
                     if current.status != original.status or current.updated_at.isoformat() != request.POST.get("version"):
@@ -151,7 +223,11 @@ def slots(request, pk):
                         Lesson.objects.filter(pk=updated.pk).update(change_pending=False)
                 else:
                     s.create_lesson(learner_id=person.pk, purpose=purpose, **args)
-            messages.success(request, f"{selected['car'].code} confirmed for {day} at {selected['start']:%H:%M}.")
+                if not admin and purpose == "practice" and preferred and "coach" in data:
+                    # Remember the learner's selection, even when they book a substitute.
+                    person.preferred_instructor = preferred
+                    person.save(update_fields=["preferred_instructor"])
+            messages.success(request, f"{selected['coach'].name} · {selected['car'].code} confirmed for {day} at {selected['start']:%H:%M}.")
             return redirect("timetable:day")
     except (ValueError, OverflowError):
         error = "Check the selected date and time."
@@ -159,6 +235,10 @@ def slots(request, pk):
         error = str(exc)
     return render(request, "academy/slots.html", dict(person=person, day=day, after=earliest,
         options=options, error=error, original=original, today=today,
+        instructors=instructors, preferred=preferred,
+        familiar_cars=familiar_cars, test_car=test_car, fixed_date=fixed_date,
+        different_car=bool(test_car and options and options[0]["car"].pk != test_car.pk),
+        fallback=bool(preferred and options and not options[0]["matched"]),
         purpose=purpose, title=Lesson.Purpose(purpose).label))
 
 
@@ -212,3 +292,4 @@ def recover(request):
                     continue
     messages.info(request, f"{saved} lessons restored at the same time. Review remaining disruptions below.")
     return redirect("timetable:day")
+ 

@@ -15,102 +15,217 @@
   let state = { flow: null, lead: {} };
   let initialized = false;
 
-  function appendMessage(text, kind) {
-    const bubble = document.createElement("div");
-    bubble.className = "fg-msg " + kind;
-    bubble.textContent = text;
-    logEl.appendChild(bubble);
-    logEl.scrollTop = logEl.scrollHeight;
+  function csrfToken() {
+    if (root.dataset.csrf) return root.dataset.csrf;
+    const field = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return field ? field.value : "";
   }
 
-  function renderChips(suggestions) {
-    chipsEl.innerHTML = "";
-    (suggestions || []).forEach((label) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "fg-chat-chip";
-      btn.textContent = label;
-      btn.addEventListener("click", () => sendMessage(label));
-      chipsEl.appendChild(btn);
+  function requestHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    const token = csrfToken();
+    if (token) headers["X-CSRFToken"] = token;
+    return headers;
+  }
+
+  async function postTurn(message) {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      signal: typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(15000) : undefined,
+      headers: requestHeaders(),
+      body: JSON.stringify({ message, state }),
     });
+    if (!res.ok) {
+      throw new Error("HTTP " + res.status);
+    }
+    return res.json();
   }
 
-  async function sendMessage(text) {
-    const clean = (text || "").trim();
-    if (!clean || sendBtn.disabled) return;
+  const icons = {
+    wheel: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3 10h7m4 0h7m-9 4v7"/>',
+    chat: '<path d="M20 11a8 8 0 0 1-8 8H8l-5 3 1-7a8 8 0 1 1 16-4Z"/><path d="M8 10h8m-8 4h5"/>',
+    reset: '<path d="M3 11a9 9 0 1 1 3 8M3 4v7h7"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    send: '<path d="M12 20V4m-7 7 7-7 7 7"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+    phone: '<path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
+    card: '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16q3-4 6 0m3-6h5m-5 4h4"/>',
+    file: '<path d="M5 3h10l4 4v14H5zM9 11h6m-6 4h5"/>',
+    next: '<path d="m9 6 6 6-6 6"/>'
+  };
+  function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = icons[name];
+    return svg;
+  }
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  }
+  const topics = new Map([
+    ["Compare all courses", ["Courses & fees", "wheel"]],
+    ["How do credits work?", ["Lesson credits", "card"]],
+    ["Choose an instructor", ["Choose an instructor", "wheel"]],
+    ["More questions", ["More questions", "chat"]],
+    ["Which course includes a licence?", ["Licence package", "card"]],
+    ["Timings & cancellation rule", ["Hours & cancellations", "clock"]],
+    ["Form 2 & learner's licence", ["Form 2 & learner’s licence", "file"]],
+    ["Request a callback", ["Request a callback", "phone"]]
+  ]);
+  const steps = ["cb_name", "cb_phone", "cb_course", "cb_time", "cb_ll"];
+  const prompts = ["Your demo name", "10 digits starting with 000", "Choose a course", "Morning or afternoon?", "Do you have a learner’s licence?"];
+  const head = panel.querySelector(".fg-chat-head");
+  const mark = el("span", "fg-mark");
+  mark.append(icon("wheel"));
+  head.prepend(mark);
+  const sub = head.querySelector(".fg-chat-sub");
+  sub.textContent = "Pune driving school";
+  const reset = el("button", "fg-chat-reset");
+  reset.type = "button";
+  reset.title = "Start a new chat";
+  reset.setAttribute("aria-label", reset.title);
+  reset.append(icon("reset"));
+  head.insertBefore(reset, closeBtn);
+  closeBtn.replaceChildren(icon("close"));
+  sendBtn.replaceChildren(icon("send"));
+  sendBtn.setAttribute("aria-label", "Send message");
+  launcher.replaceChildren(icon("chat"), "Ask FirstGear");
+  const conversation = el("div", "fg-conversation");
+  logEl.before(conversation);
+  conversation.append(logEl, chipsEl);
+  const status = el("div", "fg-status");
+  status.setAttribute("role", "status");
+  conversation.after(status);
+  const progress = el("div", "fg-progress");
+  progress.hidden = true;
+  head.after(progress);
+  const cancel = el("button", "fg-cancel", "Cancel");
+  const back = el("button", "fg-cancel", "Back");
+  back.type = "button";
+  back.onclick = () => sendMessage("Back");
+  cancel.type = "button";
+  cancel.onclick = () => sendMessage("Cancel");
+  let busy = false;
 
-    appendMessage(clean, "fg-msg-user");
-    input.value = "";
-    sendBtn.disabled = true;
-    chipsEl.querySelectorAll("button").forEach(btn => btn.disabled = true);
+  function updateControls() {
+    const step = steps.indexOf(state.flow);
+    input.placeholder = prompts[step] || "Ask a question…";
+    input.inputMode = step === 1 ? "tel" : "text";
+    progress.hidden = step < 0;
+    if (step >= 0) {
+      back.hidden = step === 0;
+      progress.replaceChildren("Callback · Step " + (step + 1) + " of 5", back, cancel);
+      progress.style.setProperty("--done", (step + 1) * 20 + "%");
+    }
+    back.disabled = cancel.disabled = reset.disabled = busy;
+    sendBtn.disabled = busy || !input.value.trim();
+    status.textContent = busy ? "Getting your reply…" : "";
+    chipsEl.hidden = busy;
+  }
 
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: clean, state }),
-      });
-      const data = await res.json();
-      state = data.state || { flow: null, lead: {} };
-      appendMessage(
-        data.reply || "Sorry, I couldn't respond right now.",
-        data.blocked ? "fg-msg-bot fg-msg-warn" : "fg-msg-bot"
-      );
-      renderChips(data.suggestions);
-      window.dispatchEvent(new CustomEvent("fg-chatbox-turn", { detail: data }));
-    } catch (err) {
-      appendMessage("Connection error — make sure the chatbox test server is running.", "fg-msg-bot fg-msg-warn");
-    } finally {
-      sendBtn.disabled = false;
-      chipsEl.querySelectorAll("button").forEach(btn => btn.disabled = false);
-      input.focus();
+  function appendMessage(text, kind) {
+    const bubble = el("div", "fg-msg " + kind);
+    if (kind === "fg-msg-bot" && text.includes("• ") && text.includes("₹")) {
+      for (const line of text.split("\n").filter(Boolean)) {
+        const course = line.match(/^• (.+?): (₹[\d,.]+(?: per lesson)?) \(([^)]+)\)\. (.*)$/);
+        if (!course) {
+          bubble.append(el("div", "fg-line", line));
+          continue;
+        }
+        const card = el("div", "fg-course");
+        card.append(el("strong", "", course[1]), el("b", "", course[2]),
+          el("small", "", course[3]), el("span", "", course[4]));
+        bubble.append(card);
+      }
+    } else bubble.textContent = text;
+    logEl.append(bubble);
+    return bubble;
+  }
+
+  function renderChips(suggestions, welcome) {
+    chipsEl.replaceChildren();
+    chipsEl.classList.toggle("fg-topics", welcome);
+    const replies = new Set(suggestions || []);
+    if (!welcome && !state.flow && !replies.has("More questions")) replies.add("Main menu");
+    for (const label of replies) {
+      if (state.flow && label === "Cancel") continue;
+      const [title, symbol] = topics.get(label) || [label];
+      const btn = el("button", "fg-chat-chip");
+      btn.type = "button";
+      if (symbol) btn.append(icon(symbol));
+      btn.append(title);
+      if (welcome) btn.append(icon("next"));
+      btn.onclick = () => sendMessage(label);
+      chipsEl.append(btn);
     }
   }
 
-  async function openPanel() {
-    panel.hidden = false;
-    launcher.setAttribute("aria-expanded", "true");
-    if (!initialized) {
-      initialized = true;
-      try {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: "", state }),
-        });
-        const data = await res.json();
-        appendMessage(data.reply, "fg-msg-bot");
-        renderChips(data.suggestions);
-      } catch (err) {
-        appendMessage("Hi! Ask me about FirstGear courses, fees, or callbacks.", "fg-msg-bot");
+  async function sendMessage(text, welcome = false) {
+    const clean = text.trim();
+    if (busy || (!clean && !welcome)) return;
+    const mine = welcome ? null : appendMessage(clean, "fg-msg-user");
+    input.value = "";
+    busy = true;
+    updateControls();
+    conversation.scrollTop = conversation.scrollHeight;
+    let answer;
+    try {
+      const data = await postTurn(clean);
+      state = data.state || { flow: null, lead: {} };
+      if (data.blocked && mine) mine.textContent = "Message hidden for privacy";
+      answer = appendMessage(data.reply || "Please try again.", data.blocked ? "fg-msg-bot fg-msg-warn" : "fg-msg-bot");
+      renderChips(data.blocked && state.flow ? [] : data.suggestions, welcome);
+      if (!welcome) window.dispatchEvent(new CustomEvent("fg-chatbox-turn", { detail: data }));
+    } catch {
+      answer = appendMessage("Couldn’t reach FirstGear. Check your connection and try again.", "fg-msg-bot fg-msg-warn");
+      if (!input.value) input.value = clean;
+      if (welcome) renderChips(Array.from(topics.keys()), true);
+    } finally {
+      busy = false;
+      updateControls();
+      if (!panel.hidden && answer) {
+        const top = answer.getBoundingClientRect().top - conversation.getBoundingClientRect().top;
+        conversation.scrollTop = Math.min(conversation.scrollHeight - conversation.clientHeight,
+          conversation.scrollTop + top - 12);
+        if (!welcome && !window.matchMedia("(pointer: coarse)").matches) input.focus();
       }
     }
-    input.focus();
   }
 
+  function startChat() {
+    initialized = true;
+    state = { flow: null, lead: {} };
+    logEl.replaceChildren();
+    chipsEl.replaceChildren();
+    sendMessage("", true);
+  }
+  function openPanel() {
+    panel.hidden = false;
+    launcher.setAttribute("aria-expanded", "true");
+    if (!initialized) startChat();
+    if (window.matchMedia("(pointer: coarse)").matches) closeBtn.focus();
+    else input.focus();
+  }
   function closePanel() {
     panel.hidden = true;
     launcher.setAttribute("aria-expanded", "false");
     launcher.focus();
   }
-
-  launcher.addEventListener("click", () => {
-    if (panel.hidden) openPanel();
-    else closePanel();
-  });
-
-  closeBtn.addEventListener("click", closePanel);
-
-  document.addEventListener("keydown", (event) => {
+  reset.onclick = startChat;
+  launcher.onclick = () => panel.hidden ? openPanel() : closePanel();
+  closeBtn.onclick = closePanel;
+  input.addEventListener("input", updateControls);
+  document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !panel.hidden) closePanel();
   });
-
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", event => {
     event.preventDefault();
     sendMessage(input.value);
   });
-
-  if (root.dataset.autoOpen === "true") {
-    openPanel();
-  }
+  if (root.dataset.autoOpen === "true") openPanel();
 })();

@@ -7,6 +7,7 @@ urlpatterns = [
     path("licence-guide/", mock.guide, name="licence_guide"),
     path("updates/", alerts.updates, name="schedule_updates"),
     path("slots/<int:pk>/", booking.slots, name="slots"),
+    path("preferred-instructor/", booking.save_instructor, name="save_instructor"),
     path("cancel/<int:pk>/", booking.cancel, name="my_cancel"),
     path("recover/", booking.recover, name="recover"),
     path("learn/<int:pk>/", learning.learning, name="learn"),

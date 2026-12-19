@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if office %}Leave requests{% else %}My leave{% endif %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/leave.css' %}">{% endblock %}
+{% block content %}
+<div class="leave-page">
+  <header class="leave-line">
+    <h1>{% if office %}Instructor leave requests{% else %}My leave{% endif %}</h1>
+    <a href="{% url 'timetable:day' %}">← {% if office %}Timetable{% else %}My schedule{% endif %}</a>
+  </header>
+  {% if form %}
+    <section class="panel">
+      <h2>Apply for leave</h2>
+      <p>Request one full day at a time. Keep your scheduled lessons until the office approves leave.</p>
+      <form method="post" class="leave-form">
+        {% csrf_token %}
+        {% for field in form %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+        <button class="btn">Submit request</button>
+      </form>
+    </section>
+  {% endif %}
+  <section class="panel">
+    <h2>Awaiting review ({{ pending|length }})</h2>
+    {% if office and pending %}<p>Approval blocks new bookings and flags affected lessons for reassignment.</p>{% endif %}
+    {% for item in pending %}
+      <article class="leave-line">
+        <div>
+          <strong>{% if office %}{{ item.instructor.name }} · {{ item.instructor.code }} · {% endif %}{{ item.date|date:"D, j M Y" }}</strong>
+          {% if item.reason %}<p>{{ item.reason }}</p>{% endif %}
+          <a href="{% url 'timetable:day' %}?date={{ item.date|date:'Y-m-d' }}{% if office %}&amp;instructor={{ item.instructor_id }}{% endif %}">{{ item.affected }} affected lesson{{ item.affected|pluralize }} →</a>
+        </div>
+        {% if office %}
+          <div class="leave-actions">
+            <form method="post" action="{% url 'timetable:leave_decide' item.pk 'approve' %}">{% csrf_token %}<button class="btn">Approve</button></form>
+            <form method="post" action="{% url 'timetable:leave_decide' item.pk 'decline' %}">{% csrf_token %}<button class="btn secondary">Decline</button></form>
+          </div>
+        {% else %}
+          <form method="post" action="{% url 'timetable:leave_decide' item.pk 'withdraw' %}">{% csrf_token %}<button class="btn secondary">Withdraw request</button></form>
+        {% endif %}
+      </article>
+    {% empty %}<p>No requests awaiting review.</p>{% endfor %}
+  </section>
+  <section class="panel">
+    <h2>Approved leave</h2>
+    {% for item in approved %}
+      <article class="leave-line"><strong>{% if office %}{{ item.instructor.name }} · {% endif %}{{ item.date|date:"D, j M Y" }}</strong><span>{{ item.reason }}</span></article>
+    {% empty %}<p>No upcoming leave.</p>{% endfor %}
+  </section>
+  {% if history %}
+  <details class="panel"><summary>Recent requests</summary>
+    {% for item in history %}
+      <article class="leave-line"><span>{% if office %}{{ item.instructor.name }} · {% endif %}{{ item.date|date:"D, j M Y" }}</span>
+      <strong>{% if item.status == "pending" %}Expired{% else %}{{ item.get_status_display }}{% endif %}</strong></article>
+    {% endfor %}
+  </details>
+  {% endif %}
+</div>
+{% endblock %}

@@ -36,7 +36,7 @@
     <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
     {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
     {% if is_admin and learner.stage == 'trial' and not learner.course_exit %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
-    {% if is_admin and learner.stage == 'enrolled' and not learner.course_exit and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
+    {% if learner.stage == 'enrolled' and not learner.course_exit and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
     {% if is_admin and not learner.user_id %}
       <details><summary>Create student login</summary><form method="post" action="{% url 'walkin' learner.pk %}">{% csrf_token %}
       <label>Password <input name="new_password1" type="password" autocomplete="new-password" required></label>
@@ -105,6 +105,7 @@
     <section class="panel" aria-labelledby="intake-heading">
       <h2 id="intake-heading">Learner details</h2>
       {% if is_admin %}
+        {% if learner.preferred_instructor %}<p>Preferred instructor · {{ learner.preferred_instructor }}</p>{% endif %}
         <form class="office-form" action="{% url 'office:intake_update' learner.pk %}" method="post" novalidate>
           {% csrf_token %}
           {% if intake_form.non_field_errors %}
@@ -157,9 +158,26 @@
           <dt>Stage</dt><dd>{{ learner.get_course_exit_display|default:learner.get_stage_display }}</dd>
           <dt>Preferred time</dt><dd>{{ learner.preferred_time|default:"—" }}</dd>
           <dt>Pickup point</dt><dd>{{ learner.pickup|default:"—" }}</dd>
-          <dt>Instructor pref.</dt><dd>{{ learner.instructor_preference|default:"—" }}</dd>
+          {% if learner.instructor_preference %}<dt>Other requests</dt><dd>{{ learner.instructor_preference }}</dd>{% endif %}
           <dt>Learner's licence</dt><dd>{% if learner.has_ll %}Yes{% else %}No / pending{% endif %}</dd>
         </dl>
+        <form class="office-form" action="{% url 'save_instructor' %}" method="post">
+          {% csrf_token %}
+          <div class="office-field">
+            <label for="preferred-coach">Preferred instructor</label>
+            <select id="preferred-coach" name="coach">
+              <option value="">Any available instructor</option>
+              {% if learner.preferred_instructor and learner.preferred_instructor not in coach_choices %}
+                <option disabled selected value="">Currently unavailable · {{ learner.preferred_instructor }}</option>
+              {% endif %}
+              {% for coach in coach_choices %}
+                <option value="{{ coach.pk }}"{% if learner.preferred_instructor_id == coach.pk %} selected{% endif %}>{{ coach.name }} · {{ coach.code }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <p class="office-note">We’ll check this instructor first and suggest others if needed.</p>
+          <button class="btn">Save preference</button>
+        </form>
       {% endif %}
     </section>
 

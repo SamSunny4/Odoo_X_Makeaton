@@ -37,6 +37,9 @@ class Learner(models.Model):
     pickup_minutes = models.PositiveSmallIntegerField(default=0)
     pickup = models.CharField(max_length=200, blank=True, default="")
     instructor_preference = models.CharField(max_length=100, blank=True, default="")
+    preferred_instructor = models.ForeignKey(
+        "Instructor", null=True, blank=True, on_delete=models.SET_NULL, related_name="preferred_by"
+    )
     added_credits = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 

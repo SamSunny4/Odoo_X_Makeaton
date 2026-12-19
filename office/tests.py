@@ -1181,3 +1181,94 @@ class CallbackTests(OfficeBaseTestCase):
         self.assertEqual(own.status_code, 200)
         self.assertNotContains(own, "Manual follow-up callbacks")
         self.assertNotContains(own, "Internal office follow-up")
+
+
+class ChatboxIntegrationTests(OfficeBaseTestCase):
+    def test_landing_renders_chatbox_widget_and_assets_serve(self):
+        landing = self.client.get(reverse("office:landing"))
+        self.assertEqual(landing.status_code, 200)
+        self.assertContains(landing, 'id="fg-chatbox"')
+        self.assertContains(landing, f'data-endpoint="{reverse("office:chat")}"')
+        self.assertContains(landing, "chatbox.css")
+        self.assertContains(landing, "chatbox.js")
+        self.assertEqual(self.client.get("/static/chatbox.css").status_code, 200)
+        self.assertEqual(self.client.get("/static/chatbox.js").status_code, 200)
+
+    def test_chat_endpoint_rejects_bad_requests_and_enforces_csrf(self):
+        import json
+        from django.test import Client
+
+        url = reverse("office:chat")
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        bad = self.client.post(url, data="{not-json", content_type="application/json")
+        self.assertEqual(bad.status_code, 400)
+
+        oversized = self.client.post(
+            url,
+            data=json.dumps({"message": "a" * 17_000}),
+            content_type="application/json",
+        )
+        self.assertEqual(oversized.status_code, 413)
+
+        csrf_client = Client(enforce_csrf_checks=True)
+        no_csrf = csrf_client.post(
+            url,
+            data=json.dumps({"message": "Compare all courses"}),
+            content_type="application/json",
+        )
+        self.assertEqual(no_csrf.status_code, 403)
+
+    def test_chat_endpoint_answers_faq_blocks_ids_and_saves_callback_to_db(self):
+        import json
+
+        url = reverse("office:chat")
+
+        def send(message, state=None):
+            resp = self.client.post(
+                url,
+                data=json.dumps({"message": message, "state": state or {}}),
+                content_type="application/json",
+            )
+            self.assertEqual(resp.status_code, 200)
+            return resp.json()
+
+        faq = send("Compare all courses")
+        self.assertFalse(faq["blocked"])
+        self.assertIn("₹7,500", faq["reply"])
+
+        blocked = send("1234 5678 9012")
+        self.assertTrue(blocked["blocked"])
+
+        before_learners = Learner.objects.count()
+        before_callbacks = Callback.objects.count()
+
+        state = {}
+        for msg in (
+            "Request a callback",
+            "Meera Joshi",
+            "0000000817",
+            "Car + Licence",
+            "Morning",
+            "No, need Form 2",
+        ):
+            data = send(msg, state)
+            state = data["state"]
+
+        self.assertIsNone(state["flow"])
+        self.assertIn("Saved your callback request for our office team", data["reply"])
+        self.assertNotIn("test sandbox", data["reply"].lower())
+        self.assertEqual(Learner.objects.count(), before_learners + 1)
+        self.assertEqual(Callback.objects.count(), before_callbacks + 1)
+
+        learner = Learner.objects.get(phone="0000000817", name="Meera Joshi")
+        self.assertEqual(learner.source, Learner.Source.WEB)
+        self.assertEqual(learner.stage, Learner.Stage.ENQUIRY)
+        self.assertEqual(learner.course_code, "plus")
+        self.assertEqual(learner.preferred_time, "Morning")
+        self.assertFalse(learner.has_ll)
+
+        cb = Callback.objects.get(learner=learner)
+        self.assertEqual(cb.reason, Callback.Reason.ENQUIRY)
+        self.assertEqual(cb.outcome, Callback.Outcome.PENDING)
+        self.assertEqual(cb.note, "Captured via website chatbox")
