@@ -1,0 +1,217 @@
+from django import forms
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+from core.courses import COURSES
+from core.models import Learner
+
+from .models import Charge, LicenceRecord, Payment
+from .validators import (
+    parse_rupees_to_paise,
+    reject_id_like_text,
+    validate_request_key,
+    validate_synthetic_phone,
+)
+
+COURSE_CHOICES = [(code, course["label"]) for code, course in COURSES.items()]
+ADDON_CHOICES = [
+    (Charge.Kind.EXTRA, "Extra lesson (₹450)"),
+    (Charge.Kind.REFRESHER, "Additional refresher lesson (₹700)"),
+]
+
+
+class PublicEnquiryForm(forms.Form):
+    name = forms.CharField(
+        max_length=100,
+        label="Fictional learner name",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Demo Aarav"}),
+    )
+    phone = forms.CharField(
+        max_length=20,
+        label="Synthetic phone token",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. 0000000101"}),
+    )
+    course_code = forms.ChoiceField(choices=COURSE_CHOICES, label="Course")
+    preferred_time = forms.CharField(
+        max_length=80,
+        required=False,
+        label="Preferred lesson time",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Morning 7 AM"}),
+    )
+
+    def clean_name(self):
+        return reject_id_like_text(self.cleaned_data["name"].strip())
+
+    def clean_phone(self):
+        return validate_synthetic_phone(self.cleaned_data["phone"])
+
+    def clean_preferred_time(self):
+        return reject_id_like_text(self.cleaned_data.get("preferred_time", "").strip())
+
+
+class OfflineLeadForm(forms.Form):
+    name = forms.CharField(max_length=100, label="Fictional learner name")
+    phone = forms.CharField(max_length=20, label="Synthetic phone token")
+    source = forms.ChoiceField(choices=Learner.Source.choices, label="Enquiry source")
+    course_code = forms.ChoiceField(choices=COURSE_CHOICES, label="Course")
+    has_ll = forms.BooleanField(required=False, label="Has learner's licence")
+    preferred_time = forms.CharField(
+        max_length=80, required=False, label="Preferred time"
+    )
+    pickup = forms.CharField(
+        max_length=200, required=False, label="Fictional pickup point"
+    )
+    instructor_preference = forms.CharField(
+        max_length=100, required=False, label="Instructor preference"
+    )
+
+    def clean_name(self):
+        return reject_id_like_text(self.cleaned_data["name"].strip())
+
+    def clean_phone(self):
+        return validate_synthetic_phone(self.cleaned_data["phone"])
+
+    def clean_preferred_time(self):
+        return reject_id_like_text(self.cleaned_data.get("preferred_time", "").strip())
+
+    def clean_pickup(self):
+        return reject_id_like_text(self.cleaned_data.get("pickup", "").strip())
+
+    def clean_instructor_preference(self):
+        return reject_id_like_text(
+            self.cleaned_data.get("instructor_preference", "").strip()
+        )
+
+
+class SearchForm(forms.Form):
+    q = forms.CharField(
+        max_length=100,
+        required=False,
+        label="Search by name or phone",
+        widget=forms.TextInput(attrs={"placeholder": "Fictional name or 0000000001"}),
+    )
+
+    def clean_q(self):
+        return reject_id_like_text(self.cleaned_data.get("q", "").strip())
+
+
+class IntakeUpdateForm(forms.Form):
+    course_code = forms.ChoiceField(
+        choices=COURSE_CHOICES, required=False, label="Course"
+    )
+    has_ll = forms.BooleanField(required=False, label="Has learner's licence")
+    preferred_time = forms.CharField(
+        max_length=80, required=False, label="Preferred time"
+    )
+    pickup = forms.CharField(
+        max_length=200, required=False, label="Fictional pickup point"
+    )
+    instructor_preference = forms.CharField(
+        max_length=100, required=False, label="Instructor preference"
+    )
+
+    def __init__(self, *args, enrolled=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.enrolled = enrolled
+        if enrolled:
+            self.fields["course_code"].disabled = True
+
+    def clean_preferred_time(self):
+        return reject_id_like_text(self.cleaned_data.get("preferred_time", "").strip())
+
+    def clean_pickup(self):
+        return reject_id_like_text(self.cleaned_data.get("pickup", "").strip())
+
+    def clean_instructor_preference(self):
+        return reject_id_like_text(
+            self.cleaned_data.get("instructor_preference", "").strip()
+        )
+
+
+class StageActionForm(forms.Form):
+    action = forms.ChoiceField(
+        choices=[("mark_trial", "Mark trial requested"), ("enrol", "Enrol learner")]
+    )
+    request_key = forms.CharField(max_length=64, required=False, widget=forms.HiddenInput)
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("action") == "enrol":
+            cleaned["request_key"] = validate_request_key(cleaned.get("request_key"))
+        return cleaned
+
+
+class LicenceRecordForm(forms.ModelForm):
+    class Meta:
+        model = LicenceRecord
+        fields = [
+            "id_seen",
+            "address_proof_seen",
+            "photo_seen",
+            "ll_issue_date",
+            "test_date",
+            "test_result",
+        ]
+        labels = {
+            "id_seen": "ID seen (checkbox only)",
+            "address_proof_seen": "Address proof seen (checkbox only)",
+            "photo_seen": "Photo seen (checkbox only)",
+            "ll_issue_date": "Learner's licence issue date",
+            "test_date": "Driving test date",
+            "test_result": "Test result",
+        }
+        widgets = {
+            "ll_issue_date": forms.DateInput(attrs={"type": "date"}),
+            "test_date": forms.DateInput(attrs={"type": "date"}),
+        }
+
+
+class PaymentForm(forms.Form):
+    amount = forms.CharField(
+        max_length=20,
+        label="Amount (₹)",
+        widget=forms.TextInput(attrs={"inputmode": "decimal", "placeholder": "e.g. 3750"}),
+    )
+    mode = forms.ChoiceField(choices=Payment.Mode.choices, label="Mode")
+    paid_on = forms.DateField(
+        label="Payment date",
+        initial=timezone.localdate,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    request_key = forms.CharField(max_length=64, widget=forms.HiddenInput)
+
+    def clean_amount(self):
+        return parse_rupees_to_paise(self.cleaned_data["amount"])
+
+    def clean_request_key(self):
+        return validate_request_key(self.cleaned_data["request_key"])
+
+
+class ExtraChargeForm(forms.Form):
+    kind = forms.ChoiceField(choices=ADDON_CHOICES, label="Add-on lesson")
+    charged_on = forms.DateField(
+        label="Charge date",
+        initial=timezone.localdate,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    request_key = forms.CharField(max_length=64, widget=forms.HiddenInput)
+
+    def __init__(self, *args, course_code=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if course_code == "refresh":
+            self.fields["kind"].choices = [
+                (Charge.Kind.REFRESHER, "Additional refresher lesson (₹700)")
+            ]
+        elif course_code is not None:
+            self.fields["kind"].choices = [
+                (Charge.Kind.EXTRA, "Extra lesson (₹450)")
+            ]
+
+    def clean_request_key(self):
+        return validate_request_key(self.cleaned_data["request_key"])
+
+    def clean_kind(self):
+        value = self.cleaned_data["kind"]
+        if value not in {Charge.Kind.EXTRA, Charge.Kind.REFRESHER}:
+            raise ValidationError("Select a valid add-on lesson.")
+        return value

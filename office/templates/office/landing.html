@@ -1,16 +1,46 @@
 {% extends "base.html" %}
-{% load core_money %}
+{% load core_money static %}
 {% block title %}Courses{% endblock %}
 {% block content %}
-<h1>Driving courses</h1>
-<div class="grid">
-  {% for course in courses %}
-    <article class="panel">
-      <h2>{{ course.label }}</h2>
-      <strong>{{ course.price_paise|rupees }}</strong>
-      <p>{{ course.included }} lesson{{ course.included|pluralize }} × {{ course.minutes }} min</p>
-      <p>{{ course.inclusions }}</p>
-    </article>
-  {% endfor %}
+<link rel="stylesheet" href="{% static 'office/office.css' %}">
+<div class="office-stack">
+  <div>
+    <h1>Driving courses</h1>
+    <p class="office-meta">Pune local demonstration · All inclusions shown below; practical lessons are scheduled in the timetable.</p>
+  </div>
+
+  <div class="grid">
+    {% for course in courses %}
+      <article class="panel">
+        <h2>{{ course.label }}</h2>
+        <p class="office-price">{{ course.price_paise|rupees }}</p>
+        <p><strong>{{ course.included }} practical lesson{{ course.included|pluralize }}</strong> × {{ course.minutes }} min ({{ course.kind|title }})</p>
+        <p class="office-meta">{{ course.inclusions }}</p>
+      </article>
+    {% endfor %}
+  </div>
+
+  <section class="panel" aria-labelledby="enquiry-heading">
+    <h2 id="enquiry-heading">Request a callback or trial</h2>
+    <p class="office-meta">Fictional demo only. Example: name <code>Demo Aarav</code>, synthetic phone <code>0000000101</code>, preferred time <code>Morning 7 AM</code>. Do not enter real ID numbers, uploads, or payment details.</p>
+    <form class="office-form" action="{% url 'office:enquiry' %}" method="post" novalidate>
+      {% csrf_token %}
+      {% if enquiry_form.non_field_errors %}
+        <div class="office-danger-box" role="alert">{{ enquiry_form.non_field_errors }}</div>
+      {% endif %}
+      <div class="office-split">
+        {% for field in enquiry_form %}
+          <div class="office-field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="office-actions">
+        <button class="btn" type="submit">Submit enquiry</button>
+      </div>
+    </form>
+  </section>
 </div>
 {% endblock %}
