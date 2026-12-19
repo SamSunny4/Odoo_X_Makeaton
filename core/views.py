@@ -98,6 +98,7 @@ def home(request):
         now = timezone.now()
         context["alerts"] = office.summary(request.user)["expiry_alerts"]
         context["actionable_callbacks"] = office.active_callback_count(context["today"])
+        context["overdue_installments"] = office.overdue_installment_summary(context["today"])
         context["pending_leave_count"] = LeaveRequest.objects.filter(
             status="pending", date__gte=context["today"], instructor__profile__active=True
         ).count()

@@ -11,7 +11,7 @@ from core.forms import student_phone
 from core.models import AccountAccess, Learner
 from core.roles import role_of
 
-from .models import Callback, Charge, LicenceRecord, Payment
+from .models import Callback, Charge, Installment, LicenceRecord, Payment
 from .validators import MAX_AMOUNT_PAISE
 from .revenue import compare, trend
 
@@ -295,6 +295,7 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
             reason=Callback.Reason.ENQUIRY,
             outcome__in=Callback.ACTIVE_OUTCOMES,
         ).update(outcome=Callback.Outcome.REACHED, updated_by=actor, updated_at=timezone.now())
+        create_default_installments(learner, base_date=charge.charged_on, actor=actor)
         return learner, charge, True
 
 
@@ -811,4 +812,239 @@ def revenue_summary(*, days=30, today=None):
         "unpaid_learners": overview["unpaid_learners"],
         "withdrawn_unpaid": overview["withdrawn_unpaid"],
         "withdrawn_outstanding_paise": overview["totals"]["withdrawn_outstanding_paise"],
+    }
+
+
+GST_RATES = (5, 12, 18)
+TAXABLE_CHARGE_KINDS = frozenset(
+    {Charge.Kind.INITIAL, Charge.Kind.EXTRA, Charge.Kind.REFRESHER, Charge.Kind.SCHOOL}
+)
+
+
+def create_default_installments(learner, *, base_date=None, actor=None, replace=False):
+    if learner.stage != Learner.Stage.ENROLLED or learner.course_code not in COURSES:
+        raise ValidationError("Installment plans apply only to enrolled learners.")
+    if learner.course_exit == Learner.Exit.WITHDRAWN:
+        raise ValidationError("This learner has withdrawn.")
+    base_date = base_date or timezone.localdate()
+    with transaction.atomic():
+        if not replace and learner.installments.exists():
+            return []
+        billed = (
+            Charge.objects.filter(learner=learner, voided_at__isnull=True).aggregate(
+                total=Sum("amount_paise")
+            )["total"]
+            or 0
+        )
+        total = billed if billed > 0 else COURSES[learner.course_code]["price_paise"]
+        if learner.course_code == "refresh":
+            specs = [("Course fee (full)", total, base_date, None)]
+        else:
+            first = total // 2
+            second = total - first
+            lesson_gate = 5 if learner.course_code == "two" else 10
+            specs = [
+                ("Enrolment deposit (50%)", first, base_date, None),
+                (
+                    f"Balance before Lesson {lesson_gate}",
+                    second,
+                    base_date + timedelta(days=14),
+                    lesson_gate,
+                ),
+            ]
+        if replace:
+            learner.installments.all().delete()
+        created = [
+            Installment.objects.create(
+                learner=learner,
+                label=label,
+                amount_paise=amount,
+                due_date=due_date,
+                before_lesson=before_lesson,
+                created_by=actor,
+            )
+            for label, amount, due_date, before_lesson in specs
+            if amount > 0
+        ]
+        return created
+
+
+def installment_status(
+    learner,
+    today=None,
+    *,
+    rows=None,
+    collected_paise=None,
+    completed_lessons=None,
+    used_lessons=None,
+):
+    today = today or timezone.localdate()
+    if rows is None:
+        rows = list(learner.installments.all().order_by("due_date", "before_lesson", "pk"))
+    if not rows:
+        return {
+            "rows": [],
+            "overdue_count": 0,
+            "overdue_paise": 0,
+            "next_due": None,
+            "scheduled_paise": 0,
+            "paid_on_plan_paise": 0,
+            "remaining_plan_paise": 0,
+        }
+    if collected_paise is None:
+        collected_paise = ledger_totals(learner)["collected_paise"]
+    if completed_lessons is None or used_lessons is None:
+        from timetable.models import Lesson
+
+        statuses = list(
+            Lesson.objects.filter(learner=learner, purpose=Lesson.Purpose.PRACTICE).values_list(
+                "status", flat=True
+            )
+        )
+        completed_lessons = sum(1 for st in statuses if st == Lesson.Status.COMPLETED)
+        used_lessons = sum(
+            1
+            for st in statuses
+            if st in (Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW)
+        )
+
+    pool = max(0, collected_paise)
+    enriched = []
+    overdue_count = 0
+    overdue_paise = 0
+    next_due = None
+    scheduled_paise = 0
+    paid_on_plan_paise = 0
+    for item in rows:
+        paid = min(pool, item.amount_paise)
+        pool -= paid
+        remaining = item.amount_paise - paid
+        scheduled_paise += item.amount_paise
+        paid_on_plan_paise += paid
+        due_by_lesson = bool(
+            item.before_lesson
+            and (completed_lessons >= item.before_lesson - 1 or used_lessons >= item.before_lesson)
+        )
+        if remaining == 0:
+            state = "paid"
+            state_label = "Paid"
+        elif item.due_date < today or due_by_lesson:
+            state = "overdue"
+            state_label = "Overdue"
+            overdue_count += 1
+            overdue_paise += remaining
+        elif item.due_date == today:
+            state = "due_today"
+            state_label = "Due today"
+        elif paid > 0:
+            state = "partial"
+            state_label = "Partial"
+        else:
+            state = "upcoming"
+            state_label = "Upcoming"
+        entry = {
+            "installment": item,
+            "paid_paise": paid,
+            "remaining_paise": remaining,
+            "state": state,
+            "state_label": state_label,
+            "due_by_lesson": due_by_lesson,
+        }
+        if remaining > 0 and next_due is None:
+            next_due = entry
+        enriched.append(entry)
+
+    return {
+        "rows": enriched,
+        "overdue_count": overdue_count,
+        "overdue_paise": overdue_paise,
+        "next_due": next_due,
+        "scheduled_paise": scheduled_paise,
+        "paid_on_plan_paise": paid_on_plan_paise,
+        "remaining_plan_paise": scheduled_paise - paid_on_plan_paise,
+    }
+
+
+def overdue_installment_summary(today=None):
+    from collections import defaultdict
+    from timetable.models import Lesson
+
+    today = today or timezone.localdate()
+    all_rows = list(
+        Installment.objects.filter(learner__stage=Learner.Stage.ENROLLED)
+        .exclude(learner__course_exit=Learner.Exit.WITHDRAWN)
+        .select_related("learner")
+        .order_by("learner_id", "due_date", "before_lesson", "pk")
+    )
+    if not all_rows:
+        return {"learners": 0, "paise": 0, "by_learner": {}}
+
+    grouped = defaultdict(list)
+    learners = {}
+    for row in all_rows:
+        grouped[row.learner_id].append(row)
+        learners[row.learner_id] = row.learner
+
+    learner_ids = list(grouped.keys())
+    paid_map = dict(
+        Payment.objects.filter(
+            learner_id__in=learner_ids,
+            status=Payment.Status.CONFIRMED,
+            paid_on__lte=today,
+        )
+        .values("learner_id")
+        .annotate(total=Sum("amount_paise"))
+        .values_list("learner_id", "total")
+    )
+    completed_map = defaultdict(int)
+    used_map = defaultdict(int)
+    for lid, st in Lesson.objects.filter(
+        learner_id__in=learner_ids,
+        purpose=Lesson.Purpose.PRACTICE,
+        status__in=(Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW),
+    ).values_list("learner_id", "status"):
+        used_map[lid] += 1
+        if st == Lesson.Status.COMPLETED:
+            completed_map[lid] += 1
+
+    by_learner = {}
+    for lid, rows in grouped.items():
+        info = installment_status(
+            learners[lid],
+            today=today,
+            rows=rows,
+            collected_paise=paid_map.get(lid, 0),
+            completed_lessons=completed_map[lid],
+            used_lessons=used_map[lid],
+        )
+        if info["overdue_paise"] > 0:
+            by_learner[lid] = info["overdue_paise"]
+
+    return {
+        "learners": len(by_learner),
+        "paise": sum(by_learner.values()),
+        "by_learner": by_learner,
+    }
+
+
+def gst_breakdown(charges, rate_pct=18):
+    if rate_pct not in GST_RATES:
+        rate_pct = 18
+    taxable_gross = sum(c.amount_paise for c in charges if c.kind in TAXABLE_CHARGE_KINDS)
+    exempt_paise = sum(c.amount_paise for c in charges if c.kind == Charge.Kind.GOV)
+    divisor = 100 + rate_pct
+    base_paise = (taxable_gross * 100 + divisor // 2) // divisor
+    gst_total_paise = taxable_gross - base_paise
+    cgst_paise = gst_total_paise // 2
+    sgst_paise = gst_total_paise - cgst_paise
+    return {
+        "rate_pct": rate_pct,
+        "rate_half": f"{rate_pct / 2:g}",
+        "taxable_gross_paise": taxable_gross,
+        "base_paise": base_paise,
+        "gst_total_paise": gst_total_paise,
+        "cgst_paise": cgst_paise,
+        "sgst_paise": sgst_paise,
+        "exempt_paise": exempt_paise,
+        "total_paise": taxable_gross + exempt_paise,
     }

@@ -7,7 +7,7 @@
 {% if role == 'learner' %}
 <nav class="centre-nav" aria-label="Learning centre">
 <a href="#study">Test prep</a><a href="#test">Signs quiz</a><a href="#readiness">Scores</a>
-<a href="#attendance">Attendance</a><a href="#documents">Documents</a><a href="#family">Parent access</a>
+<a href="#attendance">Attendance</a><a href="#documents">Documents</a><a href="#family">Parent access</a><a href="{% url 'lesson_card' person.pk %}">Lesson card</a>
 </nav>{% endif %}</header>
 {% if passed %}
 <details class="panel lead" {% if review.errors %}open{% endif %}><summary>Driving test passed · Course review</summary>

@@ -270,12 +270,17 @@ def slots(request, pk):
         error = "Check the selected date and time."
     except s.ScheduleError as exc:
         error = str(exc)
+    readiness = None
+    if purpose == "test":
+        from academy.lesson_card import build_lesson_card
+        readiness = build_lesson_card(person)["readiness"]
     return render(request, "academy/slots.html", dict(person=person, day=day, after=earliest,
         options=options, error=error, original=original, today=today,
         instructors=instructors, preferred=preferred,
         familiar_cars=familiar_cars, test_car=test_car, fixed_date=fixed_date,
         different_car=bool(test_car and options and options[0]["car"].pk != test_car.pk),
         fallback=bool(preferred and options and not options[0]["matched"]),
+        readiness=readiness,
         purpose=purpose, title=Lesson.Purpose(purpose).label))
 
 

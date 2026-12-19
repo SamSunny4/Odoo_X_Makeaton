@@ -36,6 +36,18 @@
 {% endif %}
 <button class="btn">Show available times</button>
 </form>
+{% if purpose == "test" and readiness %}
+<section class="panel {% if not readiness.ready %}warning{% else %}lead{% endif %}" role="status" aria-label="Test readiness">
+  <div class="line">
+    <div>
+      <h2>{% if readiness.ready %}Ready for RTO test{% else %}Test readiness check · Advisory{% endif %}</h2>
+      <p>Practice {{ readiness.completed_lessons }}/{{ readiness.required_lessons }} · Theory {{ readiness.theory_done }}/{{ readiness.theory_required }} · Signs {{ readiness.signs_done }}/{{ readiness.signs_required }} · Simulator {{ readiness.simulator_done }}/{{ readiness.simulator_required }} · Skills Test-ready {{ readiness.skills_ready }}/{{ readiness.skills_total }}</p>
+      {% if readiness.blockers %}<ul>{% for item in readiness.blockers %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+    <a class="btn" href="{% url 'lesson_card' person.pk %}">Open lesson card</a>
+  </div>
+</section>
+{% endif %}
 {% if purpose == "test" %}
 <p class="sub">We check your chosen car first, then other cars you’ve driven. Your instructor choice applies only to test day.</p>
 {% if different_car %}<p class="panel warning">{{ test_car.code }} is unavailable for this search. Review the alternative car before you confirm.</p>{% endif %}

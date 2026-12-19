@@ -8,12 +8,16 @@
     {% if role == "learner" %}
       <div><h1>My progress</h1><p class="report-note">{{ learner.name }} · {{ learner.get_course_code_display }}</p></div>
       <div class="progress-actions">
+        <a href="{% url 'lesson_card' learner.pk %}">Lesson card</a>
         <a href="{% url 'timetable:day' %}">My schedule</a>
         {% if credits.available > 0 %}<a class="btn" href="{% url 'slots' learner.pk %}">Book a lesson</a>{% endif %}
       </div>
     {% else %}
       <h1>Progress · {{ learner.name }}</h1>
-      <a class="btn" href="{% url 'timetable:day' %}">← Back to timetable</a>
+      <div class="progress-actions">
+        <a href="{% url 'lesson_card' learner.pk %}">Lesson card</a>
+        <a class="btn" href="{% url 'timetable:day' %}">← Back to timetable</a>
+      </div>
     {% endif %}
   </div>
   {% if role == "learner" %}

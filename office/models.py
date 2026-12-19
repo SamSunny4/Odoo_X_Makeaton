@@ -227,3 +227,33 @@ class Callback(models.Model):
 
     def __str__(self):
         return f"{self.get_reason_display()} ({self.due_date})"
+
+
+class Installment(models.Model):
+    learner = models.ForeignKey(
+        "core.Learner", on_delete=models.CASCADE, related_name="installments"
+    )
+    label = models.CharField(max_length=80)
+    amount_paise = models.PositiveIntegerField()
+    due_date = models.DateField(db_index=True)
+    before_lesson = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["due_date", "before_lesson", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount_paise__gt=0),
+                name="office_installment_positive_amount",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.label} ({self.amount_paise}p due {self.due_date})"

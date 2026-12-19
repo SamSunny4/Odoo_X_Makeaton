@@ -51,7 +51,7 @@
       {% else %}<p>{{ lesson.skill }} · {{ lesson.rating }}/5{% if lesson.note %}<small>{{ lesson.note }}</small>{% endif %}</p>{% endif %}
     {% endif %}
     <div class="lesson-actions">
-      {% if lesson.can_view_history %}<a href="{% url 'timetable:history' lesson.learner.pk %}">Progress history <svg aria-hidden="true"><use href="#arrow"/></svg></a>{% endif %}
+      {% if lesson.can_view_history %}<a href="{% url 'timetable:history' lesson.learner.pk %}">Progress history <svg aria-hidden="true"><use href="#arrow"/></svg></a> <a href="{% url 'lesson_card' lesson.learner.pk %}">Lesson card</a>{% endif %}
       {% if lesson.status == "booked" or lesson.status == "completed" %}
         <details class="vehicle-report">
           <summary>Report vehicle issue</summary>

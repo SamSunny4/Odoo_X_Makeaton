@@ -67,3 +67,22 @@ class Fine(models.Model):
         ("unknown", "Unconfirmed"), ("learner", "Learner"), ("instructor", "Instructor")
     ], default="unknown")
     confirmed_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
+
+
+class SkillMilestone(models.Model):
+    class Status(models.TextChoices):
+        NOT_STARTED = "not_started", "Not started"
+        PRACTISING = "practising", "Practising"
+        CONFIDENT = "confident", "Confident"
+        TEST_READY = "test_ready", "Test-ready"
+
+    learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE, related_name="milestones")
+    code = models.CharField(max_length=40)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NOT_STARTED)
+    updated_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["learner", "code"], name="one_milestone_per_skill"),
+        ]

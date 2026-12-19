@@ -7,7 +7,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from core.roles import ROLES, require_role, role_of
-from office.services import active_callback_count
+from office.services import active_callback_count, overdue_installment_summary
 from timetable import weather
 from timetable.models import ContactAttempt, LeaveRequest, Lesson, TestChecklist, VehicleIssue
 
@@ -61,7 +61,8 @@ def updates(request):
             Q(outcome_review_needed=True) | Q(end__lte=now - timedelta(hours=2))
         ).count()
         callbacks_due = active_callback_count(today)
-        extra = [pending_leaves, open_issues, overdue_outcomes, callbacks_due]
+        overdue_installments = overdue_installment_summary(today)["learners"]
+        extra = [pending_leaves, open_issues, overdue_outcomes, callbacks_due, overdue_installments]
         if pending_leaves:
             notices.append(f"Leave requests pending ({pending_leaves})")
         if open_issues:
@@ -70,6 +71,8 @@ def updates(request):
             notices.append(f"Overdue lesson outcomes ({overdue_outcomes})")
         if callbacks_due:
             notices.append(f"Callbacks due ({callbacks_due})")
+        if overdue_installments:
+            notices.append(f"Installments overdue ({overdue_installments})")
     elif role == "instructor":
         from timetable.services import instructor_tasks
         instructor = getattr(request.user, "instructor", None)

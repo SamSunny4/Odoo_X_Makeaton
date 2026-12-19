@@ -2,9 +2,29 @@
 {% block title %}Itemised bill{% endblock %}
 {% block workspace %}
 <header class="line"><div><h1>FirstGear · Itemised bill</h1>{{ person.name }} · {{ person.get_course_code_display }} · {{ today|date:"d M Y" }}</div>
-<button class="btn screen" onclick="window.print()">Print or save PDF</button></header>
+<div class="actions screen">
+  {% if gst_enabled %}
+    <a href="?">Hide GST breakup</a>
+    {% for r in gst_rates %}{% if r != gst_rate %}<a href="?gst=1&amp;rate={{ r }}">{{ r }}% GST</a>{% endif %}{% endfor %}
+  {% else %}
+    <a href="?gst=1&amp;rate=18">Show GST breakup (18%)</a>
+  {% endif %}
+  <button class="btn" type="button" onclick="window.print()">Print or save PDF</button>
+</div></header>
 <section class="panel"><h2>Charges</h2>{% for row in charges %}<div class="line row">{{ row.charged_on|date:"d M Y" }} <span>{{ row.label }}</span><strong>{{ row.amount_paise|rupees }}</strong></div>{% endfor %}
 <div class="line row">Total billed<strong>{{ charged_paise|rupees }}</strong></div></section>
+{% if gst %}
+<section class="panel" aria-labelledby="gst-heading">
+  <h2 id="gst-heading">Optional inclusive GST breakup ({{ gst.rate_pct }}%)</h2>
+  <p class="sub">Informational estimate only — recorded invoice totals and payment balances are unchanged. Government RTO fees are separated as exempt.</p>
+  <div class="line row"><span>Taxable driving school services (gross)</span><strong>{{ gst.taxable_gross_paise|rupees }}</strong></div>
+  <div class="line row"><span>Taxable base value</span><strong>{{ gst.base_paise|rupees }}</strong></div>
+  <div class="line row"><span>CGST ({{ gst.rate_half }}%)</span><strong>{{ gst.cgst_paise|rupees }}</strong></div>
+  <div class="line row"><span>SGST ({{ gst.rate_half }}%)</span><strong>{{ gst.sgst_paise|rupees }}</strong></div>
+  <div class="line row"><span>Exempt government fees</span><strong>{{ gst.exempt_paise|rupees }}</strong></div>
+  <div class="line row"><strong>Total billed (matches invoice)</strong><strong>{{ gst.total_paise|rupees }}</strong></div>
+</section>
+{% endif %}
 <section class="panel"><h2>Payments</h2>{% for row in payments %}<div class="line row">{{ row.paid_on|date:"d M Y" }} {{ row.get_mode_display }} <strong>{{ row.amount_paise|rupees }}</strong></div>{% empty %}<p>No confirmed payments yet.</p>{% endfor %}
 {% if demo_payments %}<p class="sub">Simulated demo checkouts excluded from balance and totals: {{ demo_payments|length }}.</p>{% endif %}
 <div class="line row">Total received<strong>{{ collected_paise|rupees }}</strong></div></section>

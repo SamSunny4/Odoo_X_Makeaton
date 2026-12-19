@@ -18,7 +18,7 @@ from core.courses import COURSES
 from core.models import Instructor, Learner, Vehicle
 from core.roles import require_role, role_of
 from office.models import Charge, Payment, TestAttempt
-from office.services import ledger_totals
+from office.services import GST_RATES, gst_breakdown, ledger_totals
 from timetable.models import Lesson, ServiceLog, VehicleOutage, VehicleProfile
 from timetable.services import _local_bounds
 from .booking import profile
@@ -76,10 +76,15 @@ def statement(request, pk):
                 amount_paise=int(data["amount"] * 100), label=Charge.Kind(data["kind"]).label,
                 kind=data["kind"], created_by=request.user))
             return redirect("statement", pk)
+    charges = list(person.charges.filter(voided_at__isnull=True, charged_on__lte=timezone.localdate()))
+    gst_enabled = request.GET.get("gst") == "1"
+    raw_rate = request.GET.get("rate", "18")
+    rate_pct = int(raw_rate) if raw_rate.isdecimal() and int(raw_rate) in GST_RATES else 18
+    gst = gst_breakdown(charges, rate_pct=rate_pct) if gst_enabled else None
     return render(request, "academy/statement.html", dict(person=person, form=form,
         payments=Payment.objects.filter(learner=person, status=Payment.Status.CONFIRMED, paid_on__lte=timezone.localdate()),
         demo_payments=Payment.objects.filter(learner=person, status=Payment.Status.DEMO, paid_on__lte=timezone.localdate()),
-        charges=person.charges.filter(voided_at__isnull=True, charged_on__lte=timezone.localdate()),
+        charges=charges, gst_enabled=gst_enabled, gst=gst, gst_rate=rate_pct, gst_rates=GST_RATES,
         today=timezone.localdate(), **ledger_totals(person)))
 
 

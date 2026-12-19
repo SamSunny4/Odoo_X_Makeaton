@@ -30,6 +30,11 @@
       <p class="office-meta">Outstanding balance</p>
       <p class="office-kpi">{{ totals.outstanding_paise|rupees }}</p>
     </div>
+    <div class="panel">
+      <p class="office-meta">Overdue installments</p>
+      <p class="office-kpi">{{ overdue_installments.paise|rupees }}</p>
+      <p class="office-meta">{{ overdue_installments.learners }} learner{{ overdue_installments.learners|pluralize }}</p>
+    </div>
   </div>
 
   <section class="panel" aria-labelledby="by-course-heading">
@@ -77,7 +82,7 @@
           <tbody>
             {% for row in unpaid_learners %}
               <tr>
-                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a>{% if row.overdue_paise %} <span class="badge office-badge-danger">Overdue {{ row.overdue_paise|rupees }}</span>{% endif %}</td>
                 <td>{{ row.course_label }}</td>
                 <td class="office-num">{{ row.charged_paise|rupees }}</td>
                 <td class="office-num">{{ row.collected_paise|rupees }}</td>
@@ -104,7 +109,7 @@
           <tbody>
             {% for row in withdrawn_unpaid %}
               <tr>
-                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a>{% if row.overdue_paise %} <span class="badge office-badge-danger">Overdue {{ row.overdue_paise|rupees }}</span>{% endif %}</td>
                 <td>{{ row.course_label }}</td>
                 <td class="office-num">{{ row.charged_paise|rupees }}</td>
                 <td class="office-num">{{ row.collected_paise|rupees }}</td>

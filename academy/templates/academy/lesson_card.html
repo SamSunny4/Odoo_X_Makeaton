@@ -1,0 +1,124 @@
+{% extends 'academy/base.html' %}
+{% block title %}Lesson card · {{ person.name }}{% endblock %}
+{% block workspace %}
+<header class="line">
+  <div>
+    <p class="sub">FirstGear Pune · Digital Lesson Card</p>
+    <h1>{{ person.name }}</h1>
+    <p class="sub">{{ course.label }} · {{ person.get_course_exit_display|default:person.get_stage_display }} · {{ today|date:"d M Y" }}</p>
+  </div>
+  <div class="actions screen">
+    {% if role != 'instructor' %}<a href="{% url 'learn' person.pk %}">Learning centre</a>{% endif %}
+    <a href="{% url 'timetable:history' person.pk %}">Progress history</a>
+    {% if role != 'instructor' and person.stage == 'enrolled' and not person.course_exit and person.course_code == 'plus' %}<a href="{% url 'slots' person.pk %}?purpose=test">Test booking</a>{% endif %}
+    <button class="btn" type="button" onclick="window.print()">Print or save PDF</button>
+  </div>
+</header>
+
+<section class="panel {% if readiness.ready %}lead{% endif %}" aria-labelledby="readiness-heading">
+  <div class="line">
+    <div>
+      <h2 id="readiness-heading">RTO test readiness</h2>
+      <p class="sub">Objective summary combining practical lessons, classroom/simulator attendance, and skill milestones. Advisory only — not official RTO approval.</p>
+    </div>
+    <span class="badge{% if not readiness.ready %} warning{% endif %}">
+      {% if readiness.ready %}Ready for RTO test{% else %}Not yet ready{% endif %}
+    </span>
+  </div>
+  <div class="grid" style="margin-top:.75rem">
+    <div class="panel">
+      <p class="sub">Practice lessons</p>
+      <strong class="metric">{{ readiness.completed_lessons }} / {{ readiness.required_lessons }}</strong>
+    </div>
+    <div class="panel">
+      <p class="sub">Skills Test-ready</p>
+      <strong class="metric">{{ readiness.skills_ready }} / {{ readiness.skills_total }}</strong>
+      <small>{{ readiness.skills_confident }} confident or ready</small>
+    </div>
+    <div class="panel">
+      <p class="sub">Classroom &amp; simulator</p>
+      <p>Theory: <strong>{{ readiness.theory_done }}{% if readiness.theory_required %} / {{ readiness.theory_required }}{% endif %}</strong></p>
+      <p>Signs: <strong>{{ readiness.signs_done }}{% if readiness.signs_required %} / {{ readiness.signs_required }}{% endif %}</strong>{% if latest_quiz %} <small>(quiz {{ latest_quiz.percent }}%)</small>{% endif %}</p>
+      <p>Simulator: <strong>{{ readiness.simulator_done }}{% if readiness.simulator_required %} / {{ readiness.simulator_required }}{% endif %}</strong></p>
+    </div>
+  </div>
+  {% if readiness.blockers %}
+    <div style="margin-top:.75rem">
+      <strong>Missing before test readiness:</strong>
+      <ul>
+        {% for item in readiness.blockers %}<li>{{ item }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% else %}
+    <p style="margin-top:.75rem"><strong>All course curriculum and attendance requirements are complete.</strong></p>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="milestones-heading">
+  <h2 id="milestones-heading">Curriculum milestones</h2>
+  <p class="sub">Completed practice lessons automatically promote matching milestones (1–2 Practising, 3–4 Confident, 5 Test-ready). Instructors and office staff can update any milestone directly.</p>
+  <div class="table-wrap">
+    <table style="width:100%;border-collapse:collapse">
+      <thead>
+        <tr>
+          <th style="text-align:left;padding:.55rem .4rem">Skill</th>
+          <th style="text-align:left;padding:.55rem .4rem">Status</th>
+          <th style="text-align:left;padding:.55rem .4rem">Latest lesson</th>
+          {% if can_edit %}<th class="screen" style="text-align:left;padding:.55rem .4rem">Update</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+          <tr class="row" style="border-top:1px solid var(--border)">
+            <td style="padding:.65rem .4rem">
+              <strong>{{ item.label }}</strong>
+              {% if item.last_note %}<br><small>{{ item.last_note }}</small>{% endif %}
+            </td>
+            <td style="padding:.65rem .4rem">
+              <span class="badge{% if item.status == 'not_started' %} office-badge-muted{% elif item.status == 'practising' %} warning{% endif %}">{{ item.status_label }}</span>
+            </td>
+            <td style="padding:.65rem .4rem">
+              {% if item.last_date %}
+                {{ item.last_date|date:"d M Y" }} · {{ item.rating }}/5 · {{ item.last_coach }}
+                {% if item.attempts > 1 %}<br><small>{{ item.attempts }} lessons logged</small>{% endif %}
+              {% else %}
+                <span class="sub">Not yet logged</span>
+              {% endif %}
+            </td>
+            {% if can_edit %}
+              <td class="screen" style="padding:.65rem .4rem">
+                <form method="post" class="actions" style="gap:.4rem">
+                  {% csrf_token %}
+                  <input type="hidden" name="code" value="{{ item.code }}">
+                  <select name="status" aria-label="Status for {{ item.label }}">
+                    {% for value, label in status_choices %}
+                      <option value="{{ value }}"{% if item.status == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                  <button class="btn" type="submit">Save</button>
+                </form>
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if extra_skills %}
+<section class="panel" aria-labelledby="extra-skills-heading">
+  <h2 id="extra-skills-heading">Additional practised skills</h2>
+  {% for skill in extra_skills %}
+    <div class="line row">
+      <div><strong>{{ skill.label }}</strong>{% if skill.last_note %}<br><small>{{ skill.last_note }}</small>{% endif %}</div>
+      <span>{{ skill.last_date|date:"d M Y" }} · {{ skill.rating }}/5 · {{ skill.last_coach }} ({{ skill.attempts }})</span>
+    </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<footer class="sub" style="padding-top:.5rem">
+  <p>Learner’s licence: {% if record and record.ll_issue_date %}Issued {{ record.ll_issue_date|date:"d M Y" }}{% else %}Pending{% endif %} · Test result: {% if record %}{{ record.get_test_result_display }}{% else %}Pending{% endif %}</p>
+</footer>
+{% endblock %}

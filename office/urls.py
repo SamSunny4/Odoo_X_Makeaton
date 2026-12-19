@@ -23,6 +23,7 @@ urlpatterns = [
     path("office/charges/<int:charge_id>/void/", views.charge_void, name="void_charge"),
     path("office/learners/<int:learner_id>/pay/", views.learner_pay, name="learner_pay"),
     path("office/learners/<int:learner_id>/extras/", views.extra_create, name="extra"),
+    path("office/learners/<int:learner_id>/installments/", views.installment_action, name="installment_action"),
     path("office/collections/", views.collections, name="collections"),
     path("office/callbacks/", views.callbacks, name="callbacks"),
     path("office/callbacks/new/", views.callback_create, name="callback_create"),

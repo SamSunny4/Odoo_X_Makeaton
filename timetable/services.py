@@ -675,8 +675,10 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
         lesson.save()
         _finish_practice_course(lesson)
         TrainingDraft.objects.filter(lesson=lesson).delete()
+        from academy.lesson_card import sync_milestone_from_lesson
         from academy.operations import match_fines_for_lesson
         match_fines_for_lesson(lesson)
+        sync_milestone_from_lesson(lesson)
         return lesson
 
 
@@ -743,8 +745,10 @@ def resolve_lesson_outcome(*, lesson_id, outcome, actor, skill="", rating=None, 
             lesson.save()
             _finish_practice_course(lesson)
             TrainingDraft.objects.filter(lesson=lesson).delete()
+            from academy.lesson_card import sync_milestone_from_lesson
             from academy.operations import match_fines_for_lesson
             match_fines_for_lesson(lesson)
+            sync_milestone_from_lesson(lesson)
             recovery.log(lesson, "Office outcome: taught", actor)
             return lesson
         if outcome == "interrupted":

@@ -39,17 +39,20 @@ from .forms import (
     SearchForm,
     StageActionForm,
 )
-from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration, TestAttempt
+from .models import Callback, Charge, Installment, LicenceRecord, Payment, SchoolRegistration, TestAttempt
 from .services import (
     active_callback_count,
     add_extra_charge,
     callback_dashboard,
     close_course_records,
     collections_overview,
+    create_default_installments,
     enrol_learner,
+    installment_status,
     ledger_totals,
     licence_status,
     mark_trial,
+    overdue_installment_summary,
     record_payment,
     reverse_payment,
     schedule_callback,
@@ -142,6 +145,7 @@ def _detail_context(
         "demo_payments": demo_payments,
         "reversed_payments": reversed_payments,
         "totals": totals,
+        "installment_info": installment_status(learner),
         "included_lessons": included,
         "coach_choices": instructor_choices(learner) if not is_admin and course else [],
         "entitled_lessons": included + learner.added_credits if learner.stage == Learner.Stage.ENROLLED else 0,
@@ -1042,9 +1046,91 @@ def extra_create(request, learner_id):
 
 
 @require_role("admin")
+@require_POST
+def installment_action(request, learner_id):
+    from datetime import date
+    from decimal import Decimal, InvalidOperation
+
+    rejected = _reject_uploads_or_forbidden(request)
+    if rejected is not None:
+        return rejected
+
+    learner = get_object_or_404(Learner, pk=learner_id)
+    if learner.stage != Learner.Stage.ENROLLED or learner.course_exit == Learner.Exit.WITHDRAWN:
+        messages.error(request, "Installment schedules apply only to active enrolled learners.")
+        return redirect("office:detail", learner_id=learner.pk)
+
+    action = request.POST.get("action", "")
+    if action == "generate_default":
+        try:
+            created = create_default_installments(learner, actor=request.user, replace=True)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            messages.success(request, f"Generated {len(created)} installment milestone(s).")
+        return redirect("office:detail", learner_id=learner.pk)
+
+    if action == "delete":
+        inst_id = request.POST.get("installment_id", "")
+        if not inst_id.isdecimal() or len(inst_id) > 18:
+            return HttpResponseBadRequest("Invalid installment ID.")
+        deleted, _ = Installment.objects.filter(pk=int(inst_id), learner=learner).delete()
+        if deleted:
+            messages.success(request, "Installment milestone removed.")
+        else:
+            messages.error(request, "Installment milestone not found.")
+        return redirect("office:detail", learner_id=learner.pk)
+
+    if action == "add":
+        label = (request.POST.get("label") or "").strip()[:80]
+        raw_amount = (request.POST.get("amount") or "").strip()
+        raw_due = (request.POST.get("due_date") or "").strip()
+        raw_lesson = (request.POST.get("before_lesson") or "").strip()
+        if not label:
+            messages.error(request, "Enter a milestone label.")
+            return redirect("office:detail", learner_id=learner.pk)
+        try:
+            amount_inr = Decimal(raw_amount)
+            amount_paise = int((amount_inr * 100).quantize(Decimal("1")))
+        except (InvalidOperation, ValueError):
+            messages.error(request, "Enter a valid positive INR amount.")
+            return redirect("office:detail", learner_id=learner.pk)
+        if amount_paise <= 0 or amount_paise > 100000000:
+            messages.error(request, "Enter a valid positive INR amount.")
+            return redirect("office:detail", learner_id=learner.pk)
+        try:
+            due_date = date.fromisoformat(raw_due)
+        except ValueError:
+            messages.error(request, "Enter a valid due date.")
+            return redirect("office:detail", learner_id=learner.pk)
+        before_lesson = None
+        if raw_lesson:
+            if not raw_lesson.isdecimal() or not 1 <= int(raw_lesson) <= 100:
+                messages.error(request, "Lesson milestone must be between 1 and 100.")
+                return redirect("office:detail", learner_id=learner.pk)
+            before_lesson = int(raw_lesson)
+        Installment.objects.create(
+            learner=learner,
+            label=label,
+            amount_paise=amount_paise,
+            due_date=due_date,
+            before_lesson=before_lesson,
+            created_by=request.user,
+        )
+        messages.success(request, "Installment milestone added.")
+        return redirect("office:detail", learner_id=learner.pk)
+
+    return HttpResponseBadRequest("Unknown installment action.")
+
+
+@require_role("admin")
 @require_safe
 def collections(request):
     context = collections_overview()
+    overdue_info = overdue_installment_summary()
+    for row in context["unpaid_learners"]:
+        row["overdue_paise"] = overdue_info["by_learner"].get(row["learner"].pk, 0)
+    context["overdue_installments"] = overdue_info
     context["actionable_callbacks"] = active_callback_count()
     return render(request, "office/collections.html", context)
 

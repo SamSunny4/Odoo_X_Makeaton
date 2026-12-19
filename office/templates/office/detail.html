@@ -33,6 +33,7 @@
 
   <div class="panel office-actions">
     <a href="{% url 'learn' learner.pk %}">Learning centre &amp; files</a>
+    <a href="{% url 'lesson_card' learner.pk %}">Lesson card</a>
     <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
     {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
     {% if is_admin and learner.stage == 'trial' and not learner.course_exit %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
@@ -417,6 +418,101 @@
       {% endif %}
     </section>
   </div>
+
+  {% if learner.stage == "enrolled" %}
+    <section class="panel" aria-labelledby="installments-heading">
+      <div class="office-header-row">
+        <div>
+          <h2 id="installments-heading" style="margin: 0;">Installment schedule</h2>
+          <p class="office-meta">Confirmed payments are allocated automatically in due-date order. Simulated demo checkouts never mark an installment paid.</p>
+        </div>
+        {% if installment_info.overdue_count %}
+          <span class="badge office-badge-danger">{{ installment_info.overdue_count }} overdue · {{ installment_info.overdue_paise|rupees }}</span>
+        {% elif installment_info.rows and not installment_info.remaining_plan_paise %}
+          <span class="badge">Plan paid in full</span>
+        {% endif %}
+      </div>
+      {% if installment_info.rows %}
+        <div class="table-wrap" style="margin-top: .75rem;">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">Milestone</th>
+                <th scope="col">Due</th>
+                <th scope="col" class="office-num">Amount</th>
+                <th scope="col" class="office-num">Paid</th>
+                <th scope="col" class="office-num">Remaining</th>
+                <th scope="col">Status</th>
+                {% if is_admin and learner.course_exit != "withdrawn" %}<th scope="col"></th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in installment_info.rows %}
+                <tr>
+                  <td>{{ row.installment.label }}{% if row.installment.before_lesson %}<div class="office-meta">Trigger: before Lesson {{ row.installment.before_lesson }}</div>{% endif %}</td>
+                  <td>{{ row.installment.due_date|date:"d M Y" }}</td>
+                  <td class="office-num">{{ row.installment.amount_paise|rupees }}</td>
+                  <td class="office-num">{{ row.paid_paise|rupees }}</td>
+                  <td class="office-num"><strong>{{ row.remaining_paise|rupees }}</strong></td>
+                  <td>
+                    <span class="badge{% if row.state == 'overdue' %} office-badge-danger{% elif row.state == 'due_today' or row.state == 'partial' %} warning{% elif row.state == 'upcoming' %} office-badge-muted{% endif %}">{{ row.state_label }}</span>
+                    {% if row.due_by_lesson and row.state == 'overdue' %}<div class="office-meta">Lesson milestone reached</div>{% endif %}
+                  </td>
+                  {% if is_admin and learner.course_exit != "withdrawn" %}
+                    <td class="office-num">
+                      <form method="post" action="{% url 'office:installment_action' learner.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="installment_id" value="{{ row.installment.pk }}">
+                        <button class="btn office-btn-secondary office-btn-sm" type="submit">Remove</button>
+                      </form>
+                    </td>
+                  {% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta" style="margin-top: .5rem;">No installment milestones configured yet.</p>
+      {% endif %}
+      {% if is_admin and learner.course_exit != "withdrawn" %}
+        <hr>
+        <div class="office-actions" style="margin-bottom: .75rem;">
+          <form method="post" action="{% url 'office:installment_action' learner.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="generate_default">
+            <button class="btn office-btn-secondary office-btn-sm" type="submit">Generate default plan (50/50 split)</button>
+          </form>
+        </div>
+        <form class="office-form" method="post" action="{% url 'office:installment_action' learner.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add">
+          <div class="office-split">
+            <div class="office-field">
+              <label for="inst-label">Label</label>
+              <input id="inst-label" type="text" name="label" maxlength="80" placeholder="e.g. Balance before Lesson 10" required>
+            </div>
+            <div class="office-field">
+              <label for="inst-amount">Amount (INR)</label>
+              <input id="inst-amount" type="number" name="amount" step="0.01" min="1" required>
+            </div>
+            <div class="office-field">
+              <label for="inst-due">Due date</label>
+              <input id="inst-due" type="date" name="due_date" value="{{ today|date:'Y-m-d' }}" required>
+            </div>
+            <div class="office-field">
+              <label for="inst-lesson">Before lesson # (optional)</label>
+              <input id="inst-lesson" type="number" name="before_lesson" min="1" max="100" placeholder="e.g. 10">
+            </div>
+          </div>
+          <div class="office-actions">
+            <button class="btn office-btn-secondary" type="submit">Add milestone</button>
+          </div>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
 
   {% if is_admin %}
     <section class="panel" aria-labelledby="callbacks-heading">

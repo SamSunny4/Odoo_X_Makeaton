@@ -1,5 +1,5 @@
 from django.urls import path
-from . import mock, alerts, booking, learning, operations, intake
+from . import mock, alerts, booking, learning, lesson_card, operations, intake
 
 urlpatterns = [
     path("road-signs/", learning.road_signs, name="road_signs"),
@@ -11,6 +11,7 @@ urlpatterns = [
     path("cancel/<int:pk>/", booking.cancel, name="my_cancel"),
     path("recover/", booking.recover, name="recover"),
     path("learn/<int:pk>/", learning.learning, name="learn"),
+    path("lesson-card/<int:pk>/", lesson_card.view, name="lesson_card"),
     path("family/<uuid:token>/", learning.family, name="family"),
     path("portrait/<int:pk>/", learning.portrait, name="portrait"),
     path("files/<int:pk>/", learning.documents, name="documents"),

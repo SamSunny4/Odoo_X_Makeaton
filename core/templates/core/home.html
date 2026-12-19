@@ -109,6 +109,7 @@
         {% endif %}
         <section class="panel">
           <h2>Payments</h2>
+          {% if overdue_installments.learners %}<p><span class="badge warning">{{ overdue_installments.learners }} overdue installment{{ overdue_installments.learners|pluralize }} · {{ overdue_installments.paise|rupees }}</span></p>{% endif %}
           <p>Check payments and outstanding balances.</p>
           <a href="{% url 'office:collections' %}">Collections →</a>
         </section>
