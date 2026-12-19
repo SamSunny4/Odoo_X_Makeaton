@@ -788,6 +788,37 @@ class CallbackTests(OfficeBaseTestCase):
         self.assertNotIn(cb.pk, active_ids)
         self.assertIn(cb.pk, {item.pk for item in board["history"]})
 
+        # Stale retry/pending/reached POST cannot reactivate a declined callback
+        for attempted in (
+            Callback.Outcome.RETRY,
+            Callback.Outcome.PENDING,
+            Callback.Outcome.REACHED,
+        ):
+            stale_resp = self.client.post(
+                reverse("office:callback_update", args=[cb.pk]),
+                {"outcome": attempted, "due_date": today.isoformat()},
+            )
+            self.assertEqual(stale_resp.status_code, 400)
+            self.assertContains(
+                stale_resp,
+                "A declined callback cannot be reactivated",
+                status_code=400,
+            )
+        cb.refresh_from_db()
+        self.assertEqual(cb.outcome, Callback.Outcome.DECLINED)
+        self.assertEqual(cb.due_date, tomorrow)
+
+        # Detail view shows 'Reminders stopped' and hides reactivation controls
+        detail_page = self.client.get(reverse("office:detail", args=[self.demo_learner.pk]))
+        self.assertContains(detail_page, "Reminders stopped")
+
+        # Duplicate decline POST is idempotent (stays declined, 302)
+        dup_decline = self.client.post(
+            reverse("office:callback_update", args=[cb.pk]),
+            {"outcome": Callback.Outcome.DECLINED},
+        )
+        self.assertRedirects(dup_decline, reverse("office:callbacks"))
+
         # Create from detail view and mark reached
         detail_create = self.client.post(
             reverse("office:callback_create"),

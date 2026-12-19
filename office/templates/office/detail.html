@@ -326,32 +326,34 @@
                   </td>
                   <td>{{ cb.note|default:"—" }}</td>
                   <td>
-                    <div class="office-cb-actions">
-                      {% if cb.outcome != "reached" %}
-                        <form action="{% url 'office:callback_update' cb.pk %}" method="post">
-                          {% csrf_token %}
-                          <input type="hidden" name="next" value="detail">
-                          <input type="hidden" name="outcome" value="reached">
-                          <button class="btn office-btn-sm" type="submit">Reached</button>
-                        </form>
-                      {% endif %}
-                      {% if cb.outcome != "retry" %}
-                        <form action="{% url 'office:callback_update' cb.pk %}" method="post">
-                          {% csrf_token %}
-                          <input type="hidden" name="next" value="detail">
-                          <input type="hidden" name="outcome" value="retry">
-                          <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
-                        </form>
-                      {% endif %}
-                      {% if cb.outcome != "declined" %}
+                    {% if cb.outcome == "declined" %}
+                      <span class="office-meta">Reminders stopped</span>
+                    {% else %}
+                      <div class="office-cb-actions">
+                        {% if cb.outcome != "reached" %}
+                          <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="detail">
+                            <input type="hidden" name="outcome" value="reached">
+                            <button class="btn office-btn-sm" type="submit">Reached</button>
+                          </form>
+                        {% endif %}
+                        {% if cb.outcome != "retry" %}
+                          <form action="{% url 'office:callback_update' cb.pk %}" method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="detail">
+                            <input type="hidden" name="outcome" value="retry">
+                            <button class="btn office-btn-secondary office-btn-sm" type="submit">Retry</button>
+                          </form>
+                        {% endif %}
                         <form action="{% url 'office:callback_update' cb.pk %}" method="post">
                           {% csrf_token %}
                           <input type="hidden" name="next" value="detail">
                           <input type="hidden" name="outcome" value="declined">
                           <button class="btn office-btn-danger office-btn-sm" type="submit">Decline</button>
                         </form>
-                      {% endif %}
-                    </div>
+                      </div>
+                    {% endif %}
                   </td>
                 </tr>
               {% endfor %}

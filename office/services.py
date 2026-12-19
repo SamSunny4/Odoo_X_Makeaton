@@ -467,6 +467,13 @@ def update_callback_outcome(callback_id, outcome, due_date=None, note=None, acto
 
     with transaction.atomic():
         callback = Callback.objects.select_related("learner").get(pk=callback_id)
+        if (
+            callback.outcome == Callback.Outcome.DECLINED
+            and outcome != Callback.Outcome.DECLINED
+        ):
+            raise ValidationError(
+                "A declined callback cannot be reactivated; reminders remain stopped."
+            )
         update_fields = ["outcome", "updated_by", "updated_at"]
         callback.outcome = outcome
         callback.updated_by = actor

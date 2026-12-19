@@ -656,13 +656,29 @@ def callback_update(request, callback_id):
             status=400,
         )
 
-    update_callback_outcome(
-        callback.pk,
-        outcome=form.cleaned_data["outcome"],
-        due_date=form.cleaned_data.get("due_date") if "due_date" in request.POST else None,
-        note=form.cleaned_data.get("note") if "note" in request.POST else None,
-        actor=request.user,
-    )
+    try:
+        update_callback_outcome(
+            callback.pk,
+            outcome=form.cleaned_data["outcome"],
+            due_date=form.cleaned_data.get("due_date") if "due_date" in request.POST else None,
+            note=form.cleaned_data.get("note") if "note" in request.POST else None,
+            actor=request.user,
+        )
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        if request.POST.get("next") == "detail":
+            return render(
+                request,
+                "office/detail.html",
+                _detail_context(request, callback.learner),
+                status=400,
+            )
+        return render(
+            request,
+            "office/callbacks.html",
+            _callbacks_context(),
+            status=400,
+        )
     if form.cleaned_data["outcome"] == Callback.Outcome.DECLINED:
         messages.success(
             request, "Callback marked declined and removed from active reminders."
