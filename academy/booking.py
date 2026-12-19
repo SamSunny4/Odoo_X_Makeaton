@@ -24,7 +24,7 @@ def profile(request, pk):
 
 
 def available(learner, day, earliest, purpose, original=None, limit=3, *, preferred_id=None,
-              car_id=None, recovery=False, now=None, excluded_coach=None, require_login=False):
+              car_id=None, recovery=False, now=None, excluded_coach=None, require_login=True):
     if learner.course_exit == Learner.Exit.WITHDRAWN:
         raise s.ScheduleError("This learner has withdrawn.")
     if learner.course_exit == Learner.Exit.COMPLETED and purpose == "practice":
@@ -247,11 +247,19 @@ def slots(request, pk):
                     if current.status != original.status or current.updated_at.isoformat() != request.POST.get("version"):
                         raise s.ScheduleError("The original lesson changed. Refresh the schedule.")
                     action = s.move_lesson if current.status == "booked" else s.resolve_disruption
-                    updated = action(lesson_id=current.pk, actor=request.user, **args)
+                    extra = {"propose": True} if admin and current.status == "booked" else {}
+                    updated = action(
+                        lesson_id=current.pk,
+                        actor=request.user,
+                        expected_version=request.POST.get("version"),
+                        require_login=True,
+                        **extra,
+                        **args,
+                    )
                     if not admin:
                         Lesson.objects.filter(pk=updated.pk).update(change_pending=False, recovery_due=None)
                 else:
-                    s.create_lesson(learner_id=person.pk, purpose=purpose, **args)
+                    s.create_lesson(learner_id=person.pk, purpose=purpose, require_login=True, **args)
                 if not admin and purpose == "practice" and preferred and "coach" in data:
                     # Remember the learner's selection, even when they book a substitute.
                     person.preferred_instructor = preferred

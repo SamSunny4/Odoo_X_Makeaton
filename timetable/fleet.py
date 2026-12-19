@@ -437,22 +437,30 @@ def _onboarding_state(instructor, profile, now=None):
     now = now or timezone.now()
     if profile is not None and not profile.active:
         return "disabled", "Disabled"
+    if profile and profile.onboarding_error:
+        if not student_phone(profile.phone):
+            return "missing_phone", "Missing phone"
+        return "verification_unavailable", "Verification blocked"
     if not instructor.user_id:
         if not profile or not student_phone(profile.phone):
             return "missing_phone", "Missing phone"
-        return "no_login", "No login"
+        return "no_login", "Ready to invite"
     user = instructor.user
     if user.is_active and user.has_usable_password():
         return "active", "Active"
     access = getattr(user, "access", None)
+    if access and access.last_error:
+        return "verification_unavailable", "Verification blocked"
     if access and access.expires:
         if access.expires <= now:
             return "invite_expired", "Invite expired"
-        return "invite_issued", "Invite issued"
+        if access.delivered_at:
+            return "invite_delivered", "Delivered · awaiting activation"
+        return "invite_issued", "Issued · awaiting delivery"
     return "activation_pending", "Activation pending"
 
 
-def instructors_overview(*, shift_filter="all", today=None):
+def instructors_overview(*, shift_filter="all", onboarding_filter="all", today=None):
     today = today or timezone.localdate()
     now = timezone.now()
     all_instructors = list(
@@ -480,7 +488,8 @@ def instructors_overview(*, shift_filter="all", today=None):
             instructor, profile, today=today, on_leave_today=on_leave
         )
         onboarding_code, onboarding_label = _onboarding_state(instructor, profile, now)
-        if onboarding_code not in ("active", "disabled"):
+        needs_setup = onboarding_code not in ("active", "disabled")
+        if needs_setup:
             stats["needs_onboarding"] += 1
         if on_leave:
             stats["on_leave"] += 1
@@ -495,7 +504,14 @@ def instructors_overview(*, shift_filter="all", today=None):
 
         if shift_filter in ("morning", "evening") and shift_group != shift_filter:
             continue
+        if onboarding_filter == "needs_setup" and not needs_setup:
+            continue
         entry = day_stats.get(instructor.pk, {"count": 0, "minutes": 0})
+        access = getattr(getattr(instructor, "user", None), "access", None)
+        onboarding_error = (
+            (profile.onboarding_error if profile else "")
+            or (access.last_error if access else "")
+        )
         rows.append(
             {
                 "instructor": instructor,
@@ -504,6 +520,8 @@ def instructors_overview(*, shift_filter="all", today=None):
                 "compliance": comp,
                 "onboarding_code": onboarding_code,
                 "onboarding_label": onboarding_label,
+                "onboarding_error": onboarding_error,
+                "needs_setup": needs_setup,
                 "today_lessons": entry["count"],
                 "today_minutes": entry["minutes"],
             }
@@ -514,6 +532,7 @@ def instructors_overview(*, shift_filter="all", today=None):
         "rows": rows,
         "stats": stats,
         "shift_filter": shift_filter,
+        "onboarding_filter": onboarding_filter,
         "today": today,
     }
 

@@ -28,12 +28,26 @@
     {% if not profile.active %}
       <p>Access disabled. Activate this instructor and issue a new invitation to restore access.</p>
     {% else %}
-      <p>{% if instructor.user.is_active %}Active login{% elif instructor.user.access.expires %}{% if instructor.user.access.expires <= now %}Invitation expired{% else %}Invitation expires {{ instructor.user.access.expires|date:"j M H:i" }}{% endif %}{% else %}Awaiting activation{% endif %}</p>
+      <p>{% if instructor.user.is_active %}Active login{% elif instructor.user.access.expires %}{% if instructor.user.access.expires <= now %}Invitation expired{% elif instructor.user.access.delivered_at %}Invitation delivered {{ instructor.user.access.delivered_at|date:"j M H:i" }} · awaiting activation{% else %}Invitation expires {{ instructor.user.access.expires|date:"j M H:i" }} · delivery pending{% endif %}{% else %}Awaiting activation{% endif %}</p>
+      {% if profile.onboarding_error or instructor.user.access.last_error %}
+        <div class="fleet-alert-box warning" role="alert">
+          <strong>Last verification / invitation issue:</strong> {{ profile.onboarding_error|default:instructor.user.access.last_error }}
+          {% if profile.onboarding_attempt_at %}<div class="fleet-meta">Last attempt {{ profile.onboarding_attempt_at|date:"j M Y, H:i" }}</div>{% endif %}
+        </div>
+      {% endif %}
       {% include "registration/invitation.html" %}
-      <form method="post" action="{% url 'timetable:instructor_login' instructor.pk %}" class="fleet-chooser">
-        {% csrf_token %}
-        <button class="btn">{% if instructor.user.is_active %}Issue reset code{% elif instructor.user.access.expires %}Replace invitation{% else %}Invite instructor{% endif %}</button>
-      </form>
+      <div class="fleet-actions">
+        <form method="post" action="{% url 'timetable:instructor_login' instructor.pk %}" class="fleet-chooser">
+          {% csrf_token %}
+          <button class="btn">{% if instructor.user.is_active %}Issue reset code{% elif instructor.user.access.expires %}Replace invitation{% else %}Invite instructor{% endif %}</button>
+        </form>
+        {% if instructor.user_id and not instructor.user.is_active and instructor.user.access.expires and instructor.user.access.expires > now and not instructor.user.access.delivered_at %}
+          <form method="post" action="{% url 'timetable:instructor_confirm_delivery' instructor.pk %}" class="fleet-chooser">
+            {% csrf_token %}
+            <button class="btn fleet-btn-secondary">Confirm invite delivered</button>
+          </form>
+        {% endif %}
+      </div>
       <p class="fleet-meta">A new code replaces the previous one. Changing the phone or clearing Active instructor signs this instructor out and disables the password.</p>
     {% endif %}
   </section>

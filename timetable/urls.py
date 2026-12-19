@@ -44,6 +44,7 @@ urlpatterns = [
         name="vehicle_service",
     ),
     path("instructors/<int:instructor_id>/login/", fleet_views.instructor_login, name="instructor_login"),
+    path("instructors/<int:instructor_id>/delivered/", fleet_views.instructor_confirm_delivery, name="instructor_confirm_delivery"),
     path("instructors/", fleet_views.instructors, name="instructors"),
     path(
         "instructors/new/",

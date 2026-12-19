@@ -441,6 +441,8 @@ class InstructorProfile(models.Model):
     traffic_rules_assessed = models.BooleanField(default=False)
 
     notes = models.CharField(max_length=200, blank=True, default="")
+    onboarding_error = models.CharField(max_length=200, blank=True, default="")
+    onboarding_attempt_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

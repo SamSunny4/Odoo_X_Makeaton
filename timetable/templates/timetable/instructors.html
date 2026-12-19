@@ -55,9 +55,10 @@
     <div class="fleet-header" style="margin-bottom: .75rem;">
       <h2 id="instructors-list-heading" style="margin: 0;">Instructors ({{ rows|length }})</h2>
       <div class="fleet-pill-tabs" role="navigation" aria-label="Filter by shift">
-        <a href="{% url 'timetable:instructors' %}" {% if shift_filter == 'all' %}aria-current="true"{% endif %}>All</a>
+        <a href="{% url 'timetable:instructors' %}" {% if shift_filter == 'all' and onboarding_filter == 'all' %}aria-current="true"{% endif %}>All</a>
         <a href="{% url 'timetable:instructors' %}?shift=morning" {% if shift_filter == 'morning' %}aria-current="true"{% endif %}>Morning</a>
         <a href="{% url 'timetable:instructors' %}?shift=evening" {% if shift_filter == 'evening' %}aria-current="true"{% endif %}>Evening</a>
+        <a href="{% url 'timetable:instructors' %}?onboarding=needs_setup" {% if onboarding_filter == 'needs_setup' %}aria-current="true"{% endif %}>Needs setup ({{ stats.needs_onboarding }})</a>
       </div>
     </div>
     <div class="table-wrap">
@@ -81,6 +82,13 @@
               <td>
                 {{ row.instructor.name }}
                 <div class="fleet-meta">{% if row.onboarding_code == 'active' %}Login active{% elif row.onboarding_code == 'disabled' %}Access disabled{% else %}<span class="badge warning">{{ row.onboarding_label }}</span>{% endif %}</div>
+                {% if row.onboarding_error %}<div class="fleet-meta">{{ row.onboarding_error }}</div>{% endif %}
+                {% if row.needs_setup %}
+                  <form method="post" action="{% url 'timetable:instructor_login' row.instructor.pk %}" style="margin-top:.25rem">
+                    {% csrf_token %}
+                    <button class="btn fleet-btn-secondary fleet-btn-sm" type="submit">{% if row.onboarding_code == 'invite_issued' or row.onboarding_code == 'invite_delivered' %}Replace invite{% else %}Invite / retry{% endif %}</button>
+                  </form>
+                {% endif %}
                 {% if row.profile and row.profile.phone %}<div class="fleet-meta">{{ row.profile.phone }}</div>{% endif %}
               </td>
               <td>{{ row.instructor.shift_start|time:"H:i" }}–{{ row.instructor.shift_end|time:"H:i" }}</td>

@@ -54,6 +54,7 @@ def seed(today):
                 "rating": rating,
                 "note": note,
                 "completed_at": end,
+                "instructor_rate_paise": 25000,
             },
         )
 

@@ -363,3 +363,107 @@ class WorkflowLoopholeFixTests(TestCase):
             "kind": "id", "proof": SimpleUploadedFile("id.pdf", b"%PDF-1.4 fictional"),
         })
         self.assertFalse(LicenceRecord.objects.get(learner=self.learner).id_seen)
+
+    def test_followup_seven_items(self):
+        from timetable.models import ContactAttempt
+        from core.models import AccountAccess
+
+        # 1. Legacy simulated payment classification helper
+        legacy = Payment.objects.create(
+            learner=self.learner, amount_paise=25000, mode="upi",
+            status=Payment.Status.CONFIRMED, paid_on=timezone.localdate(),
+            request_key=f"lpy-{uuid.uuid4().hex}", recorded_by=self.learner.user,
+        )
+        import importlib
+        mod = importlib.import_module("office.migrations.0008_classify_legacy_demo_payments")
+        from django.apps import apps
+        mod.classify_legacy_demo_payments(apps, None)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.status, Payment.Status.DEMO)
+
+        # 2. Admin slots move proposes (does not bypass confirmation), and expired proposal cannot be accepted
+        lesson = services.create_lesson(
+            learner_id=self.learner.pk, instructor_id=self.i01.pk, vehicle_id=self.car01.pk,
+            date=self.day, start_time=time(9, 0), require_login=True,
+        )
+        slot_url = reverse("slots", args=[self.learner.pk]) + f"?move={lesson.pk}&day={self.day.isoformat()}&after=10:00"
+        opt = self.client.get(slot_url).context["options"][0]
+        self.client.post(slot_url, {
+            "version": lesson.updated_at.isoformat(),
+            "choice": f"{opt['start']:%H%M}-{opt['coach'].pk}-{opt['car'].pk}",
+        })
+        lesson.refresh_from_db()
+        self.assertTrue(lesson.has_proposal)
+        self.assertEqual(timezone.localtime(lesson.start).time(), time(9, 0))
+        msg = recovery.respond(
+            lesson.pk, self.learner, lesson.updated_at, "accept", self.learner.user,
+            now=lesson.end + timedelta(minutes=1),
+        )
+        self.assertIn("already started", msg)
+        lesson.refresh_from_db()
+        self.assertFalse(lesson.change_pending)
+
+        # 3. Manual admin booking & waitlist reject coaches without active logins
+        no_login = Instructor.objects.create(code="I99", name="No Login", shift_start=time(6), shift_end=time(13))
+        InstructorProfile.objects.create(
+            instructor=no_login, teaches_car=True, active=True,
+            instructor_licence_seen=True, instructor_licence_valid_until=self.day + timedelta(days=30),
+        )
+        resp = self.client.post(
+            reverse("timetable:book"),
+            {
+                "learner": self.peer.pk, "instructor": no_login.pk, "vehicle": self.car02.pk,
+                "date": self.day.isoformat(), "start_time": "10:00", "return_date": self.day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(resp, "active portal login")
+        self.assertNotIn(no_login, services.instructor_choices(self.peer))
+
+        # 4. Missing version is rejected on timetable cancel/move/release
+        resp = self.client.post(
+            reverse("timetable:cancel", args=[lesson.pk]),
+            {"return_date": self.day.isoformat()},
+            follow=True,
+        )
+        self.assertContains(resp, "another tab")
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.BOOKED)
+
+        # 5. Unanswered call shows "No answer", not "Contacted", and stays in urgent alert count
+        Lesson.objects.filter(pk=lesson.pk).update(
+            change_pending=True, recovery_due=timezone.now() + timedelta(minutes=30)
+        )
+        ContactAttempt.objects.create(lesson=lesson, actor=self.admin, reached=False, note="Ring no answer")
+        day_page = self.client.get(reverse("timetable:day"), {"date": self.day.isoformat()})
+        self.assertContains(day_page, "No answer (1)")
+        self.assertNotContains(day_page, "Reached (")
+        alerts_json = self.client.get(reverse("schedule_updates")).json()
+        self.assertIn("Unreached learners", alerts_json["notice"])
+
+        # 6. Historical payroll backfill migration fills NULL rates
+        past = Lesson.objects.create(
+            learner=self.peer, instructor=self.i01, vehicle=self.car02,
+            start=timezone.now() - timedelta(days=5), end=timezone.now() - timedelta(days=5) + timedelta(minutes=45),
+            status="completed", purpose="practice", instructor_rate_paise=None,
+        )
+        bf = importlib.import_module("timetable.migrations.0013_backfill_lesson_rates")
+        bf.backfill_lesson_rates(apps, None)
+        past.refresh_from_db()
+        self.assertIsNotNone(past.instructor_rate_paise)
+
+        # 7. Onboarding tracks verification failures and invite delivery confirmation
+        self.client.post(reverse("timetable:instructor_login", args=[no_login.pk]))
+        no_login.profile.refresh_from_db()
+        self.assertIn("Save a 10-digit", no_login.profile.onboarding_error)
+        self.assertContains(
+            self.client.get(reverse("timetable:instructors") + "?onboarding=needs_setup"),
+            "I99",
+        )
+        no_login.profile.phone = "0000009988"
+        no_login.profile.save(update_fields=["phone"])
+        self.client.post(reverse("timetable:instructor_login", args=[no_login.pk]))
+        no_login.refresh_from_db()
+        self.client.post(reverse("timetable:instructor_confirm_delivery", args=[no_login.pk]))
+        self.assertIsNotNone(AccountAccess.objects.get(user=no_login.user).delivered_at)
+

@@ -946,6 +946,7 @@ class TimetableViewTests(TestCase):
                 "vehicle": self.car["CAR01"].pk,
                 "date": day.isoformat(),
                 "start_time": "07:45",
+                "version": lesson.updated_at.isoformat(),
                 "return_date": day.isoformat(),
             },
             follow=True,
@@ -964,7 +965,7 @@ class TimetableViewTests(TestCase):
 
         cancelled = self.client.post(
             reverse("timetable:cancel", args=[lesson.pk]),
-            {"return_date": day.isoformat()},
+            {"version": lesson.updated_at.isoformat(), "return_date": day.isoformat()},
             follow=True,
         )
         self.assertContains(cancelled, "cancelled")
@@ -1009,7 +1010,7 @@ class TimetableViewTests(TestCase):
             recovery.respond(lesson.pk, self.learner, version, "accept", self.learner_user)
         release = self.client.post(
             reverse("timetable:release", args=[lesson.pk]),
-            {"reason": "School disruption", "return_date": day.isoformat()},
+            {"reason": "School disruption", "version": lesson.updated_at.isoformat(), "return_date": day.isoformat()},
             follow=True,
         )
         self.assertContains(release, "without charging")

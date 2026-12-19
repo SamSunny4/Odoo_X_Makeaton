@@ -13,6 +13,16 @@ class AccountAccess(models.Model):
     digest = models.CharField(max_length=64, blank=True)
     verified_at = models.DateTimeField(null=True)
     verified_phone = models.CharField(max_length=10, blank=True)
+    last_error = models.CharField(max_length=200, blank=True, default="")
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    delivered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
 
 
 class Learner(models.Model):

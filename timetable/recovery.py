@@ -119,6 +119,10 @@ def respond(pk, learner, version, decision, actor, now=None):
     ).first()
     if not row or decision not in ("accept", "decline"):
         raise s.ScheduleError("This offer has changed. Check your schedule.")
+    if row.has_proposal and row.start <= now:
+        _clear_proposal(row)
+        log(row, "Proposal expired (original started)", actor)
+        return "Proposal expired because the original lesson time has already started."
     if (row.recovery_due or deadline_for(row.offer_start, row.learner.pickup_minutes, row.updated_at)) <= now:
         if row.has_proposal:
             _clear_proposal(row)
@@ -133,6 +137,9 @@ def respond(pk, learner, version, decision, actor, now=None):
             return "Proposed change declined. Your original booking is unchanged."
         release(row, "Offer declined", now, actor)
         return "Offer declined. No credit charged."
+    if row.start <= now:
+        release(row, "Offer expired", now)
+        return "Offer expired because the lesson time has already started. No credit charged."
     if row.has_proposal:
         old_slot = {
             "purpose": row.purpose,
@@ -230,13 +237,14 @@ def fill_vacancy(row, now):
             continue
         try:
             slots = available(person, entry.day, local.time(), "practice", limit=64,
-                              preferred_id=person.preferred_instructor_id, recovery=True, now=now)
+                              preferred_id=person.preferred_instructor_id, recovery=True, now=now,
+                              require_login=True)
             if not slots or slots[0]["start"] != start or slots[0]["end"] > end:
                 continue
             slot = slots[0]
             offer = s.create_lesson(learner_id=person.pk, instructor_id=slot["coach"].pk,
                                     vehicle_id=slot["car"].pk, date=entry.day,
-                                    start_time=local.time(), now=now)
+                                    start_time=local.time(), now=now, require_login=True)
         except s.BusyError:
             raise
         except s.ScheduleError:
@@ -263,7 +271,7 @@ def sweep(now=None, *, scope=None, actor=None):
         pending = base.filter(status="booked", change_pending=True)
         for row in pending:
             due = row.recovery_due or deadline_for(row.offer_start, row.learner.pickup_minutes, row.updated_at)
-            if due <= now:
+            if due <= now or (row.has_proposal and row.start <= now):
                 if row.has_proposal:
                     _clear_proposal(row)
                     log(row, "Proposal expired", actor)

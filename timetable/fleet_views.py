@@ -424,7 +424,10 @@ def instructors(request):
     shift_filter = request.GET.get("shift", "all")
     if shift_filter not in ("all", "morning", "evening"):
         shift_filter = "all"
-    context = instructors_overview(shift_filter=shift_filter)
+    onboarding_filter = request.GET.get("onboarding", "all")
+    if onboarding_filter not in ("all", "needs_setup"):
+        onboarding_filter = "all"
+    context = instructors_overview(shift_filter=shift_filter, onboarding_filter=onboarding_filter)
     context["create_form"] = InstructorCreateForm()
     return render(request, "timetable/instructors.html", context)
 
@@ -514,4 +517,13 @@ def instructor_detail(request, instructor_id):
 def instructor_login(request, instructor_id):
     instructor = get_object_or_404(Instructor.objects.select_for_update(), pk=instructor_id)
     access.invite(request, instructor)
+    return redirect("timetable:instructor_detail", instructor_id=instructor.pk)
+
+
+@require_role("admin")
+@require_POST
+@transaction.atomic
+def instructor_confirm_delivery(request, instructor_id):
+    instructor = get_object_or_404(Instructor.objects.select_for_update(), pk=instructor_id)
+    access.mark_delivered(request, instructor)
     return redirect("timetable:instructor_detail", instructor_id=instructor.pk)

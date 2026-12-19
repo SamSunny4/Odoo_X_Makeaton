@@ -169,8 +169,8 @@ def vehicle_issue(vehicle, day):
 def instructor_choices(learner):
     kind = COURSES[learner.course_code]["kind"]
     today = timezone.localdate()
-    return [coach for coach in Instructor.objects.select_related("profile").order_by("name", "code")
-            if not instructor_issue(coach, kind, today)]
+    return [coach for coach in Instructor.objects.select_related("profile", "user").order_by("name", "code")
+            if not instructor_issue(coach, kind, today, require_login=True)]
 
 
 def instructor_issue(instructor, kind, day, *, require_login=False):
@@ -204,6 +204,13 @@ def check_test_date(learner, day):
         raise ScheduleError("Choose a test date within the eligible licence window.")
 
 
+def _assert_version(lesson, expected_version):
+    if expected_version is None:
+        return
+    if not expected_version or lesson.updated_at.isoformat() != expected_version:
+        raise ScheduleError("This lesson changed in another tab. Refresh the timetable and try again.")
+
+
 def _validate_slot(
     learner,
     instructor,
@@ -215,6 +222,7 @@ def _validate_slot(
     exclude_lesson_id=None,
     require_credit=False,
     purpose="practice",
+    require_login=False,
 ):
     course = _course_for(learner)
     if learner.course_exit == Learner.Exit.WITHDRAWN:
@@ -244,7 +252,7 @@ def _validate_slot(
         raise ScheduleError("A lesson must start in the future.")
 
     day = local_start.date()
-    issue = vehicle_issue(vehicle, day) or instructor_issue(instructor, vehicle.kind, day)
+    issue = vehicle_issue(vehicle, day) or instructor_issue(instructor, vehicle.kind, day, require_login=require_login)
     if issue:
         raise ScheduleError(issue)
     if InstructorLeave.objects.filter(instructor=instructor, date=day).exists():
@@ -315,14 +323,14 @@ def _validate_slot(
 
 
 @_busy_guard
-def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, now=None, purpose="practice"):
+def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, now=None, purpose="practice", require_login=False):
     if purpose not in Lesson.Purpose.values:
         raise ScheduleError("Invalid booking type.")
     now = now or timezone.now()
     with transaction.atomic():
         try:
             learner = Learner.objects.get(pk=learner_id)
-            instructor = Instructor.objects.get(pk=instructor_id)
+            instructor = Instructor.objects.select_related("profile", "user").get(pk=instructor_id)
             vehicle = Vehicle.objects.get(pk=vehicle_id)
         except (Learner.DoesNotExist, Instructor.DoesNotExist, Vehicle.DoesNotExist):
             raise ScheduleError("Select valid lesson details.")
@@ -337,6 +345,7 @@ def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, no
             end,
             now=now,
             require_credit=purpose == "practice", purpose=purpose,
+            require_login=require_login,
         )
         if purpose == "test":
             sync_test(learner, date)
@@ -353,7 +362,8 @@ def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, no
 
 @_busy_guard
 def move_lesson(
-    *, lesson_id, instructor_id, vehicle_id, date, start_time, now=None, actor=None, propose=False
+    *, lesson_id, instructor_id, vehicle_id, date, start_time, now=None, actor=None, propose=False,
+    expected_version=None, require_login=False,
 ):
     now = now or timezone.now()
     with transaction.atomic():
@@ -365,12 +375,13 @@ def move_lesson(
             )
         except Lesson.DoesNotExist:
             raise ScheduleError("Lesson not found.")
+        _assert_version(lesson, expected_version)
         if lesson.status != Lesson.Status.BOOKED:
             raise ScheduleError("Only a booked lesson can be moved.")
         if lesson.start <= now:
             raise ScheduleError("A started lesson cannot be moved. Record its outcome instead.")
         try:
-            instructor = Instructor.objects.get(pk=instructor_id)
+            instructor = Instructor.objects.select_related("profile", "user").get(pk=instructor_id)
             vehicle = Vehicle.objects.get(pk=vehicle_id)
         except (Instructor.DoesNotExist, Vehicle.DoesNotExist):
             raise ScheduleError("Select a valid instructor and vehicle.")
@@ -386,6 +397,7 @@ def move_lesson(
             now=now,
             exclude_lesson_id=lesson.pk,
             require_credit=False, purpose=lesson.purpose,
+            require_login=require_login,
         )
         from . import recovery
         before = recovery.snapshot(lesson)
@@ -396,7 +408,10 @@ def move_lesson(
             lesson.proposed_end = end
             lesson.proposed_instructor = instructor
             lesson.proposed_vehicle = vehicle
-            lesson.recovery_due = recovery.deadline_for(start, lesson.learner.pickup_minutes, now)
+            lesson.recovery_due = min(
+                recovery.deadline_for(start, lesson.learner.pickup_minutes, now),
+                recovery.deadline_for(lesson.start, lesson.learner.pickup_minutes, now),
+            )
             lesson.save()
             recovery.log(lesson, "Move proposed", actor, before)
             return lesson
@@ -433,7 +448,8 @@ def move_lesson(
 
 @_busy_guard
 def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
-                       date=None, start_time=None, now=None, actor=None):
+                       date=None, start_time=None, now=None, actor=None,
+                       expected_version=None, require_login=False):
     now = now or timezone.now()
     with transaction.atomic():
         try:
@@ -444,6 +460,7 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
             )
         except Lesson.DoesNotExist:
             raise ScheduleError("Lesson not found.")
+        _assert_version(lesson, expected_version)
         if lesson.recovery_due and lesson.recovery_due <= now and lesson.status == Lesson.Status.NEEDS_RESCHEDULE:
             raise ScheduleError("The recovery window closed. Release this lesson without charge.")
         if lesson.status != Lesson.Status.NEEDS_RESCHEDULE:
@@ -455,9 +472,9 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
                 Vehicle.objects.get(pk=vehicle_id) if vehicle_id else lesson.vehicle
             )
             instructor = (
-                Instructor.objects.get(pk=instructor_id)
+                Instructor.objects.select_related("profile", "user").get(pk=instructor_id)
                 if instructor_id
-                else lesson.instructor
+                else Instructor.objects.select_related("profile", "user").get(pk=lesson.instructor_id)
             )
         except (Vehicle.DoesNotExist, Instructor.DoesNotExist):
             raise ScheduleError("Select a valid replacement vehicle and instructor.")
@@ -477,6 +494,7 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
             now=now,
             exclude_lesson_id=lesson.pk,
             require_credit=False, purpose=lesson.purpose,
+            require_login=require_login,
         )
         lesson.vehicle = vehicle
         lesson.instructor = instructor
@@ -494,7 +512,7 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
 
 
 @_busy_guard
-def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None):
+def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None, expected_version=None):
     from . import recovery
     now = now or timezone.now()
     with transaction.atomic():
@@ -502,6 +520,7 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None):
             lesson = Lesson.objects.select_for_update().get(pk=lesson_id)
         except Lesson.DoesNotExist:
             raise ScheduleError("Lesson not found.")
+        _assert_version(lesson, expected_version)
         if not school and lesson.status == "booked" and lesson.start > now:
             weather.apply_forecast([lesson], now)
             if lesson.weather_hold:
@@ -662,13 +681,14 @@ def complete_lesson(*, lesson_id, user, skill, rating, note, now=None):
 
 
 @_busy_guard
-def flag_lesson_for_review(*, lesson_id, user, reason, now=None):
+def flag_lesson_for_review(*, lesson_id, user, reason, now=None, expected_version=None):
     now = now or timezone.now()
     if role_of(user) != "instructor":
         raise PermissionDenied
     clean_reason = _clean_text(reason or "Learner did not attend", field_name="reason", max_length=200)
     with transaction.atomic():
         lesson = Lesson.objects.select_for_update().select_related("instructor").get(pk=lesson_id)
+        _assert_version(lesson, expected_version)
         if lesson.instructor.user_id != user.pk:
             raise PermissionDenied
         if lesson.status != Lesson.Status.BOOKED or lesson.end > now:
@@ -680,7 +700,7 @@ def flag_lesson_for_review(*, lesson_id, user, reason, now=None):
 
 
 @_busy_guard
-def resolve_lesson_outcome(*, lesson_id, outcome, actor, skill="", rating=None, note="", now=None):
+def resolve_lesson_outcome(*, lesson_id, outcome, actor, skill="", rating=None, note="", now=None, expected_version=None):
     """Audited office resolution for overdue or stranded lesson outcomes."""
     from . import recovery
     now = now or timezone.now()
@@ -694,6 +714,7 @@ def resolve_lesson_outcome(*, lesson_id, outcome, actor, skill="", rating=None, 
             .select_related("instructor__profile", "learner", "vehicle")
             .get(pk=lesson_id)
         )
+        _assert_version(lesson, expected_version)
         if lesson.status != Lesson.Status.BOOKED:
             raise ScheduleError("Only a booked lesson can receive an office outcome.")
         if lesson.start > now:

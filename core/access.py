@@ -72,12 +72,43 @@ def disable(instructor):
     )
 
 
+def _record_invite_failure(person, coach, error, now):
+    if coach and hasattr(person, "profile"):
+        person.profile.onboarding_error = error[:200]
+        person.profile.onboarding_attempt_at = now
+        person.profile.save(update_fields=["onboarding_error", "onboarding_attempt_at"])
+    if person.user_id:
+        AccountAccess.objects.update_or_create(
+            user_id=person.user_id,
+            defaults={"last_error": error[:200], "last_attempt_at": now},
+        )
+
+
+@transaction.atomic
+def mark_delivered(request, person):
+    if not person.user_id:
+        messages.error(request, "Issue an invitation first.")
+        return False
+    now = timezone.now()
+    updated = AccountAccess.objects.filter(user_id=person.user_id, expires__gt=now).update(
+        delivered_at=now, delivered_by=request.user
+    )
+    if updated:
+        messages.success(request, "Marked invitation as handed to the recipient.")
+        return True
+    messages.error(request, "No active invitation found. Issue a fresh code first.")
+    return False
+
+
 @transaction.atomic
 def invite(request, person):
     coach = isinstance(person, Instructor)
     role = "instructor" if coach else "learner"
+    now = timezone.now()
     if coach and (not hasattr(person, "profile") or not person.profile.active):
-        messages.error(request, "Activate the instructor profile first.")
+        error = "Activate the instructor profile first."
+        _record_invite_failure(person, coach, error, now)
+        messages.error(request, error)
         return
     if not coach and (hasattr(person, "registration") or person.course_exit == Learner.Exit.WITHDRAWN):
         messages.error(request, "This record is not eligible for a walk-in invitation.")
@@ -85,12 +116,15 @@ def invite(request, person):
     phone = student_phone(person.profile.phone if coach else person.phone)
     error = otp.unavailable(request, phone) if phone else "Save a 10-digit mobile number first."
     if error:
+        _record_invite_failure(person, coach, error, now)
         messages.warning(request, f"Invitation unavailable. {error}")
         return
     username = f"coach_{person.code.lower()}" if coach else f"student_{person.pk}"
     if not person.user_id:
         if User.objects.filter(username__iexact=username).exists():
-            messages.error(request, "That username is already assigned. Check the record.")
+            msg = "That username is already assigned. Check the record."
+            _record_invite_failure(person, coach, msg, now)
+            messages.error(request, msg)
             return
         user = User.objects.create_user(username=username, password=None, is_active=False)
         user.groups.add(Group.objects.get_or_create(name=role)[0])
@@ -98,14 +132,20 @@ def invite(request, person):
         person.save(update_fields=["user"])
     user = User.objects.select_for_update().get(pk=person.user_id)
     if _role(user) != role or (not user.is_active and user.has_usable_password()):
-        messages.error(request, "Check this account's role and status before issuing access.")
+        msg = "Check this account's role and status before issuing access."
+        _record_invite_failure(person, coach, msg, now)
+        messages.error(request, msg)
         return
     code = secrets.token_urlsafe(16)
-    now = timezone.now()
     AccountAccess.objects.update_or_create(user=user, defaults={
         "digest": _digest(user, phone, code), "issued": now, "expires": now + timedelta(hours=24),
-        "invited_by": request.user,
+        "invited_by": request.user, "last_error": "", "last_attempt_at": now,
+        "delivered_at": None, "delivered_by": None,
     })
+    if coach and hasattr(person, "profile"):
+        person.profile.onboarding_error = ""
+        person.profile.onboarding_attempt_at = now
+        person.profile.save(update_fields=["onboarding_error", "onboarding_attempt_at"])
     request.session["issued_invitation"] = {
         "username": user.username, "code": code, "user": user.pk, "issuer": request.user.pk,
         "url": request.build_absolute_uri(reverse("access")), "last_four": phone[-4:],

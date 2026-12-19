@@ -94,14 +94,8 @@ def _int_or_none(raw):
         return None
 
 
-def _check_version(request, lesson_id):
-    version = request.POST.get("version")
-    if version:
-        lesson = get_object_or_404(Lesson, pk=lesson_id)
-        if version != lesson.updated_at.isoformat():
-            messages.error(request, "This lesson changed in another tab. Refresh the timetable and try again.")
-            return False
-    return True
+def _require_version(request):
+    return request.POST.get("version") or ""
 
 
 @require_role("admin", "instructor", "learner")
@@ -151,11 +145,16 @@ def day(request):
         ).filter(Q(action="Instructor absent or late") | Q(action__endswith="on leave"))
             .values("instructor__name", "instructor__code").annotate(total=Count("lesson", distinct=True))
             .filter(total__gte=2))
-        context["pending_changes"] = (
+        pending_changes = list(
             base.filter(change_pending=True, status="booked", end__gt=now)
             .select_related("proposed_instructor", "proposed_vehicle", "learner__user")
             .prefetch_related("contact_attempts")
         )
+        for item in pending_changes:
+            attempts = list(item.contact_attempts.all())
+            item.contact_total = len(attempts)
+            item.contact_reached = sum(1 for a in attempts if a.reached)
+        context["pending_changes"] = pending_changes
         context["overdue_outcomes"] = base.filter(
             status=Lesson.Status.BOOKED, change_pending=False
         ).filter(
@@ -380,6 +379,7 @@ def resolve_outcome(request, lesson_id):
             skill=request.POST.get("skill", ""),
             rating=request.POST.get("rating"),
             note=request.POST.get("note", ""),
+            expected_version=_require_version(request),
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
@@ -396,6 +396,7 @@ def flag_review(request, lesson_id):
             lesson_id=lesson_id,
             user=request.user,
             reason=request.POST.get("reason", "Learner did not attend"),
+            expected_version=_require_version(request),
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
@@ -547,6 +548,7 @@ def book(request):
             vehicle_id=data["vehicle"].pk,
             date=data["date"],
             start_time=data["start_time"],
+            require_login=True,
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
@@ -559,8 +561,6 @@ def book(request):
 @require_role("admin")
 @require_POST
 def move(request, lesson_id):
-    if not _check_version(request, lesson_id):
-        return _back_to_day(request)
     form = MoveForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
@@ -575,6 +575,8 @@ def move(request, lesson_id):
             date=data["date"],
             start_time=data["start_time"],
             propose=True,
+            expected_version=_require_version(request),
+            require_login=True,
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
@@ -586,10 +588,13 @@ def move(request, lesson_id):
 @require_role("admin")
 @require_POST
 def cancel(request, lesson_id):
-    if not _check_version(request, lesson_id):
-        return _back_to_day(request)
     try:
-        lesson = services.cancel_lesson(lesson_id=lesson_id, school=False, actor=request.user)
+        lesson = services.cancel_lesson(
+            lesson_id=lesson_id,
+            school=False,
+            actor=request.user,
+            expected_version=_require_version(request),
+        )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
@@ -603,8 +608,6 @@ def cancel(request, lesson_id):
 @require_role("admin")
 @require_POST
 def release(request, lesson_id):
-    if not _check_version(request, lesson_id):
-        return _back_to_day(request)
     form = ReleaseForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
@@ -614,6 +617,7 @@ def release(request, lesson_id):
             lesson_id=lesson_id,
             school=True, actor=request.user,
             reason=form.cleaned_data["reason"],
+            expected_version=_require_version(request),
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
@@ -625,8 +629,6 @@ def release(request, lesson_id):
 @require_role("admin")
 @require_POST
 def resolve(request, lesson_id):
-    if not _check_version(request, lesson_id):
-        return _back_to_day(request)
     form = ResolveForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
@@ -639,6 +641,8 @@ def resolve(request, lesson_id):
             lesson_id=lesson_id,
             vehicle_id=data["vehicle"].pk,
             instructor_id=data["instructor"].pk,
+            expected_version=_require_version(request),
+            require_login=True,
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
@@ -750,6 +754,9 @@ def revoke_weather(request, lesson_id):
         lesson = get_object_or_404(Lesson.objects.select_for_update().select_related("instructor"), pk=lesson_id)
         if role == "instructor" and lesson.instructor.user_id != request.user.pk:
             raise PermissionDenied
+        if request.POST.get("version") != lesson.updated_at.isoformat():
+            messages.error(request, "This lesson changed in another tab. Refresh the schedule and try again.")
+            return redirect(f"{_day_url(timezone.localdate(lesson.start))}#lesson-{lesson.pk}")
         deleted, _ = WeatherOverride.objects.filter(lesson=lesson, lesson_version=lesson.updated_at).delete()
         if deleted:
             messages.info(request, "Weather approval revoked. Hold is back in effect.")

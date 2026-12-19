@@ -6,7 +6,7 @@
       <div>Allowed by {{ lesson.weather_override.role }} · {{ lesson.weather_override.allowed_at|date:"j M, H:i" }}</div>
       {% if role == "instructor" or role == "admin" %}
         <form method="post" action="{% url 'timetable:revoke_weather' lesson.pk %}">
-          {% csrf_token %}
+          {% csrf_token %}<input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
           <button class="btn secondary" type="submit">Revoke approval</button>
         </form>
       {% endif %}

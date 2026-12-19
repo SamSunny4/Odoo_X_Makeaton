@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -9,7 +9,7 @@ from django.views.decorators.http import require_safe
 from core.roles import ROLES, require_role, role_of
 from office.services import active_callback_count
 from timetable import weather
-from timetable.models import LeaveRequest, Lesson, TestChecklist, VehicleIssue
+from timetable.models import ContactAttempt, LeaveRequest, Lesson, TestChecklist, VehicleIssue
 
 
 @never_cache
@@ -41,10 +41,13 @@ def updates(request):
         notices.append(f"Changed lessons to confirm ({changed})")
     if role == "admin":
         if changed:
-            urgent = lessons.filter(status="booked", change_pending=True,
-                                    recovery_due__lte=now + timedelta(hours=2)).count()
+            urgent = lessons.filter(
+                status="booked", change_pending=True, recovery_due__lte=now + timedelta(hours=2)
+            ).exclude(
+                Exists(ContactAttempt.objects.filter(lesson=OuterRef("pk"), reached=True))
+            ).count()
             if urgent:
-                notices.append(f"Contact learners before offers expire ({urgent})")
+                notices.append(f"Unreached learners before offers expire ({urgent})")
         pending_leaves = LeaveRequest.objects.filter(
             status="pending", date__gte=today, instructor__profile__active=True
         ).count()
