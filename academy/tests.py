@@ -76,6 +76,51 @@ class Workflows(TestCase):
         row.refresh_from_db()
         self.assertTrue(row.change_pending)
 
+    def test_sign_library_matches_illustrations_and_access(self):
+        from xml.etree import ElementTree
+        from django.contrib.staticfiles.finders import find
+        from .signs import SIGNS
+
+        url = reverse("road_signs")
+        response = self.student.get(url)
+        self.assertContains(response, 'class="sign-card"', count=18)
+        symbols = ElementTree.parse(find("academy/signs.svg")).getroot()
+        self.assertEqual({symbol.get("id") for symbol in symbols}, set(SIGNS))
+        for code, sign in SIGNS.items():
+            self.assertContains(response, "signs.svg#" + code)
+            self.assertContains(response, sign.name)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(Client().get(url).status_code, 302)
+
+    def test_visual_quiz_review_and_trend(self):
+        url = reverse("learn", args=[self.person.pk])
+        self.student.post(url, {"action": "quiz", "q0": 0})
+        self.assertFalse(Quiz.objects.exists())
+        for score in (16, 33, 50, 67, 83):
+            Quiz.objects.create(learner=self.person, percent=score)
+        result = self.student.post(url, {"action": "quiz", **{
+            f"q{i}": a for i, a in enumerate([0, 0, 2, 1, 0, 2])
+        }}, follow=True)
+        self.assertContains(result, "Stop completely at the line")
+        self.assertContains(result, "Your choice")
+        self.assertEqual(result.context["latest"].percent, 83)
+        history = self.student.get(reverse("timetable:history", args=[self.person.pk]))
+        self.assertEqual([q.percent for q in history.context["quizzes"]], [33, 50, 67, 83, 83])
+        self.assertEqual(history.context["change"], 50)
+        self.assertNotContains(self.student.get(url), "Your choice")
+        self.assertEqual(Quiz.objects.count(), 6)
+
+    def test_credit_ring_excludes_late_cancellations(self):
+        lesson = Lesson.objects.filter(learner=self.person, purpose="practice", status="completed").first()
+        self.assertIsNotNone(lesson)
+        previous = self.student.get(reverse("home")).context["credits"]
+        Lesson.objects.filter(pk=lesson.pk).update(status="late_cancelled")
+        current = self.student.get(reverse("home")).context["credits"]
+        self.assertEqual(previous["used"], current["used"])
+        self.assertEqual(previous["completed"] - 1, current["completed"])
+        self.assertEqual(previous["late"] + 1, current["late"])
+        self.assertGreater(previous["percent"], current["percent"])
+
     def test_learning_and_share(self):
         url = reverse("learn", args=[self.person.pk])
         self.assertContains(self.student.get(url), "Road signs")

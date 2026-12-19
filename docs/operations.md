@@ -12,6 +12,16 @@
 
 ## Learner and instructor workflows
 
+### Follow a learner’s progress
+
+1. **Home** shows the next lesson, available credits and balance for enrolled students. The completion ring counts completed practice lessons against included and extra credits. A late cancellation uses a credit without adding a completed lesson.
+2. **Learn → Road signs** opens [18 illustrated signs](http://127.0.0.1:8000/academy/road-signs/) in three groups. Select a sign to see the driving action. The drawings follow the [Delhi Traffic Police chart](https://traffic.delhipolice.gov.in/sites/default/files/uploads/2021/LITERATURE/NEW-ROAD-SIGNS.pdf).
+3. **Learn → Signs quiz** saves a six-question score and gives feedback for each sign. The public Maharashtra mock test is separate. Only enrolled learners can open the full licence guide.
+4. **Progress** shows rated skills, completed lessons, instructor notes and the last five signs quizzes from oldest to newest. The change compares the first and last displayed percentages. An empty score means no rating or quiz has been recorded.
+5. **Learn** also links to attendance, enrolment documents and parent access.
+
+### Scheduling and training
+
 - **Learner** — Choose **Book a lesson** on Home. The next three feasible starts use shift availability, course duration, pickup time, vehicle eligibility, teaching skills and previous assignments. Use **My schedule** to move or cancel. Inside three hours, ask the office to move or acknowledge the credit cost before cancelling.
 - **Instructor** — Check tomorrow’s reminders and the day view. Open the assigned learner’s progress history. After a practical lesson, save one skill, a rating from 1 to 5 and a practice note. Report a breakdown against an upcoming or active booking.
 - **Office** — Mark leave or report a vehicle outage. On the timetable, resolve one affected lesson or restore feasible bookings together. Batch recovery keeps start times and tries replacement coaches when needed. If a lesson cannot be placed, suggest another time or release the reservation without charging. Learners can acknowledge changes. The office sees unacknowledged changes and can contact learners manually.

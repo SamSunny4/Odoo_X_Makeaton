@@ -1,0 +1,10 @@
+<section class="panel study-plan" id="study">
+  <h2>Learner’s licence preparation</h2>
+  <div class="study-list">
+    <a href="{% url 'road_signs' %}"><span class="sign-preview">{% for sign in previews %}{% include "academy/sign.html" %}{% endfor %}</span><strong>Road signs</strong><small>18 signs in three categories</small></a>
+    <a href="{% url 'learn' person.pk %}#test"><span class="study-tag">Practice</span><strong>Visual quiz</strong><small>{% if latest %}Last score · {{ latest.percent }}%{% else %}Six signs · Scores saved{% endif %}</small></a>
+    <a href="{% url 'mock_test' %}"><span class="study-tag">Exam prep</span><strong>Learner’s licence mock test</strong><small>Six Maharashtra questions</small></a>
+    {% if person.stage == "enrolled" %}<a href="{% url 'licence_guide' %}"><span class="study-tag">Revision</span><strong>Full study guide</strong><small>Explanations and drills</small></a>
+    {% else %}<div><span class="study-tag">Locked</span><strong>Full study guide</strong><small>Unlocks after enrolment</small></div>{% endif %}
+  </div>
+</section>

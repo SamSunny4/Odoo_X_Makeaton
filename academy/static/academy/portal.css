@@ -1,0 +1,91 @@
+.study-nav, .study-list, .sign-grid, .report-grid, .report-numbers, .feedback-grid {
+  display: grid;
+  gap: .85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+}
+.study-nav { display:flex; flex-wrap:wrap; gap:.55rem; }
+.study-nav a, .study-list > *, .sign-card {
+  border:1px solid var(--border);
+  border-radius:.8rem;
+  color:var(--text);
+  background:var(--surface);
+  text-decoration:none;
+  min-width:0;
+}
+.study-nav a { padding:.62rem .9rem; font-weight:650; color:var(--accent-ink); }
+.study-list > * { padding:1rem; display:grid; align-content:start; gap:.3rem; background:var(--surface-elevated); }
+.study-list a:hover, .study-nav a:hover, .sign-card:hover, .sign-card[open] { border-color:var(--accent); background:var(--accent-soft); }
+.study-list small,.credit-note,.report-note,.quiz-bars time { color:var(--muted); font-size:.88rem; }
+.study-tag,.sign-preview { display:flex; align-items:center; gap:.36rem; height:2.25rem; margin-bottom:.55rem; }
+.study-tag { color:var(--accent-ink); text-transform:uppercase; font-size:.75rem; letter-spacing:.09em; font-weight:750; }
+.study-list > div .study-tag { color:var(--muted); }
+.road-sign { display:block; width:6rem; height:6rem; flex-shrink:0; }
+.sign-preview .road-sign { width:2.2rem; height:2.2rem; }
+.sign-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr)); align-items:start; }
+.sign-card summary { list-style:none; padding:1rem; text-align:center; }
+.sign-card summary::-webkit-details-marker { display:none; }
+.sign-card summary span::after { content:" +"; color:var(--accent-ink); }
+.sign-card[open] summary span::after { content:" −"; }
+.sign-card .road-sign { margin:.55rem auto .8rem; }
+.sign-card p { padding:0 1rem .55rem; font-size:.93rem; }
+.work [id], .progress-report { scroll-margin-top:6rem; }
+.credit-strip { width:100%; padding:.25rem 0; }
+.credit-strip .report-top > strong { font-size:1.22rem; }
+.credit-track { display:flex; height:.85rem; overflow:hidden; border-radius:.5rem; margin:.7rem 0; background:var(--border); }
+.credit-legend { display:flex; flex-wrap:wrap; gap:.25rem .9rem; }
+.credit-legend small::before { content:""; display:inline-block; width:.65rem; height:.65rem; margin-right:.35rem; border-radius:50%; background:var(--border); }
+.credit-track span:last-child,.credit-legend small:last-child::before { background:var(--accent); }
+.credit-track span:nth-child(2),.credit-legend small:nth-child(2)::before { background:#dd8b0e; }
+.credit-strip small { font-size:.93rem; font-variant-numeric:tabular-nums; }
+.credit-note { margin:.25rem 0; }
+.progress-report { font-variant-numeric:tabular-nums; }
+.report-top,.skill-label { display:flex; justify-content:space-between; gap:1rem; align-items:center; }
+.progress-report h2,.progress-report h3 { margin:0 0 .5rem; }
+.progress-report h3 { font-size:1.05rem; }
+.progress-report p { margin:.45rem 0; }
+.score-ring { display:grid; place-items:center; width:5.7rem; flex:none; }
+.score-ring > * { grid-area:1/1; }
+.score-ring strong { font-size:1.25rem; }
+.score-ring svg { width:100%; transform:rotate(-90deg); fill:none; stroke:var(--border); stroke-width:9; }
+.score-ring circle + circle { stroke:#0d9984; }
+.report-numbers { margin:1rem 0 1.35rem; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; }
+.report-numbers div { border-radius:.7rem; background:var(--surface-alt); padding:1rem; color:var(--muted); font-size:.9rem; }
+.report-numbers strong { display:block; font-size:clamp(1.4rem,3vw,2rem); color:var(--text); letter-spacing:-.03em; }
+.report-grid,.feedback-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr)); gap:1.25rem; }
+.report-grid > * { min-width:0; }
+.progress-report progress { width:100%; display:block; accent-color:var(--accent); height:.9rem; margin:.25rem 0 .9rem; }
+.skill-label { overflow-wrap:anywhere; }
+.focus-skill { padding:.7rem; background:var(--accent-soft); color:var(--accent-ink); border-radius:.45rem; }
+.quiz-bars { display:flex; gap:.45rem; padding-top:.35rem; }
+.quiz-bars > div { text-align:center; width:19%; min-width:0; font-size:.86rem; }
+.quiz-column { height:6rem; background:var(--surface-alt); width:min(75%,2.5rem); margin:.3rem auto; border-radius:.35rem; display:flex; align-items:end; overflow:hidden; }
+.quiz-column span { width:100%; background:var(--accent); }
+.quiz-bars > div:last-child span { background:#0d9984; }
+.quiz-bars time { font-size:.75rem; line-height:1.3; display:block; }
+#sign-quiz [hidden] { display:none; }
+#sign-quiz fieldset { min-width:0; margin:0; }
+.quiz-step { display:grid; grid-template-columns: minmax(120px, 28%) 1fr; align-items:center; gap:1.5rem; }
+.quiz-step .road-sign { width:min(100%,9rem); height:auto; margin:auto; }
+.quiz-step label.option { padding:.8rem; border:1px solid var(--border); border-radius:.65rem; cursor:pointer; margin:.5rem 0; }
+.quiz-step .option:has(:checked) { background:var(--accent-soft); border-color:var(--accent); }
+#quiz-back { background:var(--secondary); }
+.answer-row { display:flex; gap:.85rem; align-items:center; border-top:1px solid var(--border); padding:.95rem 0; }
+.answer-row .road-sign { width:4rem; height:4rem; }
+.answer-row p { font-size:.92rem; margin:.25rem 0; }
+.answer-right { color:var(--ok-text); }
+.answer-wrong { color:var(--warn-text); }
+@media(max-width:38rem) {
+  .report-numbers div { padding:.55rem; font-size:.78rem; overflow-wrap:anywhere; }
+  .report-numbers { gap:.35rem; }
+  .study-list,.sign-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+  .study-list > * { padding:.68rem; overflow-wrap:anywhere; }
+  .sign-preview .road-sign { width:26%; height:auto; }
+  .sign-card .road-sign { width:4.6rem; height:4.6rem; }
+  .sign-card summary { font-size:.9rem; overflow-wrap:anywhere; }
+  .quiz-step { grid-template-columns:1fr; gap:.6rem; }
+  .quiz-step .road-sign { width:6.5rem; }
+  .score-ring { width:4rem; }
+  .score-ring strong { font-size:1rem; }
+  .quiz-bars > div { font-size:.76rem; }
+  .quiz-bars time { font-size:.69rem; }
+}

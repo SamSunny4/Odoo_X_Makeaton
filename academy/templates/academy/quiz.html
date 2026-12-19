@@ -1,0 +1,24 @@
+<section class="panel" id="test">
+  <div class="line"><h2>Road signs practice</h2><a href="{% url 'road_signs' %}">Study all 18 signs →</a></div>
+  {% if feedback %}
+  <h3>Score · {{ latest.percent }}%</h3>
+  <div class="feedback-grid">{% for sign, answer, right in feedback %}
+    <div class="answer-row">{% include "academy/sign.html" %}
+      <div><strong class="{% if right %}answer-right{% else %}answer-wrong{% endif %}">{% if right %}Correct{% else %}Review{% endif %} · {{ sign.name }}</strong>
+      {% if not right %}<p>Your choice · {{ answer }}</p>{% endif %}<p>{{ sign.action }}</p></div>
+    </div>
+  {% endfor %}</div>
+  {% endif %}
+  <details {% if not feedback %}open{% endif %}><summary>{% if feedback %}Try again{% else %}Take the six-question test{% endif %}</summary>
+  <form method="post" action="#test" id="sign-quiz">{% csrf_token %}
+    <div hidden id="quiz-meter"><output aria-live="polite"></output><progress max="{{ questions|length }}" value="1" aria-label="Question number"></progress></div>
+    {% for q in questions %}<fieldset tabindex="-1"><legend>{{ forloop.counter }}. {{ q.prompt }}</legend>
+      <div class="quiz-step">{% include "academy/sign.html" with sign=q.sign %}
+        <div>{% for choice in q.choices %}<label class="option"><input type="radio" required name="q{{ forloop.parentloop.counter0 }}" value="{{ forloop.counter0 }}">{{ choice }}</label>{% endfor %}</div>
+      </div>
+    </fieldset>{% endfor %}
+    <div class="actions"><button type="button" class="btn" hidden id="quiz-back">Back</button>
+    <button type="button" class="btn" hidden id="quiz-next">Next question →</button>
+    <button class="btn" name="action" value="quiz">Check answers</button></div>
+  </form></details>
+</section>

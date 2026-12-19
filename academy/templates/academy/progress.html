@@ -1,11 +1,33 @@
-<section class="panel">
-<h2>Driving readiness</h2>
-<div class="split">
-<div><strong class="metric">{{ completed }}</strong>Practical lessons completed</div>
-<div><strong class="metric">{{ practical|default_if_none:"—" }}{% if practical != None %}%{% endif %}</strong>Skill average</div>
-<div><strong class="metric">{% if latest %}{{ latest.percent }}%{% else %}—{% endif %}</strong>Latest practice test</div>
-</div>
-{% if combined != None %}<p class="row"><strong>{{ combined }}% overall</strong> · Equal weight for the practical average and latest quiz. This is a study guide only.</p>{% endif %}
-{% for name, score in scores %}<div class="row"><div class="line"><strong>{{ name }}</strong>{{ score }}%</div><progress aria-label="{{ name }}" max="100" value="{{ score }}"></progress></div>{% endfor %}
-{% if weak %}<p>Next lesson focus · {{ weak|join:", " }}</p>{% endif %}
+<section class="panel progress-report" id="readiness">
+  <div class="report-top">
+    <div><h2>Driving readiness</h2>
+    <p class="report-note">{% if combined != None %}The practice score weighs skills and the latest quiz equally. It is a study aid only.{% else %}A rated lesson and a road signs quiz unlock a combined practice score.{% endif %}</p></div>
+    {% if combined != None %}{% include "academy/ring.html" with value=combined label="Combined practice score" %}{% endif %}
+  </div>
+  <div class="report-numbers">
+    <div><strong>{{ completed }}</strong>Practical lessons completed</div>
+    <div><strong>{% if practical != None %}{{ practical }}%{% else %}—{% endif %}</strong>Skill average</div>
+    <div><strong>{% if latest %}{{ latest.percent }}%{% else %}—{% endif %}</strong>Latest signs quiz</div>
+  </div>
+  <div class="report-grid">
+    <div><h3>Practical skills</h3>
+    {% for name, score in scores %}
+      <div class="skill-label"><span>{{ name }}</span><strong>{{ score }}%</strong></div>
+      <progress aria-label="{{ name }}" value="{{ score }}" max="100"></progress>
+    {% empty %}<p class="report-note">Skill ratings appear after your instructor rates a practice lesson.</p>{% endfor %}
+    {% if weak %}<p class="focus-skill">Next lesson focus · {{ weak|join:", " }}</p>{% endif %}</div>
+    <div><h3>Recent practice tests</h3>
+    {% if quizzes %}
+      <div class="quiz-bars" aria-label="Road sign scores, oldest to newest">
+        {% for q in quizzes %}
+        <div title="{{ q.taken|date:'j M Y, H:i' }}"><strong>{{ q.percent }}%</strong>
+          <div class="quiz-column"><span style="height:{{ q.percent }}%"></span></div>
+          <time datetime="{{ q.taken|date:'c' }}">{{ q.taken|date:"j M" }}<br>{{ q.taken|date:"H:i" }}</time>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="report-note">{% if change != None %}{% if change > 0 %}+{% endif %}{{ change }} percentage point{{ change|pluralize }} across the last {{ quizzes|length }} attempts.{% else %}Take another quiz to compare scores.{% endif %}</p>
+    {% else %}<p class="report-note">Your last five road signs scores will appear here.</p>{% endif %}
+    </div>
+  </div>
 </section>

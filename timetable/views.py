@@ -343,11 +343,13 @@ def history(request, learner_id):
         .select_related("instructor", "vehicle")
         .order_by("-start", "-pk")
     )
-    return render(
-        request,
-        "timetable/history.html",
-        {"learner": learner, "lessons": lessons, "role": role},
-    )
+    context = {"learner": learner, "lessons": lessons, "role": role}
+    if role == "learner":
+        from academy.learning import progress
+        context.update(progress(learner))
+        if learner.stage == Learner.Stage.ENROLLED:
+            context["credits"] = services.credit_breakdown(learner, completed=context["completed"])
+    return render(request, "timetable/history.html", context)
 
 
 @require_role("admin")

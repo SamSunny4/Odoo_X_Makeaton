@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% load core_money %}
+{% load core_money static %}
+{% block extra_head %}{% if role == "learner" %}<link rel="stylesheet" href="{% static 'academy/portal.css' %}">{% endif %}{% endblock %}
 {% block title %}Home{% endblock %}
 {% block content %}
 <div class="workspace">
@@ -9,13 +10,6 @@
   </header>
   {% if role == "admin" %}
   <div class="panel"><a href="{% url 'reports' %}">Performance &amp; payroll</a> · <a href="{% url 'operations' %}">Fuel, service &amp; fines</a> · <a href="{% url 'voice' %}">Import voice leads</a></div>
-  {% elif role == "learner" and user.learner %}
-  <div class="panel">
-    {% if user.learner.stage == "enrolled" %}<a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a> {% endif %}
-    <a href="{% url 'learn' user.learner.pk %}">Practice tests, documents &amp; family access</a>
-    <p><a href="{% url 'mock_test' %}">Learner’s licence mock test</a>{% if user.learner.stage == "enrolled" %} · <a href="{% url 'licence_guide' %}">Full study guide</a>{% endif %}</p>
-    {% if licence_result == 'pass' %}<p>Congratulations! Open the learning centre to review your course and explore refresher lessons.</p>{% elif licence_result == 'fail' %}<p>Open the learning centre to prepare for your retest.</p>{% endif %}
-  </div>
   {% endif %}
   {% if reminders %}<section class="panel"><h2>Tomorrow's reminders</h2>
   {% for item in reminders %}<p>{{ item.start|date:"H:i" }} · {{ item.get_purpose_display }} · {{ item.vehicle.code }} · {{ item.instructor.name }}{% if role != "learner" %} · {{ item.learner.name }}{% endif %}</p>{% endfor %}</section>{% endif %}
@@ -40,7 +34,8 @@
             <span class="badge">Enrolled</span>
             <p>Your course is active. Check your schedule for confirmed lessons.</p>
           {% endif %}
-          <a href="{% url 'office:detail' user.learner.pk %}">View my record →</a>
+          {% if user.learner.stage == "enrolled" %}<a class="btn" href="{% url 'slots' user.learner.pk %}">Book a lesson</a>
+          {% else %}<a href="{% url 'office:detail' user.learner.pk %}">View my record →</a>{% endif %}
         </div>
       </section>
     {% endif %}
@@ -154,12 +149,7 @@
       <div class="grid">
         <section class="panel">
           <h2>{{ user.learner.get_course_code_display }}</h2>
-          {% if unused != None %}
-            <p><strong class="figure">{{ unused }}</strong> unused lesson{{ unused|pluralize }}</p>
-            <p>{{ schedule.available }} available · {{ schedule.reserved }} reserved · {{ schedule.used }} used</p>
-          {% else %}
-            <p>Lesson credits unavailable</p>
-          {% endif %}
+          {% include "academy/credits.html" %}
           <a href="{% url 'timetable:history' user.learner.pk %}">My progress →</a>
         </section>
         <section class="panel">
@@ -174,6 +164,16 @@
         </section>
       </div>
     {% endif %}
+    {% endif %}
+    {% if role == "learner" %}
+      {% if licence_result == 'pass' %}<p class="panel">Driving test passed. <a href="{% url 'learn' user.learner.pk %}">Review your course or request a refresher →</a></p>
+      {% elif licence_result == 'fail' or licence_result == 'absent' %}<p class="panel warning"><a href="{% url 'learn' user.learner.pk %}">Prepare for your retest →</a></p>{% endif %}
+      {% include "academy/study.html" with person=user.learner %}
+      <nav class="study-nav" aria-label="Learner services">
+        {% url 'learn' user.learner.pk as centre %}
+        <a href="{{ centre }}">Learning centre</a><a href="{{ centre }}#attendance">Attendance</a>
+        <a href="{{ centre }}#documents">Documents</a><a href="{{ centre }}#family">Parent access</a>
+      </nav>
     {% endif %}
   {% endif %}
 </div>

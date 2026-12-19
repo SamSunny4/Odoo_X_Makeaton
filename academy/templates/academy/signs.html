@@ -1,0 +1,29 @@
+{% extends "academy/base.html" %}
+{% block title %}Road signs{% endblock %}
+{% block workspace %}
+<header>
+  <a href="{% url 'learn' person.pk %}">← Learning centre</a>
+  <h1>Road signs</h1>
+  <p>Study {{ count }} signs. Look at the shape, colour and symbol, then reveal what to do.</p>
+  <nav class="study-nav" aria-label="Sign categories">
+    {% for category, items in groups.items %}<a href="#{{ category }}">{{ category }} · {{ items|length }}</a>{% endfor %}
+    <a href="{% url 'learn' person.pk %}#test">Take the quiz →</a>
+  </nav>
+</header>
+{% for category, items in groups.items %}
+<section id="{{ category }}">
+  <h2>{{ category }}</h2>
+  <p class="sub">{% if forloop.first %}Rules you must follow. Compare the single line for no parking with the cross for no stopping.{% elif forloop.last %}Facilities and route information to help you plan ahead.{% else %}Warnings about the road ahead. Check the symbol inside the triangle.{% endif %}</p>
+  <div class="sign-grid">
+    {% for sign in items %}
+    <details class="sign-card" id="sign-{{ sign.code }}">
+      <summary>{% include "academy/sign.html" %}<span>{{ sign.name }}</span></summary>
+      <p>{{ sign.action }}</p>
+    </details>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<div class="actions"><a class="btn" href="{% url 'learn' person.pk %}#test">Practise six signs</a>
+<a href="https://traffic.delhipolice.gov.in/sites/default/files/uploads/2021/LITERATURE/NEW-ROAD-SIGNS.pdf" rel="noreferrer">Official Delhi Traffic Police chart (PDF)</a></div>
+{% endblock %}

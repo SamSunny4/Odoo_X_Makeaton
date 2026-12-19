@@ -58,6 +58,7 @@
               <a href="{% url 'office:collections' %}" {% if request.resolver_match.view_name == 'office:collections' %}aria-current="page"{% endif %}>Collections</a>
               <a href="{% url 'revenue' %}" {% if request.resolver_match.view_name == 'revenue' %}aria-current="page"{% endif %}>Revenue</a>
             {% elif role == "learner" and user.learner %}
+              <a href="{% url 'learn' user.learner.pk %}" {% if request.resolver_match.view_name == 'learn' or request.resolver_match.view_name == 'road_signs' or request.resolver_match.view_name == 'licence_guide' %}aria-current="page"{% endif %}>Learn</a>
               <a href="{% url 'timetable:history' user.learner.pk %}">Progress</a>
               <a href="{% url 'office:detail' user.learner.pk %}">My record</a>
             {% endif %}
@@ -127,6 +128,7 @@
           <span>Revenue</span>
         </a>
       {% elif role == "learner" and user.learner %}
+        <a href="{% url 'learn' user.learner.pk %}" {% if request.resolver_match.view_name == 'learn' or request.resolver_match.view_name == 'road_signs' or request.resolver_match.view_name == 'licence_guide' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg><span>Learn</span></a>
         <a href="{% url 'timetable:history' user.learner.pk %}" {% if request.resolver_match.view_name == 'timetable:history' %}aria-current="page"{% endif %}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15l3-4 4 3 4-6"/></svg>
           <span>Progress</span>

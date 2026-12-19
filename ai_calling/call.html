@@ -1,0 +1,224 @@
+<section id="fg">
+<style>
+#fg{font:15px/1.5 system-ui;color:#182c40;background:#f4f7fb;border:1px solid #ccd7e2;border-radius:14px;padding:18px}
+#fg *{box-sizing:border-box}
+#fg h2,#fg p{margin:0 0 8px}
+#fg small,#fg output{display:block;font-size:13px;color:#385571;margin:6px 0}
+#fg button,#fg input,#fg select{border-radius:8px;border:1px solid #afc1d3;background:white;color:#182c40;font:inherit;padding:9px;min-width:0}
+#fg button{cursor:pointer;font-weight:600}
+#fg button:disabled{opacity:.5;cursor:wait}
+#fg .main{background:#174cba;color:white;border-color:#174cba}
+#fg .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+#fg #question{flex:1 1 200px}
+#fg #log{overflow:auto;max-height:280px;background:white;border-radius:10px;padding:12px;overflow-wrap:anywhere}
+#fg #log p:nth-child(even){color:#154bb2}
+#fg #fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:12px 0}
+#fg #fields input,#fg select{width:100%;display:block}
+#fg summary{cursor:pointer;font-weight:bold}
+#fg audio{max-width:100%;height:36px}
+</style>
+<h2>FirstGear · Pune</h2>
+<p>Voice receptionist · Use fictional names and 000 demo numbers only.</p>
+<small id="engines">Checking engines…</small>
+<div id="log" role="log">Ask about courses, timings or a trial.</div>
+<form id="ask" class="row"><button type="button" id="mic">Speak</button>
+<input id="question" maxlength="600" placeholder="How much is Car Learner?" aria-label="Your question">
+<button class="main">Send</button></form>
+<details><summary>Use a recorded question</summary>
+<input type="file" id="upload" accept="audio/*" aria-label="Upload a short audio question" style="max-width:100%">
+<small>Choose a fictional demo recording up to 4 MB. Selection submits it immediately.</small></details>
+<div class="row"><label><input type="checkbox" id="voice" checked> Voice replies</label>
+<audio id="player" controls hidden></audio><button id="reset">New call</button></div>
+<output id="timing" aria-live="polite">Tap Speak and pause when finished. You can also type.</output>
+<details><summary>Review &amp; save callback</summary>
+<form id="lead">
+<div id="fields">
+<label>Fictional name<input name="name" required maxlength="100"></label>
+<label>Demo phone<input name="phone" required pattern="000[0-9]{7}" placeholder="0001234567"></label>
+<label>Course<select name="course_code" required><option value="">Select</option><option value="two">Two-Wheeler</option><option value="car">Car Learner</option><option value="plus">Car + Licence</option><option value="refresh">Refresher</option></select></label>
+<label>Preferred time<select name="preferred_time" required><option value="">Select</option><option>Morning</option><option>Afternoon</option></select></label>
+<label>Learner's licence<select name="has_ll" required><option value="">Select</option><option value="true">Yes</option><option value="false">No</option></select></label>
+<label>Trial requested<select name="wants_trial"><option value="false">No</option><option value="true">Yes</option></select></label>
+<label>Reason<select name="callback_reason"><option value="enquiry">Enquiry</option><option value="renewal">Renewal</option></select></label>
+</div><button class="main">Save reviewed demo callback</button>
+<output id="saved" aria-live="polite"></output></form></details>
+</section>
+<script>
+(() => {
+const $ = id => document.querySelector('#fg #'+id);
+const call = async (method,...args) => {
+  let timer;
+  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),method==='turn'?24000:8000)});
+  const result = await Promise.race([google.colab.kernel.invokeFunction('firstgear.'+method,args,{}),timeout])
+    .finally(()=>clearTimeout(timer));
+  return result.data['application/json'];
+};
+const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
+const player=$('player'), timing=$('timing'), form=$('lead');
+const modified=new Set();
+form.oninput=e=>{modified.add(e.target.name);$('saved').textContent=''};
+let busy=false,recorder,url,started,stats,heard;
+function lock(value){
+  busy=value;
+  document.querySelectorAll('#ask button,#ask input,#upload,#reset,#lead button').forEach(el=>el.disabled=value);
+}
+function stopVoice(){
+  window.speechSynthesis?.cancel();
+  player.onplaying=null;
+  player.pause();
+  player.removeAttribute('src');
+  player.load();
+  player.hidden=true;
+  if(url)URL.revokeObjectURL(url);
+  url=null;
+}
+const elapsed=()=>((performance.now()-started)/1000).toFixed(2)+'s';
+function audible(){
+  if(!heard){heard=true;timing.textContent=stats+' · First audio '+elapsed()}
+}
+function fallback(reply){
+  if(!heard && window.speechSynthesis){
+    const speech=new SpeechSynthesisUtterance(reply);
+    speech.lang='en-IN';
+    speech.onstart=audible;
+    speech.onerror=()=>timing.textContent=stats+' · Text only';
+    window.speechSynthesis.speak(speech);
+  }
+  timing.textContent=stats+' · Network voice unavailable. Transcript ready.';
+}
+async function play(first){
+  let packet=first, source,buffer;
+  const chunks=[];
+  function start(blob){
+    player.hidden=false;
+    player.onplaying=audible;
+    player.src=url=URL.createObjectURL(blob);
+    player.play().catch(()=>{if(!heard)timing.textContent=stats+' · Press Play for audio'});
+  }
+  if(!first.done && window.MediaSource?.isTypeSupported('audio/mpeg')){
+    source=new MediaSource();
+    source.onsourceopen=()=>{try{buffer=source.addSourceBuffer('audio/mpeg')}catch{source=null}};
+    start(source);
+  }
+  const deadline=performance.now()+12000;
+  while(true){
+    if(packet.data)chunks.push(Uint8Array.from(atob(packet.data),c=>c.charCodeAt(0)));
+    if(packet.failed || performance.now()>deadline){stopVoice();throw Error()}
+    if(buffer && chunks.length && !buffer.updating)buffer.appendBuffer(chunks.shift());
+    if(packet.done){
+      if(!buffer){
+        if(!chunks.length)throw Error();
+        if(url)stopVoice();
+        start(new Blob(chunks,{type:'audio/mpeg'}));
+        return;
+      }
+      if(!chunks.length && !buffer.updating){source.endOfStream();return}
+      packet.data='';
+      await wait(25);
+    }else{
+      await wait(90);
+      packet=await call('poll',packet.offset);
+    }
+  }
+}
+async function turn(text,recording=''){
+  stopVoice();lock(true);heard=false;started=performance.now();
+  const timer=setInterval(()=>timing.textContent='Thinking · '+elapsed(),100);
+  try{
+    const voice=$('voice').checked;
+    const result=await call('turn',text,recording,voice);
+    clearInterval(timer);
+    if(result.error){timing.textContent=result.error;return}
+    $('question').value='';
+    for(const line of ['You · '+result.text,'FirstGear · '+result.reply]){
+      const p=document.createElement('p');p.textContent=line;$('log').append(p);
+    }
+    $('log').scrollTop=$('log').scrollHeight;
+    for(const [key,value] of Object.entries(result.fields)){
+      if(!modified.has(key))form.elements.namedItem(key).value=String(value);
+    }
+    stats=result.engine+' · Text '+elapsed()+' · Recognition '+result.stt+'s · Answer '+result.answer+'s';
+    timing.textContent=stats;
+    if(voice){try{await play(result)}catch{stopVoice();fallback(result.reply)}}
+  }catch{timing.textContent='Runtime unavailable. Check the Colab connection and rerun the launch cell.'}
+  finally{clearInterval(timer);lock(false)}
+}
+$('ask').onsubmit=e=>{e.preventDefault();if(!busy && $('question').value.trim())turn($('question').value)};
+function sendAudio(blob){
+  if(!blob.size || blob.size>4000000){
+    lock(false);timing.textContent='Choose a short recording up to 4 MB.';return;
+  }
+  lock(true);
+  const file=new FileReader();
+  file.onload=()=>turn('',file.result.split(',')[1]);
+  file.onerror=()=>{lock(false);timing.textContent='Audio unavailable. Type instead.'};
+  file.readAsDataURL(blob);
+}
+$('upload').onchange=e=>{
+  const recording=e.target.files[0];e.target.value='';
+  if(recording && !busy)sendAudio(recording);
+};
+$('mic').onclick=async()=>{
+  if(recorder?.state==='recording'){recorder.stop();return}
+  if(busy)return;
+  stopVoice();lock(true);
+  let stream,ctx,monitor;
+  function release(){
+    clearInterval(monitor);
+    stream?.getTracks().forEach(t=>t.stop());ctx?.close();
+    $('mic').textContent='Speak';
+  }
+  try{
+    ctx=new AudioContext();await ctx.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    const meter=ctx.createAnalyser(),samples=new Float32Array(1024),parts=[];
+    meter.fftSize=samples.length;
+    ctx.createMediaStreamSource(stream).connect(meter);
+    recorder=new MediaRecorder(stream);
+    recorder.ondataavailable=e=>parts.push(e.data);
+    recorder.onstop=()=>{
+      $('mic').disabled=true;
+      release();
+      sendAudio(new Blob(parts));
+    };
+    recorder.start();
+    $('mic').disabled=false;$('mic').textContent='Stop & send';
+    timing.textContent='Listening… Pause for a moment to send automatically.';
+    const begin=performance.now();let last=0;
+    monitor=setInterval(()=>{
+      meter.getFloatTimeDomainData(samples);
+      const now=performance.now();
+      if(Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/samples.length)>.018)last=now;
+      if(recorder.state==='recording' && ((last && now-last>820)||now-begin>20000))recorder.stop();
+    },60);
+  }catch{release();lock(false);timing.textContent='Allow microphone access or type your question.'}
+};
+$('reset').onclick=async()=>{
+  stopVoice();lock(true);
+  try{
+    await call('reset');form.reset();modified.clear();
+    $('log').textContent='';$('question').value='';$('saved').textContent='';timing.textContent='Ready';
+  }catch{timing.textContent='Reset failed. Check the runtime.'}finally{lock(false)}
+};
+form.onsubmit=async e=>{
+  e.preventDefault();if(busy)return;
+  const fields=Object.fromEntries(new FormData(form));
+  for(const key of ['wants_trial','has_ll'])fields[key]=fields[key]==='true';
+  lock(true);
+  try{
+    const res=await call('export',fields);
+    $('saved').textContent=res.error || res.count+' saved in this runtime. Use the download cell below.';
+  }catch{$('saved').textContent='Check runtime and retry.'}finally{lock(false)}
+};
+(async()=>{
+  for(let i=0;i<90;i++){
+    try{
+      const res=await call('status');
+      $('engines').textContent='Mic: '+res.mic+' · Gemini: '+res.cloud+' · Qwen: '+res.local+' · '+res.cached+' cached voices';
+      if(![res.mic,res.local].includes('loading') && i>=8)return;
+    }catch{$('engines').textContent='Rerun the launch cell in Colab.';return}
+    await wait(2400);
+  }
+})();
+})();
+</script>

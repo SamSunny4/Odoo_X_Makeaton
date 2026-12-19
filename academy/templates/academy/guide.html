@@ -4,7 +4,7 @@
 <header><p class="sub">FirstGear · Enrolled learners</p>
 <h1>Learner’s licence study guide</h1>
 <p>Work through each driving decision. Try the follow-up question before opening the answer. The numbers refer to the <a href="{{ bank }}" target="_blank" rel="noopener">Maharashtra question bank</a>.</p>
-<nav class="actions">{% for q in questions %}<a href="#q{{ q.number }}">{{ q.topic }}</a>{% endfor %}</nav></header>
+<nav class="study-nav"><a href="{% url 'road_signs' %}">Road signs</a>{% for q in questions %}<a href="#q{{ q.number }}">{{ q.topic }}</a>{% endfor %}</nav></header>
 {% for q in questions %}
 <section class="panel" id="q{{ q.number }}">
   <p class="sub">Lesson {{ forloop.counter }} · Bank Q{{ q.number }}</p>

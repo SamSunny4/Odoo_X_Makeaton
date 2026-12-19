@@ -87,6 +87,24 @@ def _credit_totals(learner):
     }
 
 
+def credit_breakdown(learner, totals=None, completed=None):
+    """Distinguish instruction received from chargeable late cancellations."""
+    if totals is None:
+        totals = _credit_totals(learner)
+    if any(totals.get(key) is None for key in ("available", "used", "reserved")):
+        return None
+    total = totals["available"] + totals["used"] + totals["reserved"]
+    if completed is None:
+        completed = Lesson.objects.filter(
+            learner=learner, purpose="practice", status=Lesson.Status.COMPLETED
+        ).count()
+    return {
+        **totals, "total": total, "completed": completed,
+        "late": max(0, totals["used"] - completed),
+        "percent": round(100 * completed / total) if total else None,
+    }
+
+
 def _vehicle_outage_exists(vehicle, start, end):
     return (
         VehicleOutage.objects.filter(vehicle=vehicle, starts_at__lt=end)

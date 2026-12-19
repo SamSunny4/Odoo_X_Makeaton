@@ -1,40 +1,42 @@
-# FirstGear AI Calling (Google Colab)
+# FirstGear voice receptionist
 
-Standalone voice AI receptionist demo for **FirstGear (Pune)** designed to run on **Google Colab** (free T4 GPU or CPU) without slowing down or modifying the main Django app.
+[Upload the standalone notebook](firstgear_ai_calling_colab.ipynb) to [Google Colab](https://colab.research.google.com/). Only the notebook is required. It uses the notebook output area for a single browser-based conversation. There is no public server, website connection, telephone dialler or automatic lead import.
 
-## What this demo does
-1. **Answers caller questions** about FirstGear's 4 real courses, fees, timings (6 AM–8 PM), pickup, 3-hour cancel rule, and licence-document checklist.
-2. **Handles voice end-to-end** inside a live web call UI (Gradio):
-   - **Speech → Text:** `faster-whisper` (`small` model on GPU, `base` fallback on CPU)
-   - **Brain (LLM):** Choice of **free local Hugging Face model** (`Qwen/Qwen2.5-1.5B-Instruct`) OR optional **Gemini API** key saved in Colab Secrets (`GEMINI_API_KEY`)
-   - **Text → Speech:** `edge-tts` (`en-IN-NeerjaNeural` natural Indian-English voice)
-3. **Captures structured callback leads** (`name`, `phone`, `course_code`, `preferred_time`, `wants_trial`, `reason`) matching FirstGear's `office` enquiry & callback fields and exports them to `captured_leads.json` / `captured_leads.csv`.
-4. **Keeps safety rules intact:** Fictional `000` numbers only in demos, never asks for Aadhaar/DL/card numbers, and hands off real slot booking and payments to the human office team.
+## Start a demo
 
-## Files in this folder
-| File | Purpose |
-| --- | --- |
-| `firstgear_ai_calling_colab.ipynb` | Ready-to-run Google Colab notebook |
-| `school_knowledge.py` | FirstGear course prices, rules, and structured lead schema |
-| `prompt.txt` | Plain-text receptionist system prompt (easy to edit live) |
-| `requirements.txt` | Python packages installed inside Colab |
+1. Choose **File → Upload notebook**. A GPU runtime is preferable when available. The CPU path uses a smaller speech model.
+2. Optionally enable a **GEMINI_API_KEY** secret in Colab for open-ended questions. Common questions work without a key. Leave **load_local_qwen** checked for local generation. Uncheck it before launching to save the model download on a constrained runtime.
+3. Choose **Runtime → Run all**. After the install and unpack steps, text questions work while models load. Wait for the mic status to show a model and device before speaking. If the runtime is disconnected, reconnect and rerun the notebook.
+4. Use Chrome, allow microphone access and tap **Speak** once per turn. Pause for about 0.8 seconds to submit. **Stop & send** works in a noisy room. Each recording is capped at 20 seconds. If microphone permission is unavailable, type or upload a short audio recording up to 4 MB.
+5. Try “How much is Car Learner?”, “Do you offer pickup?” and “I want a trial.” Try the fictional details **Test Caller**, **0001234567**, **Car plus Licence**, **Morning**, **Yes**. Type the number if transcription drops leading zeros.
+6. Expand **Review & save callback**. Correct any guesses and confirm every field before saving. Rerun the last cell to download JSON or CSV. Download before disconnecting. **New call** clears the conversation and form while retaining saved records in the runtime.
 
-## How to run on Google Colab (3 minutes)
-1. Go to [Google Colab](https://colab.research.google.com/) and sign in.
-2. Choose **File → Upload notebook** and upload `ai_calling/firstgear_ai_calling_colab.ipynb`.
-3. (Recommended) Click **Runtime → Change runtime type → T4 GPU → Save**.
-4. *(Optional, for smarter replies)* Open the **🔑 Secrets** icon in the left sidebar, add `GEMINI_API_KEY`, and turn on notebook access. If skipped, the notebook automatically runs the free local `Qwen2.5-1.5B-Instruct` model.
-5. Click **Runtime → Run all**.
-6. Wait for the last cell to print a **public `https://....gradio.live` URL** — open it on your laptop or phone, click the mic (or type a question), and talk to the FirstGear AI receptionist!
+## What runs where
 
-## Connecting captured leads back to FirstGear
-When the call ends, the notebook saves `captured_leads.json` with fields matching `office/forms.py`:
-- `name`
-- `phone` (synthetic `000` demo format)
-- `course_code` (`two`, `car`, `plus`, `refresh`)
-- `preferred_time` (`Morning` or `Afternoon`)
-- `has_ll` (`true` / `false`)
-- `source` (`call`)
-- `notes` (trial request / callback summary)
+| Stage | Normal path | Recovery |
+| --- | --- | --- |
+| Listening | Browser silence detection, English Faster Whisper with beam size 1 and voice activity detection | GPU base.en, then CPU tiny.en, then typed input |
+| Common questions | Local course data and prepared answers, with background voice caching | Text remains available even if optional packages fail |
+| Other questions | Optional Gemini 3.5 Flash Lite with recent conversation context | One transient retry within the caller's time budget, then local Qwen2.5 0.5B if ready, then office handoff |
+| Speaking | Edge TTS in Indian English, streamed as MP3 on compatible browsers | Buffered playback on other browsers, browser speech when available after network failure, transcript always shown |
+| Callback | Rule-based suggestions from caller turns, editable form, server-side validation | Reject invalid fields, deduplicate identical records, cap the batch at 50 |
 
-Staff can enter those captured leads into **Learners → Add offline enquiry** (`/office/`) on the main Django app. *(Live telephony webhooks like Twilio/Exotel are intentionally deferred until HTTPS hosting and consent policies are configured.)*
+Use fictional data only. Microphone audio goes to the Colab runtime for transcription. If enabled, Gemini can receive questions and recent context. Edge TTS receives prepared phrases during warmup and reply text when voice is enabled. Browser speech may use an online provider. Pattern checks cannot detect every identifier. Review generated answers and never promise a confirmed slot, licence or payment.
+
+## Check speed before judging
+
+Warm up once, then ask the same question by microphone five times. Compare a course question with a question requiring a model. **Text** measures submission to visible reply, including notebook round trips. **Recognition** and **Answer** are Python processing times. **First audio** starts at submission and ends when playback begins. These measurements exclude the recording and silence wait. Aim for under three seconds on warm FAQ turns. Hardware, network latency, browser autoplay and free runtime availability vary.
+
+If audio is blocked, press Play. Disable voice for a text-only demo. Recheck the engine status after a fresh runtime. Colab can reclaim free runtimes. See the [Colab FAQ](https://research.google.com/colaboratory/faq.html) and [notebook callbacks](https://colab.research.google.com/notebooks/snippets/advanced_outputs.ipynb).
+
+## Maintain the notebook
+
+Edit the Python files, `prompt.txt`, `requirements.txt` or `call.html` here. The builder embeds those sources in the notebook. The standard Colab runtime supplies PyTorch and NumPy. From the repository root run the following commands in PowerShell.
+
+```powershell
+Set-Location ai_calling
+..\.venv\Scripts\python.exe build_notebook.py
+..\.venv\Scripts\python.exe -m unittest test_call
+```
+
+Tests use simulated external services. They verify the packaged notebook, routing, fallback, redaction and export without downloading models or contacting an API.

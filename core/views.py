@@ -120,10 +120,15 @@ def home(request):
             }
         )
     elif role == "learner":
+        from academy.models import Quiz
+        from academy.signs import PREVIEWS
+        context["previews"] = PREVIEWS
+        context["latest"] = Quiz.objects.filter(learner=profile).order_by("-taken", "-pk").first()
         context["balance"] = office.summary(request.user)["balance_paise"]
         if profile.stage == Learner.Stage.ENROLLED:
             if schedule["available"] is not None and schedule["reserved"] is not None:
                 context["unused"] = schedule["available"] + schedule["reserved"]
+                context["credits"] = timetable.credit_breakdown(profile, schedule)
     return render(request, "core/home.html", context)
 
 

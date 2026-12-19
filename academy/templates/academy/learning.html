@@ -1,7 +1,14 @@
 {% extends 'academy/base.html' %}
+{% load static %}
+{% block extra_head %}{{ block.super }}<script defer src="{% static 'academy/quiz.js' %}"></script>{% endblock %}
 {% block title %}Learning centre{% endblock %}
 {% block workspace %}
-<h1>{{ person.name }} · Learning centre</h1>
+<header><p class="sub">{{ person.name }} · {{ person.get_course_code_display }}</p><h1>Learning centre</h1>
+{% if role == 'learner' %}
+<nav class="study-nav" aria-label="Learning centre">
+<a href="#readiness">Progress</a><a href="#study">Test prep</a><a href="#test">Signs quiz</a>
+<a href="#attendance">Attendance</a><a href="#documents">Documents</a><a href="#family">Parent access</a>
+</nav>{% endif %}</header>
 {% if passed %}
 <section class="panel lead"><h2>Driving test passed</h2>
 {% if role == 'learner' %}<p>How was your experience? Keep practising with a one-hour refresher for ₹700.</p>
@@ -15,34 +22,14 @@
 {% endif %}
 {% include 'academy/progress.html' %}
 {% if role == 'learner' %}
-<section class="panel" id="test">
-<h2>Road signs practice</h2>
-<p class="actions"><a href="{% url 'mock_test' %}">Try the Maharashtra mock test</a>
-{% if person.stage == "enrolled" %}<a class="btn" href="{% url 'licence_guide' %}">Open full study guide</a>{% else %}The full study guide unlocks after enrolment.{% endif %}</p>
-{% if feedback %}<h3>Score · {{ latest.percent }}%</h3>
-{% for prompt,answer,right in feedback %}<div class="row">{{ prompt }}<br><strong>{% if right %}Correct{% else %}Review{% endif %} · {{ answer }}</strong></div>{% endfor %}{% endif %}
-<details {% if not latest %}open{% endif %}><summary>Take the six-question test</summary>
-<form method="post" action="#test">{% csrf_token %}
-{% for prompt, choices, key in questions %}<fieldset><legend>{{ forloop.counter }}. {{ prompt }}</legend>
-{% for choice in choices %}<label class="option"><input type="radio" required name="q{{ forloop.parentloop.counter0 }}" value="{{ forloop.counter0 }}">{{ choice }}</label>{% endfor %}</fieldset>{% endfor %}
-<button class="btn" name="action" value="quiz">Check answers</button></form></details>
-<a href="https://www.traffic.delhipolice.gov.in/sites/default/files/uploads/2021/LITERATURE/NEW-ROAD-SIGNS.pdf" rel="noreferrer">Study the Delhi Traffic Police road sign chart</a>
-</section>
-<section class="panel"><h2>Parent access</h2>
-<p>Anyone with this link can read scores and practice recommendations for seven days. Share only with someone you trust.</p>
-{% if access %}<p class="address"><a href="{% url 'family' access.token %}">{{ request.scheme }}://{{ request.get_host }}{% url 'family' access.token %}</a></p>{% endif %}
-<form method="post" class="actions">{% csrf_token %}<button class="btn" name="action" value="share">{% if access %}Replace{% else %}Create{% endif %} link</button>
-{% if access %}<button class="btn" name="action" value="revoke">Revoke access</button>{% endif %}</form></section>
+{% include 'academy/study.html' %}
+{% include 'academy/quiz.html' %}
 {% endif %}
-<div class="split">
-<section class="panel"><h2>Class attendance</h2>
+<section class="panel" id="attendance"><h2>Class attendance</h2>
 {% for entry in attendance %}<p class="row">{{ entry.day|date:"d M Y" }} · {{ entry.get_subject_display }}</p>{% empty %}<p>No classes recorded yet.</p>{% endfor %}
 {% if role == 'admin' %}<form method="post">{% csrf_token %}{{ attendance_form.as_p }}<button class="btn" name="action" value="attendance">Record attendance</button></form>{% endif %}
 </section>
-<section class="panel"><h2>Recent practice tests</h2>
-{% for q in quizzes %}<p class="row">{{ q.taken|date:"d M Y, H:i" }} · {{ q.percent }}%</p>{% empty %}<p>Waiting for the first test.</p>{% endfor %}</section>
-</div>
-<section class="panel"><h2>Enrolment documents</h2>
+<section class="panel" id="documents"><h2>Enrolment documents</h2>
 <p>Use fictional samples only. The office and this learner can download these files. Uploading a replacement overwrites the previous copy.</p>
 {% for item in files %}<form method="post" action="{% url 'documents' person.pk %}" class="line row">{% csrf_token %}
 <a href="{% url 'download' person.pk item.kind %}">{{ item.get_kind_display }} · {{ item.updated|date:"d M Y" }}</a>
@@ -55,4 +42,11 @@
 <label>Electronic signature<input required name="name" placeholder="Type your registered name"></label>
 <label class="option"><input type="checkbox" name="consent" required>I confirm my enrolment in {{ person.get_course_code_display }}.</label>
 <button class="btn">Sign enrolment</button></form>{% endif %}</section>
+{% if role == 'learner' %}
+<section class="panel" id="family"><h2>Parent access</h2>
+<p>Anyone with this link can read scores and practice recommendations for seven days. Share only with someone you trust.</p>
+{% if access %}<p class="address"><a href="{% url 'family' access.token %}">{{ request.scheme }}://{{ request.get_host }}{% url 'family' access.token %}</a></p>{% endif %}
+<form method="post" class="actions">{% csrf_token %}<button class="btn" name="action" value="share">{% if access %}Replace{% else %}Create{% endif %} link</button>
+{% if access %}<button class="btn" name="action" value="revoke">Revoke access</button>{% endif %}</form></section>
+{% endif %}
 {% endblock %}
