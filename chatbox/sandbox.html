@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FirstGear Chatbox Sandbox</title>
+  <link rel="stylesheet" href="/static/chatbox.css">
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #f4f6f7;
+      color: #182c39;
+      line-height: 1.5;
+    }
+    header {
+      background: #142d3c;
+      color: #ffffff;
+      padding: 1rem 0;
+    }
+    .wrap {
+      width: min(92%, 64rem);
+      margin-inline: auto;
+    }
+    header h1 { margin: 0; font-size: 1.35rem; }
+    header p { margin: .2rem 0 0; color: #b7d7d0; font-size: .92rem; }
+    main { padding: 1.5rem 0 6rem; display: grid; gap: 1rem; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d4dee2;
+      border-radius: .75rem;
+      padding: 1.25rem;
+    }
+    .card h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+    pre {
+      margin: .65rem 0 0;
+      padding: .85rem;
+      border-radius: .5rem;
+      background: #f4f6f7;
+      border: 1px solid #dce5e2;
+      overflow-x: auto;
+      font-size: .86rem;
+    }
+    .pill {
+      display: inline-block;
+      padding: .2rem .6rem;
+      border-radius: 999px;
+      background: #e0f3eb;
+      color: #095248;
+      font-weight: 650;
+      font-size: .85rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>FirstGear Chatbox — Isolated Sandbox</h1>
+      <p>Standalone test harness on port 8010. Main FirstGear site is untouched until you say to add it.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <span class="pill">Testing mode</span>
+      <h2>What to test in the chatbox (bottom-right)</h2>
+      <ul>
+        <li>Click <strong>Compare all courses</strong> to verify the 4 course prices match <code>core/courses.py</code>.</li>
+        <li>Click <strong>Timings &amp; cancellation rule</strong> or <strong>Form 2 &amp; learner's licence</strong>.</li>
+        <li>Click <strong>Request a callback</strong> and walk through Name → <code>000</code> phone → Course → Morning/Afternoon → LL status.</li>
+        <li>Try typing a fake 12-digit number like <code>1234 5678 9012</code> to verify the privacy block triggers.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Captured sandbox leads (<code>chatbox/sandbox_leads.json</code>)</h2>
+      <p style="margin:0;color:#465965;">Leads saved during chatbox testing stay isolated here instead of writing to <code>db.sqlite3</code>.</p>
+      <pre id="leads-preview">Loading...</pre>
+    </section>
+  </main>
+
+  <div id="fg-chatbox" data-endpoint="/api/chat" data-auto-open="true">
+    <button id="fg-chat-toggle" class="fg-chat-launcher" type="button" aria-expanded="false" aria-controls="fg-chat-panel">
+      Ask FirstGear
+    </button>
+    <section id="fg-chat-panel" class="fg-chat-panel" hidden aria-label="FirstGear Assistant">
+      <div class="fg-chat-head">
+        <div>
+          <h2 class="fg-chat-title">FirstGear Assistant</h2>
+          <p class="fg-chat-sub">Courses, timings &amp; callback help (Pune)</p>
+        </div>
+        <button id="fg-chat-close" class="fg-chat-close" type="button" aria-label="Close chat">Close</button>
+      </div>
+      <div id="fg-chat-log" class="fg-chat-log" role="log" aria-live="polite"></div>
+      <div id="fg-chat-chips" class="fg-chat-chips" aria-label="Quick questions"></div>
+      <form id="fg-chat-form" class="fg-chat-form">
+        <label for="fg-chat-input" style="position:absolute;left:-9999px;">Ask a question</label>
+        <input id="fg-chat-input" class="fg-chat-input" type="text" maxlength="500" placeholder="Ask about courses, fees, or callbacks..." autocomplete="off">
+        <button id="fg-chat-send" class="fg-chat-send" type="submit">Send</button>
+      </form>
+    </section>
+  </div>
+
+  <script src="/static/chatbox.js"></script>
+  <script>
+    async function refreshLeads() {
+      try {
+        const res = await fetch("/api/leads");
+        const data = await res.json();
+        document.getElementById("leads-preview").textContent = JSON.stringify(data, null, 2);
+      } catch (e) {
+        document.getElementById("leads-preview").textContent = "Unable to load sandbox leads.";
+      }
+    }
+    refreshLeads();
+    window.addEventListener("fg-chatbox-turn", refreshLeads);
+  </script>
+</body>
+</html>
