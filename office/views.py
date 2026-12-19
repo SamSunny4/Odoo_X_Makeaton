@@ -2,6 +2,8 @@ import uuid
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.views.decorators.cache import never_cache
 from django.db.models import Q
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -21,10 +23,11 @@ from .forms import (
     OfflineLeadForm,
     PaymentForm,
     PublicEnquiryForm,
+    RegistrationForm,
     SearchForm,
     StageActionForm,
 )
-from .models import Callback, Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration
 from .services import (
     active_callback_count,
     add_extra_charge,
@@ -173,12 +176,46 @@ def _detail_context(
     return context
 
 
+@never_cache
+@require_http_methods(["GET", "POST"])
+def register(request):
+    initial = {"request_key": uuid.uuid4()}
+    if request.GET.get("course") in COURSES:
+        initial["course_code"] = request.GET["course"]
+    form = RegistrationForm(request.POST if request.method == "POST" else None, initial=initial)
+    if form.is_bound:
+        if request.FILES or set(request.POST) - {"csrfmiddlewaretoken", *form.fields} or any(
+            len(values) != 1 for _, values in request.POST.lists()
+        ):
+            return HttpResponseBadRequest("Unexpected registration fields.")
+        if form.is_valid():
+            data = form.cleaned_data
+            with transaction.atomic():
+                if not SchoolRegistration.objects.filter(request_key=data["request_key"]).exists():
+                    learner = Learner.objects.create(
+                        source=Learner.Source.WEB, stage=Learner.Stage.ENQUIRY,
+                        has_ll=data["has_ll"] == "yes",
+                        **{key: data[key] for key in (
+                            "name", "phone", "course_code", "preferred_time",
+                            "pickup", "instructor_preference",
+                        )},
+                    )
+                    SchoolRegistration.objects.create(
+                        learner=learner, state=data["state"], request_key=data["request_key"]
+                    )
+            messages.success(request, "Registration received for office review. No payment or lesson has been booked.")
+            return redirect("office:landing")
+    return render(request, "office/register.html", {"form": form}, status=400 if form.is_bound else 200)
+
+
 @require_safe
 def landing(request):
+    selected = request.GET.get("course")
+    initial = {"course_code": selected} if selected in COURSES else {}
     return render(
         request,
         "office/landing.html",
-        {"courses": COURSES.values(), "enquiry_form": PublicEnquiryForm()},
+        {"courses": COURSES, "enquiry_form": PublicEnquiryForm(initial=initial)},
     )
 
 
@@ -193,7 +230,7 @@ def enquiry(request):
         return render(
             request,
             "office/landing.html",
-            {"courses": COURSES.values(), "enquiry_form": form},
+            {"courses": COURSES, "enquiry_form": form},
             status=400,
         )
 
@@ -214,6 +251,7 @@ def enquiry(request):
 
 
 def _index_rows(learners):
+    learners = learners.select_related("registration")
     licence_map = {
         rec.learner_id: rec
         for rec in LicenceRecord.objects.filter(learner__in=learners)

@@ -20,86 +20,6 @@
 .office-checkbox { display: flex; align-items: center; gap: .5rem; font-weight: 600; min-height: 2.25rem; }
 .office-checkbox input[type="checkbox"] { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; }
 
-/* Landing hero & course cards */
-.office-hero {
-  background: linear-gradient(135deg, #142d3c 0%, #095248 100%);
-  color: #ffffff;
-  border: 0;
-  padding: 1.75rem 1.5rem;
-}
-.office-hero h1 { margin: 0 0 .5rem; font-size: clamp(1.55rem, 3.5vw, 2.25rem); line-height: 1.18; }
-.office-hero p { margin: 0 0 1rem; max-width: 44rem; color: #e2eef2; }
-.office-hero .office-eyebrow {
-  display: inline-block;
-  margin-bottom: .6rem;
-  padding: .2rem .65rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .16);
-  color: #ffffff;
-  font-size: .82rem;
-  font-weight: 650;
-  letter-spacing: .02em;
-}
-.office-hero-actions { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
-.office-btn-light { background: #ffffff; color: #095248; text-decoration: none; }
-.office-btn-light:hover { background: #e8f3f0; }
-.office-btn-outline {
-  background: transparent;
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, .55);
-  text-decoration: none;
-}
-.office-btn-outline:hover { background: rgba(255, 255, 255, .12); }
-
-.office-course-card {
-  display: flex;
-  flex-direction: column;
-  gap: .45rem;
-  height: 100%;
-  box-sizing: border-box;
-}
-.office-course-card h2 { margin: 0; font-size: 1.2rem; }
-.office-course-card .office-course-footer { margin-top: auto; padding-top: .5rem; }
-.office-course-kind {
-  align-self: flex-start;
-  font-size: .78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-}
-.office-steps {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: .85rem;
-  counter-reset: fg-step;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.office-steps li {
-  position: relative;
-  padding: .9rem 1rem .9rem 3rem;
-  border: 1px solid #d4dee2;
-  border-radius: .6rem;
-  background: #fbfcfd;
-}
-.office-steps li::before {
-  counter-increment: fg-step;
-  content: counter(fg-step);
-  position: absolute;
-  left: .9rem;
-  top: .9rem;
-  width: 1.55rem;
-  height: 1.55rem;
-  border-radius: 999px;
-  background: #09675b;
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: .85rem;
-}
-
 /* Tables, badges & controls */
 .office-table { width: 100%; border-collapse: collapse; font-size: .94rem; }
 .office-table th,
@@ -122,7 +42,6 @@
 .office-alert-box { padding: .75rem 1rem; border-radius: .5rem; border: 1px solid #ebd08c; }
 .office-danger-box { padding: .75rem 1rem; border-radius: .5rem; background: #fdf0f0; border: 1px solid #e6b8b8; color: #9c2323; }
 .office-info-box { padding: .8rem 1rem; border-radius: .5rem; background: #eef6f8; border: 1px solid #c6dce2; color: #182c39; }
-.office-price { font-size: 1.4rem; font-weight: 800; color: #09675b; margin: .1rem 0; font-variant-numeric: tabular-nums; }
 .office-badge-muted { background: #e6ecef; color: #364954; }
 .office-badge-danger { background: #fbe5e5; color: #9c2323; }
 .office-badge-count {
@@ -164,8 +83,6 @@
 .office-link-btn:hover { text-decoration: underline; }
 
 @media (max-width: 640px) {
-  .office-hero { padding: 1.25rem 1.05rem; }
-  .office-hero-actions .btn { flex: 1 1 auto; text-align: center; }
   .office-header-row { align-items: stretch; }
   .office-header-row .office-actions { width: 100%; }
   .office-header-row .btn { flex: 1 1 auto; text-align: center; }

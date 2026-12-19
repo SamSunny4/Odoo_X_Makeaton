@@ -50,6 +50,54 @@ class OfficeBaseTestCase(TestCase):
 
 
 class PublicAndIntakeTests(OfficeBaseTestCase):
+    def test_school_registration_with_and_without_licence(self):
+        url = reverse("office:register")
+        for answer, state in (("yes", "KA"), ("no", "KL")):
+            page = self.client.get(url, {"course": "car"})
+            self.assertContains(page, "form-2.pdf")
+            form = page.context["form"]
+            self.assertEqual(form["course_code"].value(), "car")
+            data = dict(name="Demo Registration", phone="0000000142", course_code="car",
+                        state=state, has_ll=answer, request_key=str(form["request_key"].value()))
+            for _ in range(2):
+                self.assertRedirects(self.client.post(url, data), reverse("office:landing"))
+            learner = Learner.objects.get(registration__request_key=data["request_key"])
+            self.assertEqual(learner.registration.state, state)
+            self.assertEqual(learner.has_ll, answer == "yes")
+            self.assertEqual(learner.stage, Learner.Stage.ENQUIRY)
+            self.assertFalse(Charge.objects.filter(learner=learner).exists())
+
+    def test_registration_rejects_missing_choice_and_private_pdf_fields(self):
+        url = reverse("office:register")
+        form = self.client.get(url).context["form"]
+        data = dict(name="Demo Registration", phone="0000000142", course_code="car",
+                    state="TN", request_key=str(form["request_key"].value()))
+        before = Learner.objects.count()
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        for extra in ({"birth": "1999-01-01"}, {"stage": "enrolled"}, {"state": "XX"}):
+            self.assertEqual(self.client.post(url, {**data, "has_ll": "no", **extra}).status_code, 400)
+        self.assertEqual(Learner.objects.count(), before)
+
+    def test_course_links_preselect_the_enquiry_without_javascript(self):
+        landing = reverse("office:landing")
+        page = self.client.get(landing)
+        for code in COURSES:
+            with self.subTest(code=code):
+                self.assertContains(page, f'href="{landing}?course={code}#enquiry"')
+                selected = self.client.get(landing, {"course": code})
+                self.assertEqual(selected.context["enquiry_form"]["course_code"].value(), code)
+        unknown = self.client.get(landing, {"course": "unknown"})
+        self.assertIsNone(unknown.context["enquiry_form"]["course_code"].value())
+
+    def test_invalid_enquiry_keeps_the_course_and_anchors_feedback(self):
+        before = Learner.objects.count()
+        response = self.client.post(reverse("office:enquiry"), {
+            "name": "Demo Cedar", "course_code": "plus", "phone": "",
+        })
+        self.assertContains(response, 'autofocus role="alert"', status_code=400)
+        self.assertContains(response, 'value="plus" selected', status_code=400)
+        self.assertEqual(Learner.objects.count(), before)
+
     def test_landing_shows_all_four_courses(self):
         response = self.client.get(reverse("office:landing"))
         self.assertEqual(response.status_code, 200)

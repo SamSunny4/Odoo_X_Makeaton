@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="person" viewBox="0 0 24 24">
+    <circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>
+  </symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24">
+    <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>
+  </symbol>
+  <symbol id="phone" viewBox="0 0 24 24">
+    <path d="M5 3h3l2 5-2.5 2.5a15 15 0 0 0 6 6L16 14l5 2v3a2 2 0 0 1-2.2 2C10 20 4 14 3 5.2A2 2 0 0 1 5 3Z"/>
+  </symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l4 2.5"/>
+  </symbol>
+  <symbol id="home" viewBox="0 0 24 24">
+    <path d="M2 11 12 2l10 9M4 9.5V20a1 1 0 0 0 1 1h4v-7h6v7h4a1 1 0 0 0 1-1V9.5"/>
+  </symbol>
+  <symbol id="car" viewBox="0 0 24 24">
+    <path d="m4 10 2-5a2 2 0 0 1 2-1h8a2 2 0 0 1 2 1l2 5M2 9l2 1h16l2-1M4 10l-2 3v6a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-1h12v1a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-6l-2-3M5 14h2m10 0h2"/>
+  </symbol>
+  <symbol id="licence" viewBox="0 0 24 24">
+    <rect x="2" y="4" width="20" height="16" rx="2.5"/><circle cx="8" cy="10" r="2"/>
+    <path d="M5 16c.5-3 5.5-3 6 0m3-6h5m-5 4h4"/>
+  </symbol>
+  <symbol id="plus" viewBox="0 0 24 24">
+    <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6m1-18v6h6l-6-6Zm6 6v3M8 9h1m-1 4h4m-4 4h2m4 0 2.5 2.5L22 14"/>
+  </symbol>
+  <symbol id="refresh" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2"/>
+    <path d="M2.7 10Q12 7 21.3 10M10 21q0-7-7-8m11 8q0-7 7-8"/>
+  </symbol>
+  <symbol id="two" viewBox="0 0 24 24">
+    <circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/>
+    <path d="M2 13q2-4 7-3l1.5 5H13l3-6-1.5-5H12m4 5 3 8M4 8h5M16 5h3v3h-3M8 17h5l2-3"/>
+  </symbol>
+</svg>

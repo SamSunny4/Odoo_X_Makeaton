@@ -12,6 +12,7 @@
         · {{ course.label }}
         · Source: {{ learner.get_source_display }}
         · Phone: {{ learner.phone }}
+        {% if is_admin and learner.registration %} · Registration · {{ learner.registration.get_state_display }} · Learner’s licence {{ learner.has_ll|yesno:"held,pending" }}{% endif %}
       </p>
     </div>
     {% if is_admin %}

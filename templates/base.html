@@ -6,8 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}FirstGear{% endblock %} · Driving school</title>
   <link rel="stylesheet" href="{% static 'core/base.css' %}">
+  {% block extra_head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <nav class="shell" aria-label="Main">
@@ -41,12 +42,12 @@
           <button class="btn" type="submit">Sign out</button>
         </form>
       {% else %}
-        <a href="{% url 'login' %}">Sign in</a>
+        {% block public_nav %}<a href="{% url 'login' %}">Sign in</a>{% endblock %}
       {% endif %}
     </nav>
   </header>
   <main class="shell" id="main">
-    <p class="notice">Local demo · Use fictional data only.</p>
+    {% block demo_notice %}<p class="notice">Local demo · Use fictional data only.</p>{% endblock %}
     {% for message in messages %}
       <p class="panel {{ message.tags }}" role="status">{{ message }}</p>
     {% endfor %}

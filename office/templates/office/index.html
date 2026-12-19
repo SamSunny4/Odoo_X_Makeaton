@@ -74,7 +74,9 @@
           <tbody>
             {% for row in rows %}
               <tr>
-                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a></td>
+                <td><a href="{% url 'office:detail' row.learner.pk %}"><strong>{{ row.learner.name }}</strong></a>
+                  {% if row.learner.registration %}<div class="office-meta">Registration · {{ row.learner.registration.get_state_display }}</div>{% endif %}
+                </td>
                 <td>{{ row.learner.phone }}</td>
                 <td>{{ row.learner.get_source_display }}</td>
                 <td>

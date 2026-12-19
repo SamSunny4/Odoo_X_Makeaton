@@ -3,6 +3,17 @@ from django.db import models
 from django.db.models import Q
 
 
+class SchoolRegistration(models.Model):
+    STATES = [
+        ("AP", "Andhra Pradesh"), ("KA", "Karnataka"), ("KL", "Kerala"),
+        ("MH", "Maharashtra"), ("PY", "Puducherry"), ("TN", "Tamil Nadu"),
+        ("TS", "Telangana"),
+    ]
+    learner = models.OneToOneField("core.Learner", on_delete=models.CASCADE, related_name="registration")
+    state = models.CharField(max_length=2, choices=STATES)
+    request_key = models.UUIDField(unique=True)
+
+
 class LicenceRecord(models.Model):
     class TestResult(models.TextChoices):
         PENDING = "pending", "Pending"

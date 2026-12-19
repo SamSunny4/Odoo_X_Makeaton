@@ -1,0 +1,20 @@
+.landing { background: #f1f6f4; }
+.registration { width: min(92%, 49rem); margin: 3rem auto 5rem; }
+.registration h1 { font-size: clamp(2rem,5vw,3rem); letter-spacing: -.05em; margin-top: .65rem; }
+.registration section { background: white; margin-top: 1.5rem; padding: clamp(1rem,4vw,2rem); border: 1px solid var(--line); border-radius: 1rem; }
+.registration h2 { font-size: 1.35rem; margin-bottom: 1.35rem; letter-spacing: -.03em; }
+.registration fieldset { border: 0; margin: 1.2rem 0 0; padding: 0; min-width: 0; }
+.registration legend, .registration summary, .registration a { font-weight: 750; }
+.registration a { text-decoration: underline; }
+#id_has_ll { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: .75rem; }
+#id_has_ll label { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .6rem; display: block; cursor: pointer; }
+#id_has_ll label:has(:checked) { background: var(--tint); border-color: var(--green); }
+#id_has_ll input { accent-color: var(--green); }
+.registration .primary, .registration details p { margin-top: 1rem; }
+.registration details { margin: 1.3rem 0; padding: 1rem; background: var(--tint); border-radius: .6rem; }
+.registration summary { color: var(--green); cursor: pointer; }
+#blank { display: inline-block; margin-top: 1rem; }
+#pdf-fields label { font-size: .9rem; font-weight: 700; min-width: 0; }
+#pdf-fields input, #pdf-fields textarea { display: block; width: 100%; min-width: 0; margin-top: .4rem; padding: .65rem; border: 1px solid #adbfbb; border-radius: .4rem; font: 500 1rem Manrope,sans-serif; }
+#pdf-status { color: var(--green); }
+.registration .errorlist, .registration [role="alert"] { color: #9c2323; }

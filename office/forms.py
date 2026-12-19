@@ -5,7 +5,7 @@ from django.utils import timezone
 from core.courses import COURSES
 from core.models import Learner
 
-from .models import Callback, Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration
 from .validators import (
     parse_rupees_to_paise,
     reject_id_like_text,
@@ -23,15 +23,17 @@ ADDON_CHOICES = [
 class PublicEnquiryForm(forms.Form):
     name = forms.CharField(
         max_length=100,
-        label="Fictional learner name",
+        label="Learner name",
         widget=forms.TextInput(attrs={"placeholder": "e.g. Demo Aarav"}),
     )
     phone = forms.CharField(
         max_length=20,
-        label="Synthetic phone token",
+        label="Phone number",
         widget=forms.TextInput(attrs={"placeholder": "e.g. 0000000101"}),
     )
-    course_code = forms.ChoiceField(choices=COURSE_CHOICES, label="Course")
+    course_code = forms.ChoiceField(
+        choices=[("", "Choose a course"), *COURSE_CHOICES], label="Course"
+    )
     preferred_time = forms.CharField(
         max_length=80,
         required=False,
@@ -81,6 +83,24 @@ class OfflineLeadForm(forms.Form):
         return reject_id_like_text(
             self.cleaned_data.get("instructor_preference", "").strip()
         )
+
+
+class RegistrationForm(PublicEnquiryForm):
+    request_key = forms.UUIDField(widget=forms.HiddenInput)
+    state = forms.ChoiceField(choices=[("", "Choose your state"), *SchoolRegistration.STATES],
+                              label="State or union territory")
+    has_ll = forms.ChoiceField(label="Do you have a learner’s licence?",
+        choices=[("yes", "Yes, I have one"), ("no", "No, I need one")], widget=forms.RadioSelect)
+    pickup = forms.CharField(label="Pickup area", max_length=200, required=False,
+                             validators=[reject_id_like_text])
+    instructor_preference = forms.CharField(max_length=100, required=False,
+                                            validators=[reject_id_like_text])
+
+    def clean_phone(self):
+        value = super().clean_phone()
+        if sum(ch.isdigit() for ch in value) < 7:
+            raise ValidationError("Enter at least seven digits.")
+        return value
 
 
 class SearchForm(forms.Form):
