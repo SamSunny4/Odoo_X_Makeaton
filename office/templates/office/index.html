@@ -6,7 +6,32 @@
 <div class="office-stack">
   <div class="office-header-row">
     <h1>Learner search &amp; intake</h1>
-    <a class="btn office-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
+    <div class="office-actions">
+      <a class="btn office-btn-secondary" href="{% url 'office:callbacks' %}">
+        Callbacks{% if index_stats.actionable_callbacks %}<span class="office-badge-count">{{ index_stats.actionable_callbacks }}</span>{% endif %}
+      </a>
+      <a class="btn office-btn-secondary" href="{% url 'office:collections' %}">Collections</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="office-meta">Total learners</p>
+      <p class="office-kpi">{{ index_stats.total }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Enquiries &amp; trials</p>
+      <p class="office-kpi">{{ index_stats.leads }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Enrolled</p>
+      <p class="office-kpi">{{ index_stats.enrolled }}</p>
+    </div>
+    <div class="panel">
+      <p class="office-meta">Callbacks due / overdue</p>
+      <p class="office-kpi">{{ index_stats.actionable_callbacks }}</p>
+      <p class="office-meta"><a class="office-link-btn" href="{% url 'office:callbacks' %}">Open callback list →</a></p>
+    </div>
   </div>
 
   {% if url_search_ignored %}

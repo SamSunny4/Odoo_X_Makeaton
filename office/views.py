@@ -13,6 +13,8 @@ from core.models import Learner
 from core.roles import require_role, role_of
 
 from .forms import (
+    CallbackCreateForm,
+    CallbackUpdateForm,
     ExtraChargeForm,
     IntakeUpdateForm,
     LicenceRecordForm,
@@ -22,15 +24,19 @@ from .forms import (
     SearchForm,
     StageActionForm,
 )
-from .models import Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment
 from .services import (
+    active_callback_count,
     add_extra_charge,
+    callback_dashboard,
     collections_overview,
     enrol_learner,
     ledger_totals,
     licence_status,
     mark_trial,
     record_payment,
+    schedule_callback,
+    update_callback_outcome,
     update_intake,
 )
 
@@ -91,6 +97,7 @@ def _detail_context(
     licence_form=None,
     payment_form=None,
     extra_form=None,
+    callback_form=None,
 ):
     is_admin = role_of(request.user) == "admin"
     course = COURSES.get(learner.course_code)
@@ -143,6 +150,23 @@ def _detail_context(
                         "request_key": _new_request_key("ext"),
                     },
                 ),
+                "callback_form": callback_form
+                or CallbackCreateForm(
+                    initial={
+                        "learner": learner.pk,
+                        "reason": (
+                            Callback.Reason.ENQUIRY
+                            if learner.stage != Learner.Stage.ENROLLED
+                            else Callback.Reason.RENEWAL
+                        ),
+                        "due_date": timezone.localdate(),
+                        "request_key": _new_request_key("cbk"),
+                    }
+                ),
+                "callbacks": list(
+                    Callback.objects.filter(learner=learner).order_by("due_date", "pk")
+                ),
+                "today": timezone.localdate(),
                 "enrol_request_key": _new_request_key("enr"),
             }
         )
@@ -236,6 +260,7 @@ def index(request):
                     "lead_form": OfflineLeadForm(),
                     "search_active": True,
                     "url_search_ignored": bool(request.GET.get("q")),
+                    "index_stats": _index_stats(),
                 },
                 status=400,
             )
@@ -249,6 +274,7 @@ def index(request):
             "lead_form": OfflineLeadForm(),
             "search_active": bool(search_query),
             "url_search_ignored": bool(request.GET.get("q")),
+            "index_stats": _index_stats(),
         },
     )
 
@@ -274,6 +300,7 @@ def lead_create(request):
                 "lead_form": form,
                 "search_active": False,
                 "url_search_ignored": False,
+                "index_stats": _index_stats(),
             },
             status=400,
         )
@@ -510,4 +537,143 @@ def extra_create(request, learner_id):
 @require_role("admin")
 @require_safe
 def collections(request):
-    return render(request, "office/collections.html", collections_overview())
+    context = collections_overview()
+    context["actionable_callbacks"] = active_callback_count()
+    return render(request, "office/collections.html", context)
+
+
+def _index_stats():
+    return {
+        "total": Learner.objects.count(),
+        "leads": Learner.objects.exclude(stage=Learner.Stage.ENROLLED).count(),
+        "enrolled": Learner.objects.filter(stage=Learner.Stage.ENROLLED).count(),
+        "actionable_callbacks": active_callback_count(),
+    }
+
+
+def _callbacks_context(create_form=None):
+    data = callback_dashboard()
+    data["create_form"] = create_form or CallbackCreateForm(
+        initial={
+            "due_date": timezone.localdate(),
+            "request_key": _new_request_key("cbk"),
+        }
+    )
+    data["outcome_choices"] = Callback.Outcome.choices
+    return data
+
+
+@require_role("admin")
+@require_safe
+def callbacks(request):
+    return render(request, "office/callbacks.html", _callbacks_context())
+
+
+@require_role("admin")
+@require_POST
+def callback_create(request):
+    rejected = _reject_uploads_or_forbidden(request)
+    if rejected is not None:
+        return rejected
+
+    form = CallbackCreateForm(request.POST)
+    return_to_detail = request.POST.get("next") == "detail"
+    if not form.is_valid():
+        learner_id = request.POST.get("learner")
+        if return_to_detail and learner_id and learner_id.isdigit():
+            learner = get_object_or_404(Learner, pk=int(learner_id))
+            return render(
+                request,
+                "office/detail.html",
+                _detail_context(request, learner, callback_form=form),
+                status=400,
+            )
+        return render(
+            request,
+            "office/callbacks.html",
+            _callbacks_context(create_form=form),
+            status=400,
+        )
+
+    learner = form.cleaned_data["learner"]
+    try:
+        _, created = schedule_callback(
+            learner.pk,
+            reason=form.cleaned_data["reason"],
+            due_date=form.cleaned_data["due_date"],
+            request_key=form.cleaned_data["request_key"],
+            note=form.cleaned_data["note"],
+            actor=request.user,
+        )
+    except ValidationError as exc:
+        form.add_error(None, exc.messages[0])
+        if return_to_detail:
+            return render(
+                request,
+                "office/detail.html",
+                _detail_context(request, learner, callback_form=form),
+                status=400,
+            )
+        return render(
+            request,
+            "office/callbacks.html",
+            _callbacks_context(create_form=form),
+            status=400,
+        )
+
+    if created:
+        messages.success(request, "Follow-up callback scheduled (manual only).")
+    else:
+        messages.info(request, "Duplicate callback submission ignored.")
+
+    if return_to_detail:
+        return redirect("office:detail", learner_id=learner.pk)
+    return redirect("office:callbacks")
+
+
+@require_role("admin")
+@require_POST
+def callback_update(request, callback_id):
+    rejected = _reject_uploads_or_forbidden(request)
+    if rejected is not None:
+        return rejected
+
+    callback = get_object_or_404(Callback, pk=callback_id)
+    form = CallbackUpdateForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Invalid callback update.")
+        if request.POST.get("next") == "detail":
+            return render(
+                request,
+                "office/detail.html",
+                _detail_context(request, callback.learner),
+                status=400,
+            )
+        return render(
+            request,
+            "office/callbacks.html",
+            _callbacks_context(),
+            status=400,
+        )
+
+    update_callback_outcome(
+        callback.pk,
+        outcome=form.cleaned_data["outcome"],
+        due_date=form.cleaned_data.get("due_date") if "due_date" in request.POST else None,
+        note=form.cleaned_data.get("note") if "note" in request.POST else None,
+        actor=request.user,
+    )
+    if form.cleaned_data["outcome"] == Callback.Outcome.DECLINED:
+        messages.success(
+            request, "Callback marked declined and removed from active reminders."
+        )
+    elif form.cleaned_data["outcome"] == Callback.Outcome.REACHED:
+        messages.success(
+            request, "Callback marked reached and moved to history."
+        )
+    else:
+        messages.success(request, "Callback status updated.")
+
+    if request.POST.get("next") == "detail":
+        return redirect("office:detail", learner_id=callback.learner_id)
+    return redirect("office:callbacks")

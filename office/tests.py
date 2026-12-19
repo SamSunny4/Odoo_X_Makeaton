@@ -16,18 +16,22 @@ from django.utils import timezone
 from core.courses import COURSES
 from core.models import Learner
 
-from .models import Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment
 from .seed import seed as office_seed
 from .services import (
+    active_callback_count,
     add_extra_charge,
     add_six_calendar_months,
+    callback_dashboard,
     collections_overview,
     enrol_learner,
     ledger_totals,
     licence_status,
+    record_payment,
+    schedule_callback,
     summary,
 )
-from .validators import parse_rupees_to_paise
+from .validators import MAX_AMOUNT_PAISE, parse_rupees_to_paise
 
 
 class OfficeBaseTestCase(TestCase):
@@ -595,3 +599,283 @@ class PermissionsSummaryAndSeedTests(OfficeBaseTestCase):
             {"name": "Demo CSRF", "phone": "0000000801", "course_code": "car"},
         )
         self.assertEqual(resp.status_code, 403)
+
+
+class PaymentAndLicenceEdgeCaseTests(OfficeBaseTestCase):
+    def test_payment_parser_rejects_unicode_digits_symbols_and_excessive_amounts(self):
+        for bad in ("३७५०", "₹500", "1,000", "1000000.01", "99999999"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValidationError):
+                    parse_rupees_to_paise(bad)
+        self.assertEqual(parse_rupees_to_paise("1000000.00"), MAX_AMOUNT_PAISE)
+
+    def test_record_payment_guards_bool_unconverted_and_cross_learner_key(self):
+        with self.assertRaises(ValidationError):
+            record_payment(
+                self.peer.pk,
+                True,
+                Payment.Mode.CASH,
+                timezone.localdate(),
+                "pay-bool-guard-01",
+                actor=self.admin,
+            )
+        with self.assertRaises(ValidationError):
+            record_payment(
+                self.trial.pk,
+                10000,
+                Payment.Mode.UPI,
+                timezone.localdate(),
+                "pay-trial-guard-01",
+                actor=self.admin,
+            )
+        # Reusing Demo Learner's seeded payment request_key on Demo Peer must fail.
+        with self.assertRaises(ValidationError):
+            record_payment(
+                self.peer.pk,
+                10000,
+                Payment.Mode.UPI,
+                timezone.localdate(),
+                "seed:payment:demo-learner-half",
+                actor=self.admin,
+            )
+        self.client.force_login(self.admin)
+        bad_mode = self.client.post(
+            reverse("office:payment", args=[self.peer.pk]),
+            {
+                "amount": "100",
+                "mode": "crypto",
+                "paid_on": timezone.localdate().isoformat(),
+                "request_key": "pay-bad-mode-01",
+            },
+        )
+        self.assertEqual(bad_mode.status_code, 400)
+
+    def test_licence_test_before_issue_and_exact_expiry_boundaries(self):
+        # Month-end clamping across 29, 30, 31 Aug
+        for day in (29, 30, 31):
+            self.assertEqual(
+                add_six_calendar_months(date(2026, 8, day)), date(2027, 2, 28)
+            )
+        self.assertEqual(add_six_calendar_months(date(2027, 8, 31)), date(2028, 2, 29))
+
+        # Test date on exact expiry day is OK; +1 day warns test_after_expiry.
+        issue = date(2026, 8, 31)
+        expiry = date(2027, 2, 28)
+        on_expiry = licence_status(
+            LicenceRecord(learner=self.peer, ll_issue_date=issue, test_date=expiry),
+            today=date(2026, 12, 1),
+        )
+        self.assertNotIn("test_after_expiry", [w["code"] for w in on_expiry["warnings"]])
+
+        after_expiry = licence_status(
+            LicenceRecord(
+                learner=self.peer,
+                ll_issue_date=issue,
+                test_date=expiry + timedelta(days=1),
+            ),
+            today=date(2026, 12, 1),
+        )
+        self.assertIn("test_after_expiry", [w["code"] for w in after_expiry["warnings"]])
+
+        # Day 0 expiry triggers warning
+        due_day = licence_status(
+            LicenceRecord(learner=self.peer, ll_issue_date=issue), today=expiry
+        )
+        self.assertIn("expiring_soon", [w["code"] for w in due_day["warnings"]])
+        self.assertIn("0 days", due_day["warnings"][0]["message"])
+
+        # test_before_issue flagged in service and rejected in form/view
+        before_issue = licence_status(
+            LicenceRecord(
+                learner=self.peer,
+                ll_issue_date=issue,
+                test_date=issue - timedelta(days=1),
+            ),
+            today=date(2026, 12, 1),
+        )
+        self.assertIn("test_before_issue", [w["code"] for w in before_issue["warnings"]])
+
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse("office:licence", args=[self.peer.pk]),
+            {
+                "id_seen": "on",
+                "ll_issue_date": "2026-08-31",
+                "test_date": "2026-08-30",
+                "test_result": "pending",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertContains(resp, "Test date cannot be earlier", status_code=400)
+
+        forged = self.client.post(
+            reverse("office:licence", args=[self.peer.pk]),
+            {"ll_issue_date": "2026-08-31", "test_result": "approved_rto"},
+        )
+        self.assertEqual(forged.status_code, 400)
+
+    def test_landing_honest_whatsapp_note_and_navigation_links(self):
+        landing = self.client.get(reverse("office:landing"))
+        self.assertEqual(landing.status_code, 200)
+        self.assertContains(landing, "Live WhatsApp bot messaging is not configured")
+        self.assertContains(landing, "How enrolment works")
+
+        self.client.force_login(self.admin)
+        index = self.client.get(reverse("office:index"))
+        self.assertContains(index, reverse("office:callbacks"))
+        collections = self.client.get(reverse("office:collections"))
+        self.assertContains(collections, reverse("office:callbacks"))
+
+
+class CallbackTests(OfficeBaseTestCase):
+    def test_callback_seed_is_idempotent_and_shows_due_today_and_overdue(self):
+        before = Callback.objects.count()
+        office_seed(timezone.localdate())
+        self.assertEqual(Callback.objects.count(), before)
+        self.assertEqual(before, 2)
+
+        board = callback_dashboard(today=timezone.localdate())
+        self.assertEqual([cb.learner.name for cb in board["due_today"]], ["Demo Trial"])
+        self.assertEqual([cb.learner.name for cb in board["overdue"]], ["Demo Peer"])
+        self.assertEqual(active_callback_count(), 2)
+
+    def test_create_retry_reached_and_decline_lifecycle(self):
+        self.client.force_login(self.admin)
+        today = timezone.localdate()
+
+        # Create callback due today twice with same request_key (idempotent)
+        for _ in range(2):
+            resp = self.client.post(
+                reverse("office:callback_create"),
+                {
+                    "learner": self.demo_learner.pk,
+                    "reason": Callback.Reason.RENEWAL,
+                    "due_date": today.isoformat(),
+                    "note": "Check renewal interest",
+                    "request_key": "cbk-test-lifecycle-1",
+                },
+            )
+            self.assertRedirects(resp, reverse("office:callbacks"))
+
+        self.assertEqual(
+            Callback.objects.filter(request_key="cbk-test-lifecycle-1").count(), 1
+        )
+        cb = Callback.objects.get(request_key="cbk-test-lifecycle-1")
+        self.assertEqual(cb.outcome, Callback.Outcome.PENDING)
+
+        # Retry without note preserves existing note and moves due date to tomorrow (upcoming)
+        tomorrow = today + timedelta(days=1)
+        retry_resp = self.client.post(
+            reverse("office:callback_update", args=[cb.pk]),
+            {"outcome": Callback.Outcome.RETRY, "due_date": tomorrow.isoformat()},
+        )
+        self.assertRedirects(retry_resp, reverse("office:callbacks"))
+        cb.refresh_from_db()
+        self.assertEqual(cb.outcome, Callback.Outcome.RETRY)
+        self.assertEqual(cb.due_date, tomorrow)
+        self.assertEqual(cb.note, "Check renewal interest")
+
+        # Decline removes from active reminders immediately and puts in history
+        decline_resp = self.client.post(
+            reverse("office:callback_update", args=[cb.pk]),
+            {"outcome": Callback.Outcome.DECLINED},
+        )
+        self.assertRedirects(decline_resp, reverse("office:callbacks"))
+        board = callback_dashboard(today=today)
+        active_ids = {
+            item.pk for item in (board["overdue"] + board["due_today"] + board["upcoming"])
+        }
+        self.assertNotIn(cb.pk, active_ids)
+        self.assertIn(cb.pk, {item.pk for item in board["history"]})
+
+        # Create from detail view and mark reached
+        detail_create = self.client.post(
+            reverse("office:callback_create"),
+            {
+                "next": "detail",
+                "learner": self.demo_learner.pk,
+                "reason": Callback.Reason.ENQUIRY,
+                "due_date": today.isoformat(),
+                "note": "Call from detail",
+                "request_key": "cbk-test-detail-2",
+            },
+        )
+        self.assertRedirects(detail_create, reverse("office:detail", args=[self.demo_learner.pk]))
+        cb2 = Callback.objects.get(request_key="cbk-test-detail-2")
+        reach = self.client.post(
+            reverse("office:callback_update", args=[cb2.pk]),
+            {"next": "detail", "outcome": Callback.Outcome.REACHED},
+        )
+        self.assertRedirects(reach, reverse("office:detail", args=[self.demo_learner.pk]))
+        cb2.refresh_from_db()
+        self.assertEqual(cb2.outcome, Callback.Outcome.REACHED)
+        self.assertEqual(cb2.updated_by, self.admin)
+
+    def test_callback_rejects_id_like_notes_and_uploads(self):
+        self.client.force_login(self.admin)
+        before = Callback.objects.count()
+        bad_note = self.client.post(
+            reverse("office:callback_create"),
+            {
+                "learner": self.peer.pk,
+                "reason": Callback.Reason.RENEWAL,
+                "due_date": timezone.localdate().isoformat(),
+                "note": "Aadhaar 1234 5678 9012",
+                "request_key": "cbk-bad-note-01",
+            },
+        )
+        self.assertEqual(bad_note.status_code, 400)
+        bad_file = self.client.post(
+            reverse("office:callback_create"),
+            {
+                "learner": self.peer.pk,
+                "reason": Callback.Reason.RENEWAL,
+                "due_date": timezone.localdate().isoformat(),
+                "request_key": "cbk-bad-file-01",
+                "file": SimpleUploadedFile("x.txt", b"x"),
+            },
+        )
+        self.assertEqual(bad_file.status_code, 400)
+        self.assertEqual(Callback.objects.count(), before)
+
+    def test_callback_permissions_and_learner_isolation(self):
+        cb = Callback.objects.get(request_key="seed:callback:trial-enquiry")
+        for user in (self.learner_user, self.coach):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("office:callbacks")).status_code, 403)
+            self.assertEqual(
+                self.client.post(
+                    reverse("office:callback_create"),
+                    {
+                        "learner": self.demo_learner.pk,
+                        "reason": Callback.Reason.ENQUIRY,
+                        "due_date": timezone.localdate().isoformat(),
+                        "request_key": "cbk-forged-01",
+                    },
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(
+                    reverse("office:callback_update", args=[cb.pk]),
+                    {"outcome": Callback.Outcome.DECLINED},
+                ).status_code,
+                403,
+            )
+        cb.refresh_from_db()
+        self.assertEqual(cb.outcome, Callback.Outcome.PENDING)
+
+        # Learner's own record must not reveal admin callback controls.
+        schedule_callback(
+            self.demo_learner.pk,
+            reason=Callback.Reason.RENEWAL,
+            due_date=timezone.localdate(),
+            request_key="cbk-hidden-learner-01",
+            note="Internal office follow-up",
+            actor=self.admin,
+        )
+        self.client.force_login(self.learner_user)
+        own = self.client.get(reverse("office:detail", args=[self.demo_learner.pk]))
+        self.assertEqual(own.status_code, 200)
+        self.assertNotContains(own, "Manual follow-up callbacks")
+        self.assertNotContains(own, "Internal office follow-up")

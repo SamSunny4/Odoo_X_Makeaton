@@ -117,3 +117,54 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"{self.get_mode_display()} ({self.amount_paise}p)"
+
+
+class Callback(models.Model):
+    class Reason(models.TextChoices):
+        ENQUIRY = "enquiry", "Enquiry follow-up"
+        RENEWAL = "renewal", "Licence renewal follow-up"
+
+    class Outcome(models.TextChoices):
+        PENDING = "pending", "Pending"
+        REACHED = "reached", "Reached"
+        RETRY = "retry", "Retry"
+        DECLINED = "declined", "Declined"
+
+    ACTIVE_OUTCOMES = (Outcome.PENDING, Outcome.RETRY)
+
+    learner = models.ForeignKey(
+        "core.Learner",
+        on_delete=models.CASCADE,
+        related_name="callbacks",
+    )
+    reason = models.CharField(max_length=12, choices=Reason)
+    due_date = models.DateField()
+    outcome = models.CharField(
+        max_length=12,
+        choices=Outcome,
+        default=Outcome.PENDING,
+    )
+    note = models.CharField(max_length=200, blank=True, default="")
+    request_key = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["due_date", "pk"]
+
+    def __str__(self):
+        return f"{self.get_reason_display()} ({self.due_date})"

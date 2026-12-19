@@ -10,7 +10,8 @@ from core.courses import COURSES
 from core.models import Learner
 from core.roles import role_of
 
-from .models import Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment
+from .validators import MAX_AMOUNT_PAISE
 
 EXTRA_LESSON_PAISE = 45000
 REFRESHER_LESSON_PAISE = COURSES["refresh"]["price_paise"]
@@ -48,6 +49,15 @@ def licence_status(record, today=None):
     warnings = []
 
     if record.test_date is not None:
+        if record.test_date < issue:
+            warnings.append(
+                {
+                    "code": "test_before_issue",
+                    "message": (
+                        "Test date is before the learner's licence issue date."
+                    ),
+                }
+            )
         if record.test_date < earliest:
             warnings.append(
                 {
@@ -242,8 +252,13 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
 def record_payment(learner_id, amount_paise, mode, paid_on, request_key, actor=None):
     if mode not in {choice for choice, _ in Payment.Mode.choices}:
         raise ValidationError("Select a valid payment mode.")
-    if not isinstance(amount_paise, int) or amount_paise <= 0:
-        raise ValidationError("Amount must be greater than zero.")
+    if (
+        isinstance(amount_paise, bool)
+        or not isinstance(amount_paise, int)
+        or amount_paise <= 0
+        or amount_paise > MAX_AMOUNT_PAISE
+    ):
+        raise ValidationError("Amount must be a positive integer paise value within limit.")
 
     with transaction.atomic():
         learner = Learner.objects.get(pk=learner_id)
@@ -406,4 +421,104 @@ def collections_overview():
         "course_rows": rows,
         "unpaid_learners": unpaid_learners,
         "totals": totals,
+    }
+
+
+def schedule_callback(learner_id, reason, due_date, request_key, note="", actor=None):
+    if reason not in {choice for choice, _ in Callback.Reason.choices}:
+        raise ValidationError("Select a valid callback reason.")
+
+    with transaction.atomic():
+        learner = Learner.objects.get(pk=learner_id)
+        existing = Callback.objects.filter(request_key=request_key).first()
+        if existing is not None:
+            if existing.learner_id != learner.pk:
+                raise ValidationError(
+                    "Invalid form submission key. Please reload and try again."
+                )
+            return existing, False
+
+        try:
+            with transaction.atomic():
+                callback = Callback.objects.create(
+                    learner=learner,
+                    reason=reason,
+                    due_date=due_date,
+                    outcome=Callback.Outcome.PENDING,
+                    note=note,
+                    request_key=request_key,
+                    created_by=actor,
+                    updated_by=actor,
+                )
+        except IntegrityError:
+            existing = Callback.objects.get(request_key=request_key)
+            if existing.learner_id != learner.pk:
+                raise ValidationError(
+                    "Invalid form submission key. Please reload and try again."
+                )
+            return existing, False
+
+        return callback, True
+
+
+def update_callback_outcome(callback_id, outcome, due_date=None, note=None, actor=None):
+    if outcome not in {choice for choice, _ in Callback.Outcome.choices}:
+        raise ValidationError("Select a valid callback outcome.")
+
+    with transaction.atomic():
+        callback = Callback.objects.select_related("learner").get(pk=callback_id)
+        update_fields = ["outcome", "updated_by", "updated_at"]
+        callback.outcome = outcome
+        callback.updated_by = actor
+        if due_date is not None:
+            callback.due_date = due_date
+            update_fields.append("due_date")
+        if note is not None:
+            callback.note = note
+            update_fields.append("note")
+        callback.save(update_fields=update_fields)
+        return callback
+
+
+def active_callback_count(today=None):
+    today = today or timezone.localdate()
+    return Callback.objects.filter(
+        outcome__in=Callback.ACTIVE_OUTCOMES,
+        due_date__lte=today,
+    ).count()
+
+
+def callback_dashboard(today=None):
+    today = today or timezone.localdate()
+    all_callbacks = list(Callback.objects.select_related("learner").order_by("due_date", "pk"))
+    overdue = []
+    due_today = []
+    upcoming = []
+    history = []
+
+    for cb in all_callbacks:
+        if cb.outcome in Callback.ACTIVE_OUTCOMES:
+            if cb.due_date < today:
+                overdue.append(cb)
+            elif cb.due_date == today:
+                due_today.append(cb)
+            else:
+                upcoming.append(cb)
+        else:
+            history.append(cb)
+
+    history.sort(key=lambda item: (item.updated_at, item.pk), reverse=True)
+    return {
+        "today": today,
+        "overdue": overdue,
+        "due_today": due_today,
+        "upcoming": upcoming,
+        "history": history,
+        "counts": {
+            "overdue": len(overdue),
+            "due_today": len(due_today),
+            "upcoming": len(upcoming),
+            "history": len(history),
+            "actionable": len(overdue) + len(due_today),
+        },
     }

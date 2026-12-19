@@ -15,4 +15,11 @@ urlpatterns = [
     path("office/learners/<int:learner_id>/payments/", views.payment_create, name="payment"),
     path("office/learners/<int:learner_id>/extras/", views.extra_create, name="extra"),
     path("office/collections/", views.collections, name="collections"),
+    path("office/callbacks/", views.callbacks, name="callbacks"),
+    path("office/callbacks/new/", views.callback_create, name="callback_create"),
+    path(
+        "office/callbacks/<int:callback_id>/update/",
+        views.callback_update,
+        name="callback_update",
+    ),
 ]

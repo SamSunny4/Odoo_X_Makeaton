@@ -5,8 +5,13 @@ from django.utils import timezone
 
 from core.models import Learner
 
-from .models import Charge, LicenceRecord, Payment
-from .services import add_calendar_months, enrol_learner, record_payment
+from .models import Callback, Charge, LicenceRecord, Payment
+from .services import (
+    add_calendar_months,
+    enrol_learner,
+    record_payment,
+    schedule_callback,
+)
 
 
 def seed(today):
@@ -56,7 +61,7 @@ def seed(today):
         )
 
     # Separate unconverted sample trial enquiry with no charge, credits, or LL dates.
-    Learner.objects.get_or_create(
+    trial, _ = Learner.objects.get_or_create(
         name="Demo Trial",
         phone="0000000099",
         defaults={
@@ -69,3 +74,28 @@ def seed(today):
             "instructor_preference": "No preference",
         },
     )
+
+    if not Callback.objects.filter(request_key="seed:callback:trial-enquiry").exists():
+        schedule_callback(
+            trial.pk,
+            reason=Callback.Reason.ENQUIRY,
+            due_date=today,
+            request_key="seed:callback:trial-enquiry",
+            note="Confirm evening trial preference",
+            actor=admin,
+        )
+
+    demo_peer = Learner.objects.filter(name="Demo Peer", phone="0000000002").first()
+    if demo_peer is not None and not Callback.objects.filter(
+        request_key="seed:callback:peer-renewal"
+    ).exists():
+        cb, _ = schedule_callback(
+            demo_peer.pk,
+            reason=Callback.Reason.RENEWAL,
+            due_date=today - timedelta(days=2),
+            request_key="seed:callback:peer-renewal",
+            note="Manual renewal follow-up check",
+            actor=admin,
+        )
+        cb.outcome = Callback.Outcome.RETRY
+        cb.save(update_fields=["outcome"])

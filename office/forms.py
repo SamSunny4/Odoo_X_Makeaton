@@ -5,7 +5,7 @@ from django.utils import timezone
 from core.courses import COURSES
 from core.models import Learner
 
-from .models import Charge, LicenceRecord, Payment
+from .models import Callback, Charge, LicenceRecord, Payment
 from .validators import (
     parse_rupees_to_paise,
     reject_id_like_text,
@@ -165,6 +165,17 @@ class LicenceRecordForm(forms.ModelForm):
             "test_date": forms.DateInput(attrs={"type": "date"}),
         }
 
+    def clean(self):
+        cleaned = super().clean()
+        issue = cleaned.get("ll_issue_date")
+        test = cleaned.get("test_date")
+        if issue is not None and test is not None and test < issue:
+            self.add_error(
+                "test_date",
+                "Test date cannot be earlier than the learner's licence issue date.",
+            )
+        return cleaned
+
 
 class PaymentForm(forms.Form):
     amount = forms.CharField(
@@ -215,3 +226,49 @@ class ExtraChargeForm(forms.Form):
         if value not in {Charge.Kind.EXTRA, Charge.Kind.REFRESHER}:
             raise ValidationError("Select a valid add-on lesson.")
         return value
+
+
+class CallbackCreateForm(forms.Form):
+    learner = forms.ModelChoiceField(
+        queryset=Learner.objects.order_by("name", "pk"),
+        label="Learner",
+    )
+    reason = forms.ChoiceField(choices=Callback.Reason.choices, label="Reason")
+    due_date = forms.DateField(
+        label="Follow-up due date",
+        initial=timezone.localdate,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    note = forms.CharField(
+        max_length=200,
+        required=False,
+        label="Short operational note",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Confirm morning slot"}),
+    )
+    request_key = forms.CharField(max_length=64, widget=forms.HiddenInput)
+
+    def clean_note(self):
+        return reject_id_like_text(self.cleaned_data.get("note", "").strip())
+
+    def clean_request_key(self):
+        return validate_request_key(self.cleaned_data["request_key"])
+
+
+class CallbackUpdateForm(forms.Form):
+    outcome = forms.ChoiceField(choices=Callback.Outcome.choices, label="Outcome")
+    due_date = forms.DateField(
+        required=False,
+        label="Due date",
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    note = forms.CharField(
+        max_length=200,
+        required=False,
+        label="Note",
+    )
+
+    def clean_note(self):
+        raw = self.cleaned_data.get("note")
+        if raw is None:
+            return None
+        return reject_id_like_text(raw.strip())

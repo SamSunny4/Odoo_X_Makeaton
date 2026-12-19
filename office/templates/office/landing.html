@@ -4,25 +4,58 @@
 {% block content %}
 <link rel="stylesheet" href="{% static 'office/office.css' %}">
 <div class="office-stack">
-  <div>
-    <h1>Driving courses</h1>
-    <p class="office-meta">Pune local demonstration · All inclusions shown below; practical lessons are scheduled in the timetable.</p>
-  </div>
+  <section class="panel office-hero" aria-labelledby="hero-heading">
+    <span class="office-eyebrow">FirstGear · Pune Local Demo</span>
+    <h1 id="hero-heading">Practical driving lessons with one connected timetable</h1>
+    <p>Transparent course fees for two-wheeler, car learner, licence support, and refresher sessions. Submit a fictional enquiry below — office staff handle trial requests, document checklists, and slot scheduling.</p>
+    <div class="office-hero-actions">
+      <a class="btn office-btn-light" href="#enquiry-heading">Submit enquiry</a>
+      <a class="btn office-btn-outline" href="#courses-heading">Compare courses</a>
+    </div>
+  </section>
 
-  <div class="grid">
-    {% for course in courses %}
-      <article class="panel">
-        <h2>{{ course.label }}</h2>
-        <p class="office-price">{{ course.price_paise|rupees }}</p>
-        <p><strong>{{ course.included }} practical lesson{{ course.included|pluralize }}</strong> × {{ course.minutes }} min ({{ course.kind|title }})</p>
-        <p class="office-meta">{{ course.inclusions }}</p>
-      </article>
-    {% endfor %}
-  </div>
+  <section aria-labelledby="courses-heading">
+    <div class="office-header-row" style="margin-bottom: .75rem;">
+      <h2 id="courses-heading" style="margin: 0;">Four courses</h2>
+      <p class="office-meta" style="margin: 0;">All inclusions listed below; practical lessons are scheduled on the timetable.</p>
+    </div>
+    <div class="grid">
+      {% for course in courses %}
+        <article class="panel office-course-card">
+          <span class="badge office-course-kind">{{ course.kind }}</span>
+          <h2>{{ course.label }}</h2>
+          <p class="office-price">{{ course.price_paise|rupees }}</p>
+          <p style="margin: 0;"><strong>{{ course.included }} practical lesson{{ course.included|pluralize }}</strong> × {{ course.minutes }} min</p>
+          <p class="office-meta">{{ course.inclusions }}</p>
+          <div class="office-course-footer">
+            <a class="office-link-btn" href="#enquiry-heading">Enquire about {{ course.label }} →</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
 
-  <section class="panel" aria-labelledby="enquiry-heading">
+  <section class="panel" aria-labelledby="how-heading">
+    <h2 id="how-heading">How enrolment works</h2>
+    <ol class="office-steps">
+      <li>
+        <strong>Share a fictional enquiry</strong>
+        <p class="office-meta">Name, synthetic phone token, course choice, and preferred time.</p>
+      </li>
+      <li>
+        <strong>Optional trial &amp; checklist</strong>
+        <p class="office-meta">Office confirms a trial without consuming credits and records checkbox-only checks.</p>
+      </li>
+      <li>
+        <strong>One server-priced bill</strong>
+        <p class="office-meta">Converting creates one charge and unlocks practical lesson scheduling.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="panel" id="enquiry-section" aria-labelledby="enquiry-heading">
     <h2 id="enquiry-heading">Request a callback or trial</h2>
-    <p class="office-meta">Fictional demo only. Example: name <code>Demo Aarav</code>, synthetic phone <code>0000000101</code>, preferred time <code>Morning 7 AM</code>. Do not enter real ID numbers, uploads, or payment details.</p>
+    <p class="office-meta">Fictional demo only. Example: name <code>Demo Aarav</code>, synthetic phone <code>0000000101</code>, preferred time <code>Morning 7 AM</code>. Do not enter real government ID numbers, uploads, or payment details.</p>
     <form class="office-form" action="{% url 'office:enquiry' %}" method="post" novalidate>
       {% csrf_token %}
       {% if enquiry_form.non_field_errors %}
@@ -41,6 +74,9 @@
         <button class="btn" type="submit">Submit enquiry</button>
       </div>
     </form>
+    <div class="office-info-box" style="margin-top: 1rem;">
+      <strong>Messaging note:</strong> Live WhatsApp bot messaging is not configured in this offline local demo (no business credentials or public HTTPS webhook). Use the enquiry form above for staff follow-up.
+    </div>
   </section>
 </div>
 {% endblock %}
