@@ -572,3 +572,24 @@ main .weather-alert form label { display: flex; align-items: center; gap: .55rem
   .reminder-list a { gap: .45rem; padding: .7rem; }
 }
 @media print { .portrait { display: none; } }
+
+@media print {
+  [data-schedule-updates], .pwa-tip, main > [role="status"] { display: none !important; }
+}
+.pwa-tip > span { flex: 1 1 15rem; }
+main > [role="status"]:not([hidden]) { border-inline-start: 4px solid var(--accent); padding: .65rem 1rem; }
+
+
+.sign-in .helptext { display:block; margin:.5rem 0 1rem; font-size:.87rem; }
+.sign-in .helptext:empty { display:none; }
+.sign-in li { margin-bottom:.25rem; }
+.account-menu { position:relative; }
+.account-menu > summary { cursor:pointer; padding:.6rem; }
+.account-menu > div { display:grid; gap:.85rem; padding:1rem; white-space:nowrap; }
+@media screen and (max-width: 48rem) {
+  .account-menu > div { position:absolute; right:0; top:100%; z-index:1000; border:1px solid var(--border-strong); background:var(--surface); border-radius:.75rem; box-shadow:0 8px 22px #0002; }
+  .account-menu:not([open]) > div { display:none; }
+}
+.account-desktop { display:flex; gap:.55rem; align-items:center; }
+@media screen and (max-width: 48rem) { .account-desktop { display:none; } }
+@media screen and (min-width: 48.001rem) { .account-menu { display:none; } }

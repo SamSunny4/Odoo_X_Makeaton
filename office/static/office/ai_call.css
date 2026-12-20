@@ -318,3 +318,9 @@
   }
   .fg-call-lead-grid { grid-template-columns: 1fr; }
 }
+
+#fg-call-panel .fg-call-title { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.02em; }
+#fg-call-panel .fg-call-ctrl { font-size: .82rem; padding: .48rem .65rem; justify-content: center; }
+#fg-call-panel .fg-call-controls { gap: .4rem; }
+#fg-call-panel .fg-call-ctrl[hidden] { display: none; }
+#fg-call-panel .fg-call-log { min-height: 6.5rem; }

@@ -1,0 +1,5 @@
+<a href="{% url 'change_password' %}">Change password</a>
+<form action="{% url 'logout' %}" method="post">
+  {% csrf_token %}
+  <button class="btn" type="submit">Sign out</button>
+</form>

@@ -462,6 +462,9 @@ def _tel_href(phone):
 
 @require_safe
 def landing(request):
+    phone = _tel_href(settings.SCHOOL_PHONE)
+    if phone in {"0000000000", "+910000000000"}:
+        phone = ""
     selected = request.GET.get("course")
     initial = {"course_code": selected} if selected in COURSES else {}
     return render(
@@ -473,7 +476,7 @@ def landing(request):
             "enquiry_form": PublicEnquiryForm(initial=initial),
             "ai_calling_enabled": settings.AI_CALLING_ENABLED,
             "school_phone": settings.SCHOOL_PHONE,
-            "school_phone_href": _tel_href(settings.SCHOOL_PHONE),
+            "school_phone_href": phone,
         },
     )
 

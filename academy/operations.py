@@ -289,3 +289,13 @@ def reports(request):
         return response
     data["reviews"] = Review.objects.select_related("learner").order_by("-pk")[:10]
     return render(request, "academy/reports.html", data)
+
+
+@never_cache
+@require_role("admin", "learner")
+@require_safe
+def certificate(request, pk):
+    person = profile(request, pk)
+    if person.course_exit != Learner.Exit.COMPLETED:
+        raise Http404
+    return render(request, "academy/certificate.html", {"person": person, "issued": timezone.localdate()})

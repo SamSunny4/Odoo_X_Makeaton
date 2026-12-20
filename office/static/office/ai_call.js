@@ -4,7 +4,7 @@
 
   const endpoint = root.dataset.endpoint;
   const csrf = root.dataset.csrf;
-  const fallbackHref = root.dataset.phoneHref || "tel:+910000000000";
+  const fallbackHref = root.dataset.phoneHref;
   const panel = document.getElementById("fg-call-panel");
   const launcher = document.getElementById("fg-call-toggle");
   const heroBtn = document.getElementById("fg-call-hero");
@@ -98,12 +98,12 @@
       }
       return lastReply;
     } catch (err) {
-      if (err.status === 503) {
+      if (err.status === 503 && fallbackHref) {
         statusEl.textContent = "AI calling unavailable · opening dialer";
         window.location.href = fallbackHref;
         return "";
       }
-      const msg = "Could not reach AI receptionist. Please try again or dial the school.";
+      const msg = "Could not reach AI receptionist. Please try again or request a callback.";
       addMessage(msg, "bot", "Offline");
       return msg;
     }

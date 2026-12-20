@@ -71,6 +71,9 @@
 {% if preferred %}<span class="badge{% if fallback %} warning{% endif %}">{% if fallback %}Alternative{% else %}Preferred instructor{% endif %}</span>{% endif %}
 {% if purpose == "test" %}<p>{% if option.previous %}{{ option.previous }} completed practice lesson{{ option.previous|pluralize }} in this car{% else %}No previous practice in this car{% endif %}</p>
 {% elif role == "admin" %}<p>{% if option.matched %}Instructor preference matched · {% elif person.instructor_preference %}Check instructor preference · {% endif %}{{ option.previous }} previous lessons in this vehicle · {{ option.minutes }} min reserved that day</p>{% endif %}</div>
+{% if readiness and not readiness.ready and role == "learner" %}
+<label><input type="checkbox" required name="ack_readiness" value="yes"> I understand my training is incomplete and want to reserve the car anyway.</label>
+{% endif %}
 <button class="btn" name="choice" value="{{ option.start|date:'Hi' }}-{{ option.coach.pk }}-{{ option.car.pk }}">{% if purpose == "test" %}Reserve {{ option.car.code }} at{% else %}Confirm{% endif %} {{ option.start|date:"H:i" }}{% if fallback %} with {{ option.coach.name }}{% endif %}</button>
 </form>
 {% empty %}{% if not error %}<p class="panel">No lessons are available at that time. Try an earlier start or another date.</p>{% endif %}{% endfor %}

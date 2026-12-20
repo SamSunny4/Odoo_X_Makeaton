@@ -32,7 +32,7 @@
     tip.className = "pwa-tip";
     tip.setAttribute("role", "status");
     tip.innerHTML =
-      "<strong>Install FirstGear:</strong> tap the <strong>Share</strong> button, then choose <strong>Add to Home Screen</strong>. " +
+      "<span><strong>Install FirstGear:</strong> tap the <strong>Share</strong> button, then choose <strong>Add to Home Screen</strong>.</span>" +
       "<button type=\"button\" class=\"pwa-tip-close\" aria-label=\"Dismiss\">Got it</button>";
     tip.querySelector("button").addEventListener("click", () => {
       tip.hidden = true;

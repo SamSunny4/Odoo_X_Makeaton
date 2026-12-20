@@ -3,7 +3,7 @@
 {% block title %}Verify your phone{% endblock %}
 {% block content %}
 <section class="panel sign-in">
-  <span class="badge">{% if account_access %}Account access{% elif reset %}Password recovery{% else %}Student registration{% endif %}</span>
+  <span class="badge">{% if account_access %}Account access{% elif reset %}Password recovery{% else %}Step 2 of 3 · Student registration{% endif %}</span>
   <h1>Verify your phone</h1>
   <p>Mobile number ending in <strong>{{ last_four }}</strong> ·
     <a href="{% if account_access %}{% url 'access' %}{% elif reset %}{% url 'office:forgot_password' %}{% else %}{% url 'office:register' %}{% endif %}">Change number</a></p>

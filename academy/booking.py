@@ -6,6 +6,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -173,9 +174,12 @@ def slots(request, pk):
     )):
         raise PermissionDenied
     default = today + timedelta(days=1)
+    readiness = None
     familiar_cars = []
     test_car = fixed_date = None
     if purpose == "test":
+        from academy.lesson_card import build_lesson_card
+        readiness = build_lesson_card(person)["readiness"]
         familiar_cars = list(Vehicle.objects.filter(
             kind="car", lessons__learner=person, lessons__purpose="practice", lessons__status="completed"
         ).annotate(practices=Count("lessons")).order_by("-practices", "code"))
@@ -233,6 +237,8 @@ def slots(request, pk):
                 f"{o['start']:%H%M}-{o['coach'].pk}-{o['car'].pk}" == request.POST.get("choice")), None)
             if not selected:
                 raise s.ScheduleError("This option changed. Choose a current time below.")
+            if readiness and not readiness["ready"] and not admin and request.POST.get("ack_readiness") != "yes":
+                raise s.ScheduleError("Review and acknowledge the unfinished items before reserving a test car.")
             args = dict(instructor_id=selected["coach"].pk, vehicle_id=selected["car"].pk,
                         date=day, start_time=selected["start"].time())
             with transaction.atomic():
@@ -259,21 +265,19 @@ def slots(request, pk):
                     if not admin:
                         Lesson.objects.filter(pk=updated.pk).update(change_pending=False, recovery_due=None)
                 else:
-                    s.create_lesson(learner_id=person.pk, purpose=purpose, require_login=True, **args)
+                    updated = s.create_lesson(learner_id=person.pk, purpose=purpose, require_login=True, **args)
                 if not admin and purpose == "practice" and preferred and "coach" in data:
                     # Remember the learner's selection, even when they book a substitute.
                     person.preferred_instructor = preferred
                     person.save(update_fields=["preferred_instructor"])
-            messages.success(request, f"{selected['coach'].name} · {selected['car'].code} confirmed for {day} at {selected['start']:%H:%M}.")
+            messages.success(request, f"{selected['coach'].name} · {selected['car'].code} confirmed for {day:%d %b %Y} at {selected['start']:%H:%M}.")
+            if admin:
+                return redirect(f"{reverse('timetable:day')}?date={day.isoformat()}&booked={updated.pk}")
             return redirect("timetable:day")
     except (ValueError, OverflowError):
         error = "Check the selected date and time."
     except s.ScheduleError as exc:
         error = str(exc)
-    readiness = None
-    if purpose == "test":
-        from academy.lesson_card import build_lesson_card
-        readiness = build_lesson_card(person)["readiness"]
     return render(request, "academy/slots.html", dict(person=person, day=day, after=earliest,
         options=options, error=error, original=original, today=today,
         instructors=instructors, preferred=preferred,
@@ -313,7 +317,6 @@ def cancel(request, pk):
 @require_POST
 def recover(request):
     from timetable import recovery
-    from django.urls import reverse
     from datetime import date
 
     ids = [int(k) for k in request.POST.getlist("lesson") if k.isdecimal() and len(k) < 18]

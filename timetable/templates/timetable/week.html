@@ -41,7 +41,7 @@
             {% for day, items in cells %}
               <td {% if day == selected_date %}class="chosen"{% endif %}>
                 {% for item in items %}
-                  <a class="period {{ item.status }}" href="{% querystring date=item.start|date:'Y-m-d' %}#lesson-{{ item.pk }}">
+                  <a {% if request.GET.booked == item.pk|stringformat:"s" %}style="outline: 3px solid var(--accent); outline-offset: 2px" aria-current="true"{% endif %} class="period {{ item.status }}" href="{% querystring date=item.start|date:'Y-m-d' %}#lesson-{{ item.pk }}">
                     <strong>{{ item.vehicle.code }}</strong>
                     {% if role == "learner" %}{{ item.instructor.name }}{% else %}{{ item.learner.name }}{% endif %}
                     {% if role == "admin" %}<span>{{ item.instructor.code }}</span>{% endif %}

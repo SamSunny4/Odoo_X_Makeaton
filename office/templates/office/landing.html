@@ -39,7 +39,7 @@
         <a class="primary" href="{% url 'office:register' %}">Register now <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg></a>
         {% if ai_calling_enabled %}
           <button type="button" id="fg-call-hero" class="text-link fg-call-trigger"><svg class="icon" aria-hidden="true"><use href="{{ icons }}#phone"/></svg>Call AI receptionist</button>
-        {% else %}
+        {% elif school_phone_href %}
           <a id="fg-call-hero" class="text-link fg-call-trigger" href="tel:{{ school_phone_href }}"><svg class="icon" aria-hidden="true"><use href="{{ icons }}#phone"/></svg>Call {{ school_phone }}</a>
         {% endif %}
         <a class="text-link" href="#enquiry">Request a callback</a>
@@ -187,7 +187,7 @@
 <footer>
   <div class="wrap"><strong>FirstGear · Pune</strong><span>Practical driving lessons &amp; RTO licence support</span><a href="#">Back to top ↑</a></div>
 </footer>
-<div id="fg-call-ui" data-enabled="{% if ai_calling_enabled %}true{% else %}false{% endif %}" data-endpoint="{% url 'office:ai_call' %}" data-csrf="{{ csrf_token }}" data-phone-href="tel:{{ school_phone_href }}">
+<div id="fg-call-ui" data-enabled="{% if ai_calling_enabled %}true{% else %}false{% endif %}" data-endpoint="{% url 'office:ai_call' %}" data-csrf="{{ csrf_token }}" {% if school_phone_href %}data-phone-href="tel:{{ school_phone_href }}"{% endif %}>
   {% if ai_calling_enabled %}
     <button id="fg-call-toggle" class="fg-call-launcher" type="button" aria-expanded="false" aria-controls="fg-call-panel">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>
@@ -244,12 +244,12 @@
           <span id="fg-call-lead-status" role="status" aria-live="polite"></span>
         </form>
       </details>
-      <div class="fg-call-foot">
+      {% if school_phone_href %}<div class="fg-call-foot">
         <span>Need a human?</span>
         <a href="tel:{{ school_phone_href }}">Dial {{ school_phone }}</a>
-      </div>
+      </div>{% endif %}
     </section>
-  {% else %}
+  {% elif school_phone_href %}
     <a id="fg-call-toggle" class="fg-call-launcher" href="tel:{{ school_phone_href }}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>
       Call us

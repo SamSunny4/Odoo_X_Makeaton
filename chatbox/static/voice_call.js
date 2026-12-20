@@ -369,7 +369,7 @@
         clearTimeout(this.speakWatchdog);
         this.speakWatchdog = null;
         this.activeUtterance = null;
-        if (resumeAfter && this.active && sid === this.sessionId) {
+        if (this.active && sid === this.sessionId && (resumeAfter || this.muted)) {
           if (this.muted) this._setState("muted", "Muted · tap Unmute to talk");
           else setTimeout(() => {
             if (this.active && sid === this.sessionId && !this.muted && !this.sending) {

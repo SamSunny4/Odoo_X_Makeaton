@@ -44,6 +44,32 @@ class Workflows(TestCase):
         self.assertEqual(response.status_code, 302)
         return Lesson.objects.get(start=row["start"], vehicle=row["car"])
 
+    def test_certificate_access_follows_enrolment(self):
+        url = reverse("certificate", args=[self.person.pk])
+        self.assertEqual(self.student.get(url).status_code, 404)
+        self.person.course_exit = Learner.Exit.COMPLETED
+        self.person.save()
+        self.assertContains(self.student.get(url), self.person.name)
+        self.assertContains(self.client.get(url), "Certificate of Completion")
+        self.peer.course_exit = Learner.Exit.COMPLETED
+        self.peer.save()
+        self.assertEqual(self.student.get(reverse("certificate", args=[self.peer.pk])).status_code, 404)
+        self.person.course_exit = Learner.Exit.WITHDRAWN
+        self.person.save()
+        self.assertEqual(self.student.get(url).status_code, 404)
+
+    def test_acknowledge_incomplete_training(self):
+        self.person.course_code = "plus"
+        self.person.save()
+        url = reverse("slots", args=[self.person.pk]) + f"?purpose=test&day={self.day}"
+        page = self.student.get(url)
+        self.assertContains(page, 'name="ack_readiness"')
+        row = page.context["options"][0]
+        choice = f"{row['start']:%H%M}-{row['coach'].pk}-{row['car'].pk}"
+        self.assertContains(self.student.post(url, {"choice": choice}), "Review and acknowledge")
+        self.assertEqual(self.student.post(url, {"choice": choice, "ack_readiness": "yes"}).status_code, 302)
+
+
     def test_self_service(self):
         url = reverse("slots", args=[self.person.pk]) + f"?day={self.day}"
         self.person.instructor_preference = "Woman instructor"

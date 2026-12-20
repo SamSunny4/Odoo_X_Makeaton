@@ -1,7 +1,7 @@
 {% extends 'academy/base.html' %}{% load core_money %}
 {% block title %}Itemised bill{% endblock %}
 {% block workspace %}
-<header class="line"><div><h1>FirstGear · Itemised bill</h1>{{ person.name }} · {{ person.get_course_code_display }} · {{ today|date:"d M Y" }}</div>
+<header class="line"><div><h1>FirstGear · Itemised bill</h1>FirstGear Pune · Statement FG-{{ person.pk|stringformat:"06d" }} · {{ person.name }} · {{ person.get_course_code_display }} · {{ today|date:"d M Y" }}</div>
 <div class="actions screen">
   {% if gst_enabled %}
     <a href="?">Hide GST breakup</a>
@@ -25,7 +25,7 @@
   <div class="line row"><strong>Total billed (matches invoice)</strong><strong>{{ gst.total_paise|rupees }}</strong></div>
 </section>
 {% endif %}
-<section class="panel"><h2>Payments</h2>{% for row in payments %}<div class="line row">{{ row.paid_on|date:"d M Y" }} {{ row.get_mode_display }} <strong>{{ row.amount_paise|rupees }}</strong></div>{% empty %}<p>No confirmed payments yet.</p>{% endfor %}
+<section class="panel"><h2>Payments</h2>{% for row in payments %}<div class="line row">Receipt FG-{{ row.pk|stringformat:"06d" }} · {{ row.paid_on|date:"d M Y" }} {{ row.get_mode_display }} <strong>{{ row.amount_paise|rupees }}</strong></div>{% empty %}<p>No confirmed payments yet.</p>{% endfor %}
 {% if demo_payments %}<p class="sub">Simulated demo checkouts excluded from balance and totals: {{ demo_payments|length }}.</p>{% endif %}
 <div class="line row">Total received<strong>{{ collected_paise|rupees }}</strong></div></section>
 <section class="panel lead line">Balance due<strong class="metric">{{ outstanding_paise|rupees }}</strong></section>

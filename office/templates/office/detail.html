@@ -31,6 +31,14 @@
     {% endif %}
   </div>
 
+  {% if learner.course_exit == "completed" %}
+    <section class="panel office-header-row">
+      <div><h2>{% if is_admin %}Training complete{% else %}Congratulations, {{ learner.name }}!{% endif %}</h2>
+        {% if totals.outstanding_paise > 0 %}Payment pending · {{ totals.outstanding_paise|rupees }} outstanding{% else %}Fees paid in full{% endif %}
+      </div>
+      <a class="btn" href="{% url 'certificate' learner.pk %}">Completion certificate</a>
+    </section>
+  {% endif %}
   <div class="panel office-actions">
     <a href="{% url 'learn' learner.pk %}">Learning centre &amp; files</a>
     <a href="{% url 'lesson_card' learner.pk %}">Lesson card</a>
@@ -97,7 +105,7 @@
     </div>
   </div>
 
-  {% if licence_status.warnings %}
+  {% if licence_status.warnings and licence.test_result != "pass" and not learner.course_exit %}
     <div class="office-alert-box warning" role="alert">
       <strong>Licence reminders</strong>
       <ul>

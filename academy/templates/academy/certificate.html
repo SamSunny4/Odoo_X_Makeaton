@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Course completion · FirstGear Pune{% endblock %}
+{% block extra_head %}
+<style>
+.award { margin: 2rem auto; max-width: 62rem; padding: clamp(1rem,5vw,4rem); text-align: center; color: #182431; background: #fffdf8; border: 1px solid #b6aa95; outline: 2px solid #dc5326; outline-offset: -10px; }
+.award .school { font-weight: 800; letter-spacing: .15em; color: #ad380f; }
+.award h1 { font-size: clamp(1.8rem,4vw,3.2rem); margin: 2rem auto; }
+.award h2 { font-size: clamp(1.5rem,3vw,2.6rem); margin: 1rem auto; overflow-wrap: anywhere; }
+.award hr { width: 55%; border: none; border-top: 1px solid #b6aa95; margin: 1.5rem auto; }
+.award-actions { text-align:center; margin-bottom:2rem; }
+@page { size: A4 landscape; margin: 12mm; }
+@media print {
+  .site-header, .mobile-tabbar, .award-actions, .skip { display:none !important; }
+  body { background:white; min-height:0; }
+  body:not(.landing) main.shell { width:100%; padding:0; }
+  .award { min-height: 155mm; display: grid; align-content: center; justify-items:center; }
+  .award p { margin:.6rem 0; }
+  .award { margin:0; padding:12mm; break-inside:avoid; }
+}
+</style>
+{% endblock %}
+{% block content %}
+<article class="award">
+  <div class="school">FIRSTGEAR · PUNE</div>
+  <h1>Certificate of Completion</h1>
+  <p>This certifies that</p>
+  <h2>{{ person.name }}</h2>
+  <hr>
+  <p>has completed the <strong>{{ person.get_course_code_display }}</strong> course at FirstGear Pune.</p>
+  <p>Issued {{ issued|date:"j F Y" }} · School record FG-{{ person.pk|stringformat:"06d" }}</p>
+  <small>This certificate records school training only. It does not confer a driving licence.</small>
+</article>
+<div class="award-actions"><button type="button" class="btn" onclick="window.print()">Print or save PDF</button></div>
+{% endblock %}
