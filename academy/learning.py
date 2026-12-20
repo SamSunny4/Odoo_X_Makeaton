@@ -117,15 +117,17 @@ def learning(request, pk):
             Quiz.objects.create(learner=person, percent=round(100 * correct / len(QUESTIONS)))
             request.session[result_key] = answers
             return redirect(reverse("learn", args=[pk]) + "#test")
-        elif not admin and action in ("share", "revoke"):
+        elif action in ("share", "revoke"):
             if action == "share":
                 if person.course_exit == Learner.Exit.WITHDRAWN:
                     messages.error(request, "Cannot share progress after withdrawal.")
                 else:
-                    FamilyAccess.objects.update_or_create(learner=person, defaults={
+                    _, created = FamilyAccess.objects.update_or_create(learner=person, defaults={
                         "token": uuid.uuid4(), "expires": timezone.now() + timedelta(days=7)})
+                    messages.success(request, "Parent access link created (valid for 7 days)." if created else "Parent access link replaced (valid for 7 days).")
             else:
                 FamilyAccess.objects.filter(learner=person).delete()
+                messages.success(request, "Parent access link revoked.")
             return redirect(reverse("learn", args=[pk]) + "#family")
         elif not admin and action == "review" and passed:
             review = ReviewForm(request.POST, instance=getattr(person, "review", None))

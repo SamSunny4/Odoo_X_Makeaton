@@ -209,6 +209,13 @@ class Workflows(TestCase):
         self.assertNotContains(page, self.person.phone)
         self.student.post(url, {"action": "revoke"})
         self.assertEqual(Client().get(public).status_code, 404)
+        self.assertContains(self.client.get(url), "Parent access")
+        self.client.post(url, {"action": "share"})
+        from .models import FamilyAccess
+        admin_public = reverse("family", args=[FamilyAccess.objects.get(learner=self.person).token])
+        self.assertContains(Client().get(admin_public), "100%")
+        self.client.post(url, {"action": "revoke"})
+        self.assertEqual(Client().get(admin_public).status_code, 404)
         self.client.post(url, {"action": "attendance", "subject":"theory", "day":timezone.localdate()})
         self.assertEqual(Attendance.objects.count(), 1)
         LicenceRecord.objects.filter(learner=self.person).update(test_result="pass")

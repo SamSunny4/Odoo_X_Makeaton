@@ -57,11 +57,10 @@
 <label class="option"><input type="checkbox" name="consent" required>I confirm my enrolment in {{ person.get_course_code_display }}.</label>
 <button class="btn">Sign enrolment</button></form>{% endif %}
 {% else %}<p>Course withdrawn. Documents are read-only.</p>{% endif %}</section>
-{% if role == 'learner' %}
 <section class="panel" id="family"><h2>Parent access</h2>
 <p>Anyone with this link can read scores and practice recommendations for seven days. Share only with someone you trust.</p>
 {% if access %}<p class="address"><a href="{% url 'family' access.token %}">{{ request.scheme }}://{{ request.get_host }}{% url 'family' access.token %}</a></p>{% endif %}
-<form method="post" class="actions">{% csrf_token %}<button class="btn" name="action" value="share">{% if access %}Replace{% else %}Create{% endif %} link</button>
-{% if access %}<button class="btn" name="action" value="revoke">Revoke access</button>{% endif %}</form></section>
-{% endif %}
+<form method="post" class="actions">{% csrf_token %}{% if person.course_exit != 'withdrawn' %}<button class="btn" name="action" value="share">{% if access %}Replace{% else %}Create{% endif %} link</button>{% endif %}
+{% if access %}<button class="btn" name="action" value="revoke">Revoke access</button>{% endif %}</form>
+{% if person.course_exit == 'withdrawn' %}<p class="sub">Course withdrawn. New parent links are disabled.</p>{% endif %}</section>
 {% endblock %}

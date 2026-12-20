@@ -41,6 +41,7 @@
   {% endif %}
   <div class="panel office-actions">
     <a href="{% url 'learn' learner.pk %}">Learning centre &amp; files</a>
+    {% if is_admin and learner.course_exit != "withdrawn" %}<a href="{% url 'learn' learner.pk %}#family">Parent link</a>{% endif %}
     <a href="{% url 'lesson_card' learner.pk %}">Lesson card</a>
     <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
     {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}

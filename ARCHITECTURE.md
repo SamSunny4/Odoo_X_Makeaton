@@ -157,7 +157,7 @@ $$\text{Total} = L + C + F + O + S + B$$
 ## 5. Access and privacy
 
 - The mock test at `/academy/mock-test/` is public. The full [licence guide](http://127.0.0.1:8000/academy/licence-guide/) requires an enrolled learner account. The learning centre stores separate quiz results.
-- Protected views check the account role. Learner-specific routes check ownership. Office staff manage the ledger, imports and school reports. A learner can revoke a family link before its seven-day expiry. Treat the URL as private.
+- Protected views check the account role. Learner-specific routes check ownership. Office staff manage the ledger, imports and school reports. Either the learner or office staff can create, replace, or revoke a family link before its seven-day expiry (blocked after withdrawal). Treat the URL as private.
 - The document endpoint accepts JPEG and PNG files up to 2,000,000 bytes and allows PDF for non-photo proofs. The server checks the file signature and stores content in SQLite. Only the office and the associated learner can download it. Signature checks do not scan for malware. Use fictional files only.
 - `POST /register/` requires one `photo` file. `POST /academy/files/<pk>/` accepts a replacement as `proof` with `kind=photo` from the learner or office. Both routes use the same image processing and unique learner/file-kind constraint.
 - `GET /academy/portrait/<pk>/` serves only the photo. Instructors need a linked lesson in `booked` or `needs_reschedule` status. The general file download route remains restricted to the owner and office.
