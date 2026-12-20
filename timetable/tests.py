@@ -1092,6 +1092,40 @@ class TimetableViewTests(TestCase):
         self.assertTrue(row.change_pending)
         self.assertEqual(row.instructor, self.i01)
 
+    def test_instructor_can_cancel_own_approved_leave_only(self):
+        from .models import LeaveRequest
+        day = self.future_day()
+        row = self.make_lesson()
+        for i in range(8):
+            for coach in [self.i01, self.i02]:
+                InstructorLeave.objects.create(instructor=coach, date=day + timedelta(days=i))
+        recovery.flag(row, "Instructor I01 on leave", self.now)
+        own_leave = InstructorLeave.objects.get(instructor=self.i01, date=day)
+        other_leave = InstructorLeave.objects.get(instructor=self.i02, date=day)
+        req = LeaveRequest.objects.create(
+            instructor=self.i01, date=day, status=LeaveRequest.Status.APPROVED
+        )
+
+        # Instructor I01 sees Cancel leave button on My leave, cannot cancel I02's leave.
+        self.client.force_login(self.i01.user)
+        page = self.client.get(reverse("timetable:leave_requests"))
+        self.assertContains(page, "Cancel leave")
+        self.assertEqual(
+            self.client.post(reverse("timetable:reverse_leave", args=[other_leave.pk])).status_code,
+            404,
+        )
+        self.assertTrue(InstructorLeave.objects.filter(pk=other_leave.pk).exists())
+
+        # Cancelling own approved leave removes InstructorLeave, marks LeaveRequest withdrawn, and retries lessons.
+        resp = self.client.post(reverse("timetable:reverse_leave", args=[own_leave.pk]), follow=True)
+        self.assertContains(resp, "Leave cancelled for")
+        self.assertFalse(InstructorLeave.objects.filter(pk=own_leave.pk).exists())
+        req.refresh_from_db()
+        self.assertEqual(req.status, LeaveRequest.Status.WITHDRAWN)
+        row.refresh_from_db()
+        self.assertTrue(row.change_pending)
+        self.assertEqual(row.instructor, self.i01)
+
     def test_shift_expiry_and_weather_avoid_conflicts(self):
         row = self.make_lesson()
         self.make_lesson(self.peer, self.i02, self.car["CAR01"])

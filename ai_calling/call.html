@@ -36,7 +36,7 @@
 <label>Fictional name<input name="name" required maxlength="100"></label>
 <label>Demo phone<input name="phone" required pattern="000[0-9]{7}" placeholder="0001234567"></label>
 <label>Course<select name="course_code" required><option value="">Select</option><option value="two">Two-Wheeler</option><option value="car">Car Learner</option><option value="plus">Car + Licence</option><option value="refresh">Refresher</option></select></label>
-<label>Preferred time<select name="preferred_time" required><option value="">Select</option><option>Morning</option><option>Afternoon</option></select></label>
+<label>Preferred time<select name="preferred_time" required><option value="">Select</option><option>Morning</option><option>Afternoon</option><option>Evening</option></select></label>
 <label>Learner's licence<select name="has_ll" required><option value="">Select</option><option value="true">Yes</option><option value="false">No</option></select></label>
 <label>Trial requested<select name="wants_trial"><option value="false">No</option><option value="true">Yes</option></select></label>
 <label>Reason<select name="callback_reason"><option value="enquiry">Enquiry</option><option value="renewal">Renewal</option></select></label>
@@ -57,12 +57,13 @@ const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const player=$('player'), timing=$('timing'), form=$('lead');
 const modified=new Set();
 form.oninput=e=>{modified.add(e.target.name);$('saved').textContent=''};
-let busy=false,recorder,url,started,stats,heard;
+let busy=false,recorder,url,started,stats,heard,activeUtterance;
 function lock(value){
   busy=value;
   document.querySelectorAll('#ask button,#ask input,#upload,#reset,#lead button').forEach(el=>el.disabled=value);
 }
 function stopVoice(){
+  activeUtterance=null;
   window.speechSynthesis?.cancel();
   player.onplaying=null;
   player.pause();
@@ -76,18 +77,39 @@ const elapsed=()=>((performance.now()-started)/1000).toFixed(2)+'s';
 function audible(){
   if(!heard){heard=true;timing.textContent=stats+' · First audio '+elapsed()}
 }
+function pickVoice(){
+  const voices=window.speechSynthesis?.getVoices?.()||[];
+  return voices.find(v=>/^en[-_]IN$/i.test(v.lang))
+    || voices.find(v=>/^en[-_]/i.test(v.lang))
+    || null;
+}
 function fallback(reply){
-  if(!heard && window.speechSynthesis){
-    const speech=new SpeechSynthesisUtterance(reply);
-    speech.lang='en-IN';
-    speech.onstart=audible;
-    speech.onerror=()=>timing.textContent=stats+' · Text only';
-    window.speechSynthesis.speak(speech);
+  if(heard || !window.speechSynthesis){
+    timing.textContent=stats+' · Network voice unavailable. Transcript ready.';
+    return;
   }
-  timing.textContent=stats+' · Network voice unavailable. Transcript ready.';
+  const speakNow=()=>{
+    try{
+      window.speechSynthesis.resume?.();
+      const speech=new SpeechSynthesisUtterance(reply);
+      const voice=pickVoice();
+      if(voice)speech.voice=voice;
+      speech.lang=voice?.lang||'en-IN';
+      speech.onstart=audible;
+      speech.onend=()=>{activeUtterance=null};
+      speech.onerror=()=>{activeUtterance=null;if(!heard)timing.textContent=stats+' · Text only'};
+      activeUtterance=speech;
+      window.speechSynthesis.speak(speech);
+    }catch{
+      timing.textContent=stats+' · Network voice unavailable. Transcript ready.';
+    }
+  };
+  timing.textContent=stats+' · Using browser voice…';
+  window.speechSynthesis.cancel();
+  setTimeout(speakNow,40);
 }
 async function play(first){
-  let packet=first, source,buffer;
+  let packet=first;
   const chunks=[];
   function start(blob){
     player.hidden=false;
@@ -95,30 +117,17 @@ async function play(first){
     player.src=url=URL.createObjectURL(blob);
     player.play().catch(()=>{if(!heard)timing.textContent=stats+' · Press Play for audio'});
   }
-  if(!first.done && window.MediaSource?.isTypeSupported('audio/mpeg')){
-    source=new MediaSource();
-    source.onsourceopen=()=>{try{buffer=source.addSourceBuffer('audio/mpeg')}catch{source=null}};
-    start(source);
-  }
-  const deadline=performance.now()+12000;
+  const deadline=performance.now()+18000;
   while(true){
     if(packet.data)chunks.push(Uint8Array.from(atob(packet.data),c=>c.charCodeAt(0)));
-    if(packet.failed || performance.now()>deadline){stopVoice();throw Error()}
-    if(buffer && chunks.length && !buffer.updating)buffer.appendBuffer(chunks.shift());
+    if(packet.failed || performance.now()>deadline){stopVoice();throw Error('tts')}
     if(packet.done){
-      if(!buffer){
-        if(!chunks.length)throw Error();
-        if(url)stopVoice();
-        start(new Blob(chunks,{type:'audio/mpeg'}));
-        return;
-      }
-      if(!chunks.length && !buffer.updating){source.endOfStream();return}
-      packet.data='';
-      await wait(25);
-    }else{
-      await wait(90);
-      packet=await call('poll',packet.offset);
+      if(!chunks.length)throw Error('empty-audio');
+      start(new Blob(chunks,{type:'audio/mpeg'}));
+      return;
     }
+    await wait(110);
+    packet=await call('poll',packet.offset);
   }
 }
 async function turn(text,recording=''){
@@ -158,39 +167,61 @@ $('upload').onchange=e=>{
   const recording=e.target.files[0];e.target.value='';
   if(recording && !busy)sendAudio(recording);
 };
+function pickMime(){
+  const list=['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4'];
+  return list.find(t=>window.MediaRecorder?.isTypeSupported?.(t))||'';
+}
 $('mic').onclick=async()=>{
-  if(recorder?.state==='recording'){recorder.stop();return}
+  if(recorder?.state==='recording'){try{recorder.stop()}catch{}return}
   if(busy)return;
+  if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder==='undefined'){
+    timing.textContent='Microphone recording is unavailable in this browser. Type your question or upload audio.';
+    return;
+  }
   stopVoice();lock(true);
-  let stream,ctx,monitor;
+  let stream,ctx,monitor,cap;
   function release(){
-    clearInterval(monitor);
-    stream?.getTracks().forEach(t=>t.stop());ctx?.close();
+    clearInterval(monitor);clearTimeout(cap);
+    stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});
     $('mic').textContent='Speak';
   }
   try{
-    ctx=new AudioContext();await ctx.resume();
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-    const meter=ctx.createAnalyser(),samples=new Float32Array(1024),parts=[];
-    meter.fftSize=samples.length;
-    ctx.createMediaStreamSource(stream).connect(meter);
-    recorder=new MediaRecorder(stream);
-    recorder.ondataavailable=e=>parts.push(e.data);
+    const parts=[];
+    const mime=pickMime();
+    recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+    recorder.ondataavailable=e=>{if(e.data && e.data.size)parts.push(e.data)};
+    recorder.onerror=()=>{release();lock(false);timing.textContent='Microphone error. Try again or type your question.'};
     recorder.onstop=()=>{
       $('mic').disabled=true;
+      const type=recorder.mimeType||mime||'audio/webm';
       release();
-      sendAudio(new Blob(parts));
+      const blob=new Blob(parts,{type});
+      if(!blob.size){lock(false);timing.textContent='No audio captured. Tap Speak and try again.';return}
+      sendAudio(blob);
     };
-    recorder.start();
+    recorder.start(250);
     $('mic').disabled=false;$('mic').textContent='Stop & send';
-    timing.textContent='Listening… Pause for a moment to send automatically.';
-    const begin=performance.now();let last=0;
-    monitor=setInterval(()=>{
-      meter.getFloatTimeDomainData(samples);
-      const now=performance.now();
-      if(Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/samples.length)>.018)last=now;
-      if(recorder.state==='recording' && ((last && now-last>820)||now-begin>20000))recorder.stop();
-    },60);
+    cap=setTimeout(()=>{if(recorder?.state==='recording')try{recorder.stop()}catch{}},20000);
+    try{
+      const AC=window.AudioContext||window.webkitAudioContext;
+      if(AC){
+        ctx=new AC();await ctx.resume();
+        const meter=ctx.createAnalyser(),samples=new Float32Array(1024);
+        meter.fftSize=samples.length;
+        ctx.createMediaStreamSource(stream).connect(meter);
+        let last=0;
+        monitor=setInterval(()=>{
+          meter.getFloatTimeDomainData(samples);
+          const now=performance.now();
+          if(Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/samples.length)>.010)last=now;
+          if(recorder?.state==='recording' && last && now-last>900)try{recorder.stop()}catch{}
+        },60);
+      }
+      timing.textContent='Listening… Pause when done or click Stop & send.';
+    }catch{
+      timing.textContent='Listening… Click Stop & send when finished.';
+    }
   }catch{release();lock(false);timing.textContent='Allow microphone access or type your question.'}
 };
 $('reset').onclick=async()=>{

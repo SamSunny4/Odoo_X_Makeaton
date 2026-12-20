@@ -55,6 +55,10 @@ class ChatboxHandler(BaseHTTPRequestHandler):
             js = (BASE_DIR / "static" / "chatbox.js").read_bytes()
             self._send_bytes(HTTPStatus.OK, "application/javascript; charset=utf-8", js)
             return
+        if path == "/static/voice_call.js":
+            js = (BASE_DIR / "static" / "voice_call.js").read_bytes()
+            self._send_bytes(HTTPStatus.OK, "application/javascript; charset=utf-8", js)
+            return
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"ok": True})
             return

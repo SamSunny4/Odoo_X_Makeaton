@@ -6,7 +6,10 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from school_knowledge import COURSES, build_knowledge_text
+try:
+    from .school_knowledge import COURSES, build_knowledge_text
+except ImportError:
+    from school_knowledge import COURSES, build_knowledge_text
 
 PROMPT = Path(__file__).with_name("prompt.txt").read_text(encoding="utf8") + "\n" + build_knowledge_text()
 PRICES = {key: f"{c['label']} costs {c['price_rupees']:,} rupees for {c['included_lessons']} " +

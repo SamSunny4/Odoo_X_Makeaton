@@ -61,7 +61,7 @@
         {% if instructor_compliance.licence_status == "expired" %}<span class="flag warning">Expired</span>
         {% elif instructor_compliance.licence_status == "expiring_soon" %}<span class="flag warning">{{ instructor_compliance.days_left }}d left</span>{% endif %}</dd>
         <dt>Today</dt><dd>{% if instructor_on_leave_today %}On leave{% else %}Available{% endif %}</dd>
-        <dt>Upcoming leave</dt><dd>{% for leave in instructor_upcoming_leaves %}{{ leave.date|date:"j M" }}{% if not forloop.last %}, {% endif %}{% empty %}None scheduled{% endfor %}</dd>
+        <dt>Upcoming leave</dt><dd>{% for leave in instructor_upcoming_leaves %}{{ leave.date|date:"j M" }}{% if not forloop.last %}, {% endif %}{% empty %}None scheduled{% endfor %}{% if instructor_upcoming_leaves %} · <a href="{% url 'timetable:leave_requests' %}#approved">Cancel leave</a>{% endif %}</dd>
       </dl>
     </section>
     {% if instructor_profile %}

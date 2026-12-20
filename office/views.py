@@ -1,5 +1,8 @@
 import hashlib
 import json
+import re
+import urllib.error
+import urllib.request
 import uuid
 
 from django.contrib import messages
@@ -18,7 +21,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from academy.portraits import save_photo
-from chatbox.assistant import reply_to_message
+from chatbox.assistant import FALLBACK_REPLY, reply_to_message
 from core.courses import COURSES
 from core.forms import student_phone
 from . import otp
@@ -450,6 +453,13 @@ def set_password(request):
     })
 
 
+def _tel_href(phone):
+    cleaned = re.sub(r"[^\d+]", "", phone or "")
+    if cleaned.count("+") > 1 or ("+" in cleaned and not cleaned.startswith("+")):
+        cleaned = cleaned.replace("+", "")
+    return cleaned or "+910000000000"
+
+
 @require_safe
 def landing(request):
     selected = request.GET.get("course")
@@ -457,7 +467,14 @@ def landing(request):
     return render(
         request,
         "office/landing.html",
-        {"courses": COURSES, "enquiry_key": uuid.uuid4(), "enquiry_form": PublicEnquiryForm(initial=initial)},
+        {
+            "courses": COURSES,
+            "enquiry_key": uuid.uuid4(),
+            "enquiry_form": PublicEnquiryForm(initial=initial),
+            "ai_calling_enabled": settings.AI_CALLING_ENABLED,
+            "school_phone": settings.SCHOOL_PHONE,
+            "school_phone_href": _tel_href(settings.SCHOOL_PHONE),
+        },
     )
 
 
@@ -550,8 +567,233 @@ def chat(request):
             )
             request.session["web_enquiry"] = learner.pk
 
+    from ai_calling import receptionist
+    from office import ai_brain
+
     result = reply_to_message(message, state, on_save_lead=save_lead)
+    result["engine"] = "Python guide"
+    raw_history = payload.get("history")
+    history = []
+    if isinstance(raw_history, list):
+        for item in raw_history[-10:]:
+            if (
+                isinstance(item, dict)
+                and item.get("role") in ("user", "assistant")
+                and isinstance(item.get("content"), str)
+                and not receptionist.sensitive(item["content"])
+            ):
+                history.append({"role": item["role"], "content": item["content"][:500]})
+
+    if (
+        settings.AI_CALLING_ENABLED
+        and not result.get("blocked")
+        and not (result.get("state") or {}).get("flow")
+        and not (isinstance(state, dict) and state.get("flow"))
+        and ai_brain.should_use_gemini(
+            message,
+            python_reply=result.get("reply"),
+            mode="chat",
+            has_history=bool(history),
+        )
+    ):
+        if not receptionist.sensitive(message):
+            convo = history + [{"role": "user", "content": message.strip()[:500]}]
+            try:
+                raw_ai = _call_gemini(
+                    settings.GEMINI_API_KEY,
+                    settings.GEMINI_MODEL,
+                    ai_brain.build_system_prompt(mode="chat"),
+                    convo,
+                )
+                parsed = ai_brain.parse_gemini_response(raw_ai)
+                if parsed["reply"] and not receptionist.sensitive(parsed["reply"]):
+                    result["reply"] = parsed["reply"]
+                    result["engine"] = "Gemini AI"
+                    if parsed["suggestions"]:
+                        result["suggestions"] = parsed["suggestions"]
+            except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, OSError):
+                # Fall back seamlessly to the Python rule engine reply already in result["reply"].
+                result["engine"] = "Python fallback"
     return JsonResponse(result)
+
+
+def _call_gemini(key, model, system_prompt, history):
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [
+            {
+                "role": "model" if item["role"] == "assistant" else "user",
+                "parts": [{"text": item["content"]}],
+            }
+            for item in history[-12:]
+        ],
+        "generationConfig": {
+            "maxOutputTokens": 380,
+            "temperature": 0.35,
+            "responseMimeType": "application/json",
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    parts = data["candidates"][0]["content"]["parts"]
+    return " ".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+
+
+@require_POST
+def ai_call(request):
+    if not settings.AI_CALLING_ENABLED:
+        return JsonResponse(
+            {
+                "error": "AI calling API is not configured. Call the school directly.",
+                "fallback_phone": settings.SCHOOL_PHONE,
+            },
+            status=503,
+        )
+    if len(request.body) > 16_384:
+        return JsonResponse({"error": "Payload too large"}, status=413)
+    try:
+        payload = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"error": "Invalid JSON body"}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"error": "JSON object required"}, status=400)
+
+    from ai_calling import receptionist
+
+    action = payload.get("action", "turn")
+    if action == "save_lead":
+        name = (payload.get("name") or "").strip()[:100]
+        raw_phone = str(payload.get("phone") or "").strip()
+        phone = student_phone(raw_phone)
+        course_code = str(payload.get("course_code") or "")
+        preferred_time = str(payload.get("preferred_time") or "")
+        has_ll = bool(payload.get("has_ll"))
+        if not name or not phone or course_code not in COURSES:
+            return JsonResponse({"error": "Enter your name, a 10-digit phone, and a course."}, status=400)
+        if preferred_time not in ("Morning", "Afternoon", "Evening"):
+            return JsonResponse({"error": "Choose Morning, Afternoon, or Evening."}, status=400)
+        fingerprint = json.dumps(
+            {
+                "name": name.lower(),
+                "phone": phone,
+                "course_code": course_code,
+                "preferred_time": preferred_time,
+                "day": timezone.localdate().isoformat(),
+            },
+            sort_keys=True,
+        )
+        key = "aicall:" + hashlib.sha256(fingerprint.encode()).hexdigest()[:48]
+        with transaction.atomic():
+            existing = Callback.objects.filter(request_key=key).first()
+            if existing:
+                request.session["web_enquiry"] = existing.learner_id
+            else:
+                learner = Learner.objects.create(
+                    name=name,
+                    phone=phone,
+                    course_code=course_code,
+                    preferred_time=preferred_time,
+                    has_ll=has_ll,
+                    source=Learner.Source.CALL,
+                    stage=Learner.Stage.ENQUIRY,
+                )
+                schedule_callback(
+                    learner.pk,
+                    Callback.Reason.ENQUIRY,
+                    timezone.localdate(),
+                    key,
+                    note="Captured via website AI voice receptionist",
+                )
+                request.session["web_enquiry"] = learner.pk
+        return JsonResponse({"saved": True})
+
+    message = payload.get("message", "")
+    raw_history = payload.get("history") or []
+    if not isinstance(message, str) or not isinstance(raw_history, list):
+        return JsonResponse({"error": "Invalid message or history"}, status=400)
+    message = message.strip()[:600]
+    if not message:
+        return JsonResponse({"error": "Please speak or type a question."}, status=400)
+
+    history = []
+    for item in raw_history[-12:]:
+        if (
+            isinstance(item, dict)
+            and item.get("role") in ("user", "assistant")
+            and isinstance(item.get("content"), str)
+        ):
+            history.append({"role": item["role"], "content": item["content"][:600]})
+
+    from office import ai_brain
+
+    blocked = False
+    engine = "Local guide"
+    extracted_lead = {}
+    suggestions = []
+    ready_to_save = False
+    if receptionist.sensitive(message):
+        reply = receptionist.PRIVATE
+        blocked = True
+        engine = "Privacy guard"
+    else:
+        python_reply = receptionist.quick_reply(message, history)
+        use_gemini = ai_brain.should_use_gemini(
+            message,
+            python_reply=python_reply,
+            mode="call",
+            has_history=bool(history),
+        )
+        reply = python_reply
+        if use_gemini:
+            convo = history + [{"role": "user", "content": message}]
+            try:
+                raw_ai = _call_gemini(
+                    settings.GEMINI_API_KEY,
+                    settings.GEMINI_MODEL,
+                    ai_brain.build_system_prompt(mode="call"),
+                    convo,
+                )
+                parsed = ai_brain.parse_gemini_response(raw_ai)
+                if parsed["reply"] and not receptionist.sensitive(parsed["reply"]):
+                    reply = parsed["reply"]
+                    extracted_lead = parsed["extracted_lead"]
+                    suggestions = parsed["suggestions"]
+                    ready_to_save = parsed["ready_to_save"]
+                    engine = "Gemini AI"
+                else:
+                    reply = python_reply or receptionist.HANDOFF
+                    engine = "Python fallback" if python_reply else "Office handoff"
+            except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, OSError):
+                reply = python_reply or receptionist.HANDOFF
+                engine = "Python fallback" if python_reply else "Office handoff"
+        history = (history + [
+            {"role": "user", "content": message},
+            {"role": "assistant", "content": reply},
+        ])[-12:]
+
+    fields = ai_brain.merge_lead_fields(receptionist.draft(history), extracted_lead)
+    required_keys = ("name", "phone", "course_code", "preferred_time", "has_ll")
+    if all(key in fields for key in required_keys):
+        ready_to_save = True
+    return JsonResponse(
+        {
+            "reply": reply,
+            "engine": engine,
+            "blocked": blocked,
+            "history": history,
+            "fields": fields,
+            "suggestions": suggestions or ai_brain.default_suggestions(reply),
+            "ready_to_save": ready_to_save,
+            "fallback_phone": settings.SCHOOL_PHONE,
+        }
+    )
 
 
 def _index_rows(learners):

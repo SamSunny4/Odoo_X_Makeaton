@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from receptionist import FAQ, HANDOFF, PROMPT, draft, quick_reply, save, sensitive
 
-MODEL = "gemini-3.5-flash-lite"
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite"
 VOICE = "en-IN-NeerjaNeural"
 
 
@@ -81,7 +81,7 @@ async def speak(text, chunks):
                 chunks.append(part["data"])
     for _ in range(2):
         try:
-            await asyncio.wait_for(stream(), timeout=3)
+            await asyncio.wait_for(stream(), timeout=8)
             if chunks:
                 return
         except Exception:
@@ -110,7 +110,7 @@ class Receptionist:
             try:
                 asyncio.run(speak(text, chunks))
             except Exception:
-                break
+                continue
             self.cache[text] = chunks
 
     def status(self):
@@ -154,7 +154,7 @@ class Receptionist:
                 if len(recording) > 6_000_000:
                     raise ValueError()
                 audio = io.BytesIO(base64.b64decode(recording, validate=True))
-                model, _ = self.stt.result(timeout=1)
+                model, _ = self.stt.result(timeout=8)
                 def decode():
                     segments, _ = model.transcribe(audio, language="en", beam_size=1,
                         condition_on_previous_text=False, vad_filter=True,
@@ -172,10 +172,11 @@ class Receptionist:
         else:
             self.history.extend([{"role": "user", "content": text},
                                  {"role": "assistant", "content": reply}])
-        self.audio = self.cache.get(reply, []) if voice else []
+        self.audio = list(self.cache.get(reply, [])) if voice else []
         self.playback = None
         if voice and not self.audio and time.monotonic() >= self.voice_retry:
-            self.playback = self.pool.submit(asyncio.run, speak(reply, self.audio))
+            target = self.audio
+            self.playback = self.pool.submit(asyncio.run, speak(reply, target))
         return {"text": text, "reply": reply, "engine": engine, "fields": draft(self.history),
                 "stt": round(decoded-start, 2), "answer": round(time.monotonic()-decoded, 2),
                 **self.poll(0)}
@@ -185,7 +186,7 @@ class Receptionist:
         done = job is None or job.done()
         if done and job and job.exception():
             self.voice_retry = time.monotonic() + 30
-        parts = self.audio[offset:]
+        parts = list(self.audio)[offset:]
         return {"data": base64.b64encode(b"".join(parts)).decode(), "offset": offset+len(parts),
                 "done": done, "failed": bool(done and job and job.exception())}
 

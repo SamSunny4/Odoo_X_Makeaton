@@ -4,8 +4,11 @@
 {% block body_class %}landing{% endblock %}
 {% block extra_head %}
   <link rel="stylesheet" href="{% static 'office/landing.css' %}">
+  <link rel="stylesheet" href="{% static 'office/ai_call.css' %}">
   <link rel="stylesheet" href="{% static 'chatbox.css' %}">
   <script defer src="{% static 'office/landing.js' %}"></script>
+  <script defer src="{% static 'voice_call.js' %}"></script>
+  <script defer src="{% static 'office/ai_call.js' %}"></script>
   <script defer src="{% static 'chatbox.js' %}"></script>
 {% endblock %}
 {% block public_nav %}
@@ -34,7 +37,12 @@
       <p class="intro">From your first turn to city traffic, build real driving skills with one-on-one car and two-wheeler lessons.</p>
       <div class="hero-actions">
         <a class="primary" href="{% url 'office:register' %}">Register now <svg class="icon" aria-hidden="true"><use href="{{ icons }}#arrow"/></svg></a>
-        <a class="text-link" href="#enquiry"><svg class="icon" aria-hidden="true"><use href="{{ icons }}#phone"/></svg>Request a callback</a>
+        {% if ai_calling_enabled %}
+          <button type="button" id="fg-call-hero" class="text-link fg-call-trigger"><svg class="icon" aria-hidden="true"><use href="{{ icons }}#phone"/></svg>Call AI receptionist</button>
+        {% else %}
+          <a id="fg-call-hero" class="text-link fg-call-trigger" href="tel:{{ school_phone_href }}"><svg class="icon" aria-hidden="true"><use href="{{ icons }}#phone"/></svg>Call {{ school_phone }}</a>
+        {% endif %}
+        <a class="text-link" href="#enquiry">Request a callback</a>
       </div>
     </div>
   </div>
@@ -179,6 +187,75 @@
 <footer>
   <div class="wrap"><strong>FirstGear · Pune</strong><span>Practical driving lessons &amp; RTO licence support</span><a href="#">Back to top ↑</a></div>
 </footer>
+<div id="fg-call-ui" data-enabled="{% if ai_calling_enabled %}true{% else %}false{% endif %}" data-endpoint="{% url 'office:ai_call' %}" data-csrf="{{ csrf_token }}" data-phone-href="tel:{{ school_phone_href }}">
+  {% if ai_calling_enabled %}
+    <button id="fg-call-toggle" class="fg-call-launcher" type="button" aria-expanded="false" aria-controls="fg-call-panel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>
+      Call AI
+    </button>
+    <section id="fg-call-panel" class="fg-call-panel" data-state="idle" hidden aria-label="FirstGear AI Voice Receptionist">
+      <div class="fg-call-stage">
+        <div class="fg-call-head">
+          <div>
+            <h2 class="fg-call-title">FirstGear AI Call</h2>
+            <p class="fg-call-sub">Hands-free voice · auto pause detection</p>
+          </div>
+          <span id="fg-call-timer" class="fg-call-timer">00:00</span>
+          <button id="fg-call-reset" class="fg-call-icon-btn" type="button" aria-label="Reset call" title="Reset">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 3 8M3 4v7h7"/></svg>
+          </button>
+          <button id="fg-call-close" class="fg-call-icon-btn" type="button" aria-label="Close call panel" title="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="fg-call-orb-wrap">
+          <div id="fg-call-orb" class="fg-call-orb" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>
+          </div>
+          <div id="fg-call-eq" class="fg-call-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+          <strong id="fg-call-status" class="fg-call-state-text" role="status" aria-live="polite">Ready · tap Start call</strong>
+          <div id="fg-call-caption" class="fg-call-caption" aria-live="polite"></div>
+          <div class="fg-call-pause-track" aria-hidden="true"><div id="fg-call-pause-fill" class="fg-call-pause-fill"></div></div>
+        </div>
+        <div class="fg-call-controls">
+          <button id="fg-call-action" class="fg-call-ctrl primary-call" type="button">Start call</button>
+          <button id="fg-call-mute" class="fg-call-ctrl" type="button" disabled>Mute</button>
+          <button id="fg-call-speaker" class="fg-call-ctrl" type="button">Speaker on</button>
+          <button id="fg-call-interrupt" class="fg-call-ctrl" type="button" hidden>Interrupt</button>
+          <button id="fg-call-replay" class="fg-call-ctrl" type="button" disabled>Replay</button>
+        </div>
+      </div>
+      <div id="fg-call-log" class="fg-call-log" role="log" aria-live="polite"></div>
+      <form id="fg-call-form" class="fg-call-form">
+        <input id="fg-call-input" type="text" maxlength="600" placeholder="Or type a question during the call…" autocomplete="off" aria-label="Question for AI receptionist">
+        <button type="submit">Send</button>
+      </form>
+      <details class="fg-call-lead">
+        <summary>Review &amp; save callback</summary>
+        <form id="fg-call-lead-form">
+          <div class="fg-call-lead-grid">
+            <label>Name<input name="name" required maxlength="100"></label>
+            <label>Phone (10 digits)<input name="phone" required pattern="[0-9+\-\s()]{10,16}" placeholder="0001234567"></label>
+            <label>Course<select name="course_code" required><option value="">Select</option><option value="two">Two-Wheeler</option><option value="car">Car Learner</option><option value="plus">Car + Licence</option><option value="refresh">Refresher</option></select></label>
+            <label>Preferred time<select name="preferred_time" required><option value="">Select</option><option>Morning</option><option>Afternoon</option><option>Evening</option></select></label>
+            <label>Learner’s licence<select name="has_ll" required><option value="false">No / pending</option><option value="true">Yes</option></select></label>
+          </div>
+          <button class="fg-call-secondary" type="submit">Save callback request</button>
+          <span id="fg-call-lead-status" role="status" aria-live="polite"></span>
+        </form>
+      </details>
+      <div class="fg-call-foot">
+        <span>Need a human?</span>
+        <a href="tel:{{ school_phone_href }}">Dial {{ school_phone }}</a>
+      </div>
+    </section>
+  {% else %}
+    <a id="fg-call-toggle" class="fg-call-launcher" href="tel:{{ school_phone_href }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>
+      Call us
+    </a>
+  {% endif %}
+</div>
 <div id="fg-chatbox" data-endpoint="{% url 'office:chat' %}" data-csrf="{{ csrf_token }}">
   <button id="fg-chat-toggle" class="fg-chat-launcher" type="button" aria-expanded="false" aria-controls="fg-chat-panel">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>

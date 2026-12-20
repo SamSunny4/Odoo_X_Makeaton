@@ -13,6 +13,7 @@
   const sendBtn = document.getElementById("fg-chat-send");
 
   let state = { flow: null, lead: {} };
+  let history = [];
   let initialized = false;
 
   function csrfToken() {
@@ -34,7 +35,7 @@
       credentials: "same-origin",
       signal: typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(15000) : undefined,
       headers: requestHeaders(),
-      body: JSON.stringify({ message, state }),
+      body: JSON.stringify({ message, state, history: history.slice(-10) }),
     });
     if (!res.ok) {
       throw new Error("HTTP " + res.status);
@@ -90,11 +91,43 @@
   reset.title = "Start a new chat";
   reset.setAttribute("aria-label", reset.title);
   reset.append(icon("reset"));
+  const callBtn = el("button", "fg-chat-call-btn");
+  callBtn.type = "button";
+  callBtn.title = "Start live voice call";
+  callBtn.setAttribute("aria-label", callBtn.title);
+  callBtn.append(icon("phone"));
+  head.insertBefore(callBtn, closeBtn);
   head.insertBefore(reset, closeBtn);
   closeBtn.replaceChildren(icon("close"));
   sendBtn.replaceChildren(icon("send"));
   sendBtn.setAttribute("aria-label", "Send message");
   launcher.replaceChildren(icon("chat"), "Ask FirstGear");
+  const callBar = el("div", "fg-chat-callbar");
+  callBar.hidden = true;
+  const callTop = el("div", "fg-chat-callbar-top");
+  const callDot = el("span", "fg-chat-dot");
+  const callStateEl = el("strong", "fg-chat-call-state", "Ready");
+  const callEq = el("span", "fg-chat-eq");
+  for (let i = 0; i < 4; i++) callEq.append(document.createElement("i"));
+  const callTimerEl = el("span", "fg-chat-timer", "00:00");
+  callTop.append(callDot, callStateEl, callEq, callTimerEl);
+  const callCaption = el("div", "fg-chat-caption");
+  const callPauseTrack = el("div", "fg-chat-pause-track");
+  const callPauseFill = el("div", "fg-chat-pause-fill");
+  callPauseTrack.append(callPauseFill);
+  const callBtns = el("div", "fg-chat-callbar-btns");
+  const callMuteBtn = el("button", "fg-chat-pill", "Mute");
+  callMuteBtn.type = "button";
+  const callSpeakerBtn = el("button", "fg-chat-pill", "Speaker on");
+  callSpeakerBtn.type = "button";
+  const callInterruptBtn = el("button", "fg-chat-pill", "Interrupt");
+  callInterruptBtn.type = "button";
+  callInterruptBtn.hidden = true;
+  const callEndBtn = el("button", "fg-chat-pill fg-chat-pill-end", "End");
+  callEndBtn.type = "button";
+  callBtns.append(callMuteBtn, callSpeakerBtn, callInterruptBtn, callEndBtn);
+  callBar.append(callTop, callCaption, callPauseTrack, callBtns);
+  head.after(callBar);
   const conversation = el("div", "fg-conversation");
   logEl.before(conversation);
   conversation.append(logEl, chipsEl);
@@ -103,7 +136,7 @@
   conversation.after(status);
   const progress = el("div", "fg-progress");
   progress.hidden = true;
-  head.after(progress);
+  callBar.after(progress);
   const cancel = el("button", "fg-cancel", "Cancel");
   const back = el("button", "fg-cancel", "Back");
   back.type = "button";
@@ -167,22 +200,29 @@
 
   async function sendMessage(text, welcome = false) {
     const clean = text.trim();
-    if (busy || (!clean && !welcome)) return;
+    if (busy || (!clean && !welcome)) return "";
     const mine = welcome ? null : appendMessage(clean, "fg-msg-user");
     input.value = "";
     busy = true;
     updateControls();
     conversation.scrollTop = conversation.scrollHeight;
     let answer;
+    let replyText = "";
     try {
       const data = await postTurn(clean);
       state = data.state || { flow: null, lead: {} };
+      replyText = data.reply || "Please try again.";
       if (data.blocked && mine) mine.textContent = "Message hidden for privacy";
-      answer = appendMessage(data.reply || "Please try again.", data.blocked ? "fg-msg-bot fg-msg-warn" : "fg-msg-bot");
+      answer = appendMessage(replyText, data.blocked ? "fg-msg-bot fg-msg-warn" : "fg-msg-bot");
+      if (!welcome && !data.blocked && clean && data.reply) {
+        history.push({ role: "user", content: clean }, { role: "assistant", content: data.reply });
+        if (history.length > 10) history = history.slice(-10);
+      }
       renderChips(data.blocked && state.flow ? [] : data.suggestions, welcome);
       if (!welcome) window.dispatchEvent(new CustomEvent("fg-chatbox-turn", { detail: data }));
     } catch {
-      answer = appendMessage("Couldn’t reach FirstGear. Check your connection and try again.", "fg-msg-bot fg-msg-warn");
+      replyText = "Couldn’t reach FirstGear. Check your connection and try again.";
+      answer = appendMessage(replyText, "fg-msg-bot fg-msg-warn");
       if (!input.value) input.value = clean;
       if (welcome) renderChips(Array.from(topics.keys()), true);
     } finally {
@@ -192,14 +232,75 @@
         const top = answer.getBoundingClientRect().top - conversation.getBoundingClientRect().top;
         conversation.scrollTop = Math.min(conversation.scrollHeight - conversation.clientHeight,
           conversation.scrollTop + top - 12);
-        if (!welcome && !window.matchMedia("(pointer: coarse)").matches) input.focus();
+        if (!welcome && !window.matchMedia("(pointer: coarse)").matches && !(voiceCall && voiceCall.active)) {
+          input.focus();
+        }
       }
     }
+    return replyText;
   }
 
+  let speakerOn = true;
+  const VoiceCall = window.FirstGearVoiceCall;
+  const eqBars = Array.from(callEq.querySelectorAll("i"));
+  const voiceCall = VoiceCall
+    ? new VoiceCall({
+        pauseMs: 1150,
+        onState(next, note) {
+          callBar.dataset.state = next;
+          callStateEl.textContent = note || next;
+          const active = voiceCall.active;
+          callBar.hidden = !active;
+          callBtn.classList.toggle("fg-call-live", active);
+          callMuteBtn.textContent = voiceCall.muted ? "Unmute" : "Mute";
+          callMuteBtn.classList.toggle("active", voiceCall.muted);
+          callInterruptBtn.hidden = next !== "speaking";
+        },
+        onCaption(text) {
+          callCaption.textContent = text;
+        },
+        onLevel(level) {
+          const weights = [0.6, 1, 0.85, 0.55];
+          eqBars.forEach((b, idx) => {
+            b.style.height = Math.round(4 + level * 12 * weights[idx]) + "px";
+          });
+        },
+        onPauseProgress(pct) {
+          callPauseFill.style.width = Math.round(pct * 100) + "%";
+        },
+        onTimer(text) {
+          callTimerEl.textContent = text;
+        },
+        onError(msg) {
+          status.textContent = msg;
+        },
+        onTurn: (spoken) => sendMessage(spoken, false),
+      })
+    : null;
+
+  callBtn.onclick = () => {
+    if (!voiceCall || !VoiceCall.isSupported()) {
+      status.textContent = "Live voice calls need Chrome or Edge. You can keep typing below.";
+      return;
+    }
+    if (voiceCall.active) voiceCall.end("Call ended");
+    else voiceCall.start();
+  };
+  callMuteBtn.onclick = () => voiceCall?.toggleMute();
+  callSpeakerBtn.onclick = () => {
+    speakerOn = !speakerOn;
+    callSpeakerBtn.textContent = speakerOn ? "Speaker on" : "Speaker off";
+    callSpeakerBtn.classList.toggle("active", !speakerOn);
+    voiceCall?.setSpeaker(speakerOn);
+  };
+  callInterruptBtn.onclick = () => voiceCall?.interrupt();
+  callEndBtn.onclick = () => voiceCall?.end("Call ended");
+
   function startChat() {
+    voiceCall?.end();
     initialized = true;
     state = { flow: null, lead: {} };
+    history = [];
     logEl.replaceChildren();
     chipsEl.replaceChildren();
     sendMessage("", true);
@@ -212,6 +313,7 @@
     else input.focus();
   }
   function closePanel() {
+    voiceCall?.end();
     panel.hidden = true;
     launcher.setAttribute("aria-expanded", "false");
     launcher.focus();

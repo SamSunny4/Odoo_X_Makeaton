@@ -21,6 +21,10 @@ from core.courses import COURSES  # noqa: E402
 EXTRA_LESSON_RUPEES = 450
 FREE_CANCEL_HOURS = 3
 SCHOOL_HOURS = "06:00 to 20:00 (6 AM – 8 PM)"
+FALLBACK_REPLY = (
+    "I can help with course fees, lesson credits, pickup, instructors and test preparation. "
+    "What would you like to check?"
+)
 DEFAULT_LEADS_PATH = Path(__file__).resolve().parent / "sandbox_leads.json"
 
 # Mirror office/validators.py patterns without requiring Django setup in standalone mode.
@@ -528,7 +532,7 @@ def _faq(text, state):
         return say(reply, follow, subject)
     if asks("hi|hello|hey|namaste"):
         return say("Welcome to FirstGear Pune. Which course are you interested in?", QUICK_REPLIES_HOME)
-    return say("I can help with course fees, lesson credits, pickup, instructors and test preparation. What would you like to check?", QUICK_REPLIES_HOME)
+    return say(FALLBACK_REPLY, QUICK_REPLIES_HOME)
 
 
 def _credits(code, state):

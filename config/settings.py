@@ -16,6 +16,27 @@ SECRET_KEY = key_file.read_text(encoding="ascii").strip()
 
 DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+
+def _load_dotenv(path):
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key and key not in os.environ:
+            os.environ[key] = value.strip().strip('"').strip("'")
+
+if "test" not in sys.argv:
+    _load_dotenv(BASE_DIR / ".env")
+
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite"
+SCHOOL_PHONE = os.environ.get("FIRSTGEAR_SCHOOL_PHONE", "+910000000000").strip() or "+910000000000"
+AI_CALLING_ENABLED = bool(GEMINI_API_KEY)
+
 OTP_MODE = os.environ.get("FIRSTGEAR_OTP_MODE", "offline")
 FIREBASE_WEB = {
     "apiKey": os.environ.get("FIREBASE_API_KEY"),

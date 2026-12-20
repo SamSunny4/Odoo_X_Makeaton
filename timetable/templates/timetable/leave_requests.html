@@ -40,13 +40,18 @@
       </article>
     {% empty %}<p>No requests awaiting review.</p>{% endfor %}
   </section>
-  <section class="panel">
+  <section class="panel" id="approved">
     <h2>Approved leave</h2>
     {% for item in approved %}
-      <article class="leave-line"><strong>{% if office %}{{ item.instructor.name }} · {% endif %}{{ item.date|date:"D, j M Y" }}</strong><span>{{ item.reason }}</span>
-        {% if office %}<form method="post" action="{% url 'timetable:reverse_leave' item.pk %}">{% csrf_token %}
-          <button class="btn secondary">Reverse leave</button>
-        </form>{% endif %}</article>
+      <article class="leave-line">
+        <div>
+          <strong>{% if office %}{{ item.instructor.name }} · {% endif %}{{ item.date|date:"D, j M Y" }}</strong>
+          {% if item.reason %}<span>{{ item.reason }}</span>{% endif %}
+        </div>
+        <form method="post" action="{% url 'timetable:reverse_leave' item.pk %}">{% csrf_token %}
+          <button class="btn secondary">{% if office %}Reverse leave{% else %}Cancel leave{% endif %}</button>
+        </form>
+      </article>
     {% empty %}<p>No upcoming leave.</p>{% endfor %}
   </section>
   {% if history %}

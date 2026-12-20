@@ -157,19 +157,34 @@ def decide(request, pk, action):
     return redirect("timetable:leave_requests")
 
 
-@require_role("admin")
+@require_role("admin", "instructor")
 @require_POST
 @transaction.atomic
 def reverse_leave(request, pk):
-    leave = get_object_or_404(InstructorLeave.objects.select_for_update(), pk=pk, date__gte=timezone.localdate())
-    LeaveRequest.objects.filter(instructor=leave.instructor, date=leave.date, status="approved").update(
-        status=LeaveRequest.Status.REVERSED, decided_at=timezone.now(), decided_by=request.user)
-    ids = Lesson.objects.filter(instructor=leave.instructor, start__date=leave.date,
-                                status="needs_reschedule").values_list("pk", flat=True)
+    office = role_of(request.user) == "admin"
+    rows = InstructorLeave.objects.select_for_update().select_related("instructor")
+    if not office:
+        rows = rows.filter(instructor__user=request.user)
+    leave = get_object_or_404(rows, pk=pk, date__gte=timezone.localdate())
+    next_status = LeaveRequest.Status.REVERSED if office else LeaveRequest.Status.WITHDRAWN
+    LeaveRequest.objects.filter(
+        instructor=leave.instructor, date=leave.date, status=LeaveRequest.Status.APPROVED
+    ).update(status=next_status, decided_at=timezone.now(), decided_by=request.user)
+    ids = list(
+        Lesson.objects.filter(
+            instructor=leave.instructor, start__date=leave.date, status="needs_reschedule"
+        ).values_list("pk", flat=True)
+    )
     instructor_id = leave.instructor_id
+    leave_date = leave.date
     leave.delete()
     count = recovery.retry(ids, actor=request.user)
-    messages.info(request, f"Leave reversed. {count} replacements offered. Existing offers remain valid.")
-    if request.POST.get("next") == "instructor":
-        return redirect("timetable:instructor_detail", instructor_id=instructor_id)
+    if office:
+        messages.info(request, f"Leave reversed. {count} replacements offered. Existing offers remain valid.")
+        if request.POST.get("next") == "instructor":
+            return redirect("timetable:instructor_detail", instructor_id=instructor_id)
+    elif count:
+        messages.success(request, f"Leave cancelled for {leave_date:%d %b %Y}. {count} replacement offer(s) sent.")
+    else:
+        messages.success(request, f"Leave cancelled for {leave_date:%d %b %Y}. Your schedule is open again.")
     return redirect("timetable:leave_requests")

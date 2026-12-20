@@ -50,6 +50,27 @@
 .fg-topics svg:last-child{margin-left:auto;color:var(--chat-muted)}
 .fg-topics button:last-child{background:var(--accent-soft,#ffe5db);color:var(--accent-ink,#a93812);border-color:transparent}
 .fg-status:not(:empty){padding:7px 16px;background:var(--chat-bg);color:var(--chat-muted);font-size:13px}
+.fg-chat-call-btn.fg-call-live{background:#16a34a;color:#fff}
+.fg-chat-callbar{padding:10px 14px;background:#16202b;color:#f8fafc;border-bottom:1px solid #2b3847;display:grid;gap:7px;flex:none}
+.fg-chat-callbar-top{display:flex;align-items:center;gap:8px;font-size:12.5px}
+.fg-chat-dot{width:9px;height:9px;border-radius:50%;background:#38bdf8;flex:none}
+.fg-chat-callbar[data-state="listening"] .fg-chat-dot{background:#4ade80}
+.fg-chat-callbar[data-state="speaking"] .fg-chat-dot{background:#fb923c}
+.fg-chat-callbar[data-state="thinking"] .fg-chat-dot{background:#a78bfa}
+.fg-chat-callbar[data-state="muted"] .fg-chat-dot{background:#94a3b8}
+.fg-chat-call-state{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f8fafc}
+.fg-chat-eq{display:inline-flex;align-items:flex-end;gap:2px;height:16px}
+.fg-chat-eq i{display:block;width:3px;height:4px;border-radius:999px;background:#4ade80;transition:height .07s linear}
+.fg-chat-callbar[data-state="speaking"] .fg-chat-eq i{background:#fb923c}
+.fg-chat-timer{font-variant-numeric:tabular-nums;font-size:12px;color:#cbd5e1}
+.fg-chat-caption{font-size:12.5px;color:#e2e8f0;min-height:1.1em;overflow-wrap:anywhere}
+.fg-chat-caption:empty{display:none}
+.fg-chat-pause-track{height:3px;border-radius:999px;background:#ffffff24;overflow:hidden}
+.fg-chat-pause-fill{height:100%;width:0%;background:#4ade80;transition:width .07s linear}
+.fg-chat-callbar-btns{display:flex;gap:6px;flex-wrap:wrap}
+.fg-chat-pill{border:1px solid #ffffff30;background:#ffffff14;color:#fff;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:650}
+.fg-chat-pill.active{background:#fff;color:#0f172a;border-color:#fff}
+.fg-chat-pill-end{margin-left:auto;background:#dc2626;border-color:#dc2626;color:#fff}
 .fg-chat-form{display:flex;align-items:center;gap:6px;padding:6px;border-radius:26px;margin:13px;border:1px solid var(--line-chat);background:var(--paper-chat)}
 .fg-chat-form:focus-within{border-color:var(--coral);box-shadow:0 0 0 3px #ff78441a}
 #fg-chatbox .fg-chat-input{font:inherit;font-size:16px;outline:none;padding:7px 0 7px 10px;border:0;min-width:0;flex:1;background:transparent;color:var(--chat-ink)}

@@ -1,6 +1,11 @@
 # FirstGear voice receptionist
 
-[Upload the standalone notebook](firstgear_ai_calling_colab.ipynb) to [Google Colab](https://colab.research.google.com/). Only the notebook is required. It uses the notebook output area for a single browser-based conversation. There is no public server, website connection, telephone dialler or automatic lead import.
+FirstGear supports AI voice calling in two ways:
+1. **Website Call button (in-page AI Call UI or direct dialer):** Copy [.env.example](../.env.example) to `.env` in the repository root (gitignored) and paste your `GEMINI_API_KEY` and `FIRSTGEAR_SCHOOL_PHONE`.
+   - When `GEMINI_API_KEY` is set, the **Call AI** buttons on the landing page open the in-page voice receptionist (`POST /call/`, using browser `SpeechRecognition` + `speechSynthesis`, Gemini for open-ended questions, and direct callback saving).
+   - When `GEMINI_API_KEY` is blank, the **Call** buttons open the device's default phone dialer (`tel:` link) for `FIRSTGEAR_SCHOOL_PHONE`.
+   - Optional `GEMINI_MODEL` overrides the default `gemini-2.5-flash-lite`. Never commit `.env` or put API keys in browser JavaScript.
+2. **Standalone Colab notebook:** [Upload the standalone notebook](firstgear_ai_calling_colab.ipynb) to [Google Colab](https://colab.research.google.com/). It runs inside the notebook output area without a public server or automatic lead import.
 
 ## Start a demo
 
