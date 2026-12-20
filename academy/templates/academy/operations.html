@@ -1,7 +1,8 @@
 {% extends 'academy/base.html' %}{% load core_money %}
 {% block title %}Fleet log{% endblock %}
 {% block workspace %}
-<h1>Fleet log</h1>
+{% include "timetable/fleet_subnav.html" %}
+<h1>Fuel, service &amp; fines</h1>
 <div class="split">
 <form class="panel" method="post">{% csrf_token %}<h2>Fuel purchase</h2>{{ fuel.as_p }}<button name="action" value="fuel" class="btn">Save fuel purchase</button></form>
 <form class="panel" method="post">{% csrf_token %}<h2>Trace a traffic fine</h2><p>Use the incident time in Pune. Check the driver separately before confirming.</p>{{ fine.as_p }}<button name="action" value="fine" class="btn">Log fine &amp; find lesson</button></form>

@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from core.models import Instructor
 from core.roles import require_role, role_of
 from . import recovery, services
+from .forms import LeaveForm
 from .models import InstructorLeave, LeaveRequest, Lesson
 from .validators import FreeTextError, clean_free_text
 
@@ -114,6 +115,8 @@ def requests_page(request):
             item.affected = counts.get((item.instructor_id, item.date), 0)
     return render(request, "timetable/leave_requests.html", {
         "office": office, "form": form, "pending": pending, "approved": approved,
+        "pending_leave_count": len(pending) if office else 0,
+        "mark_leave_form": LeaveForm(initial={"date": today}) if office else None,
         "history": requests.exclude(status="pending", date__gte=today).order_by("-requested_at")[:15],
     })
 

@@ -290,37 +290,16 @@
 </section>
 
 <section class="panel">
-  <h2>Instructor leave on {{ selected_date|date:"D d M Y" }}</h2>
-  <a href="{% url 'timetable:leave_requests' %}">Review leave requests →</a>
-  <p class="muted">{% for item in leaves_today %}{{ item.instructor.code }}{% if not forloop.last %}, {% endif %}{% empty %}No leave recorded for this day.{% endfor %}</p>
-  <form method="post" action="{% url 'timetable:leave' %}" class="tt-fields">
-    {% csrf_token %}
-    <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-    {% for field in leave_form %}
-      <p>{{ field.label_tag }} {{ field }}{% for error in field.errors %}<span class="error">{{ error }}</span>{% endfor %}</p>
-    {% endfor %}
-    <p><button class="btn" type="submit">Mark leave</button></p>
-  </form>
-</section>
-
-<section class="panel">
-  <h2>Vehicle availability</h2>
-  <form method="post" action="{% url 'timetable:outage' %}" class="tt-fields">
-    {% csrf_token %}
-    <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-    {% for field in outage_form %}
-      <p>{{ field.label_tag }} {{ field }}{% for error in field.errors %}<span class="error">{{ error }}</span>{% endfor %}</p>
-    {% endfor %}
-    <p><button class="btn" type="submit">Mark unavailable</button></p>
-  </form>
-  {% for item in open_outages %}
-    <form method="post" action="{% url 'timetable:close_outage' item.pk %}" class="tt-fields">
-      {% csrf_token %}
-      <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-      <p><strong>{{ item.vehicle.code }}</strong> since {{ item.starts_at|date:"D d M H:i" }}{% if item.ends_at %} until {{ item.ends_at|date:"D d M H:i" }}{% endif %} — {{ item.reason }}</p>
-      <p><button class="btn" type="submit">Close outage</button></p>
-    </form>
-  {% endfor %}
+  <div class="tt-header">
+    <div>
+      <h2>Instructor leave &amp; vehicle availability</h2>
+      <p class="muted">On leave on {{ selected_date|date:"D d M Y" }}: {% for item in leaves_today %}{{ item.instructor.code }}{% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %} · Active outages: {{ open_outages|length }}</p>
+    </div>
+    <div class="tt-actions">
+      <a class="btn secondary" href="{% url 'timetable:leave_requests' %}">Manage leave →</a>
+      <a class="btn secondary" href="{% url 'timetable:fleet' %}#availability">Manage vehicle availability →</a>
+    </div>
+  </div>
 </section>
 </div>
 {% endblock %}

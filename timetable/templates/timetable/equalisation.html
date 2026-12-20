@@ -4,15 +4,11 @@
 {% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/fleet.css' %}">{% endblock %}
 {% block content %}
 <div class="fleet-stack">
+  {% include "timetable/fleet_subnav.html" %}
   <div class="fleet-header">
     <div>
       <h1>Car usage equalisation</h1>
       <p class="fleet-meta">Ranks eligible vehicles by combined daily load, operating cost, fuel efficiency (km/L), odometer wear, service headroom, recent breakdowns &amp; compliance. Lower score = assign next.</p>
-    </div>
-    <div class="fleet-actions">
-      <a class="btn fleet-btn-secondary" href="{% url 'timetable:fleet' %}">Fleet</a>
-      <a class="btn fleet-btn-secondary" href="{% url 'revenue' %}">Revenue</a>
-      <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}">Timetable</a>
     </div>
   </div>
 

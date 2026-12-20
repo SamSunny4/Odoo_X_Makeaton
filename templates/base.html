@@ -27,7 +27,7 @@
     })();
   </script>
   <link rel="preload" as="font" href="{% static 'core/manrope.woff2' %}" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{% static 'core/base.css' %}?v=4">
+  <link rel="stylesheet" href="{% static 'core/base.css' %}?v=5">
   <script defer src="{% static 'core/theme.js' %}"></script>
   <script defer src="{% static 'core/pwa.js' %}"></script>
   <script defer src="{% static 'core/mobile.js' %}"></script>
@@ -51,16 +51,16 @@
             {% endif %}
             {% if role == "instructor" and user.instructor %}
               <a href="{% url 'timetable:tasks' %}" {% if request.resolver_match.view_name == 'timetable:tasks' %}aria-current="page"{% endif %}>Tasks</a>
+              <a href="{% url 'timetable:leave_requests' %}" {% if request.resolver_match.view_name == 'timetable:leave_requests' %}aria-current="page"{% endif %}>Leave</a>
             {% elif role == "admin" %}
               <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' or request.resolver_match.view_name == 'office:detail' %}aria-current="page"{% endif %}>Learners</a>
-              <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' or request.resolver_match.view_name == 'timetable:equalisation' %}aria-current="page"{% endif %}>Fleet</a>
-              <a href="{% url 'timetable:instructors' %}" {% if request.resolver_match.view_name == 'timetable:instructors' or request.resolver_match.view_name == 'timetable:instructor_detail' %}aria-current="page"{% endif %}>Instructors</a>
+              <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' or request.resolver_match.view_name == 'timetable:equalisation' or request.resolver_match.view_name == 'operations' %}aria-current="page"{% endif %}>Fleet</a>
+              <a href="{% url 'timetable:instructors' %}" {% if request.resolver_match.view_name == 'timetable:instructors' or request.resolver_match.view_name == 'timetable:instructor_detail' or request.resolver_match.view_name == 'timetable:leave_requests' %}aria-current="page"{% endif %}>Instructors</a>
               {% url 'office:callbacks' as callback_url %}
               {% if callback_url %}
                 <a href="{{ callback_url }}" {% if request.resolver_match.view_name == 'office:callbacks' %}aria-current="page"{% endif %}>Callbacks</a>
               {% endif %}
-              <a href="{% url 'office:collections' %}" {% if request.resolver_match.view_name == 'office:collections' %}aria-current="page"{% endif %}>Collections</a>
-              <a href="{% url 'revenue' %}" {% if request.resolver_match.view_name == 'revenue' %}aria-current="page"{% endif %}>Revenue</a>
+              <a href="{% url 'revenue' %}" {% if request.resolver_match.view_name == 'revenue' or request.resolver_match.view_name == 'office:collections' %}aria-current="page"{% endif %}>Revenue</a>
             {% elif role == "learner" and user.learner %}
               <a href="{% url 'learn' user.learner.pk %}" {% if request.resolver_match.view_name == 'learn' or request.resolver_match.view_name == 'road_signs' or request.resolver_match.view_name == 'licence_guide' %}aria-current="page"{% endif %}>Learn</a>
               <a href="{% url 'timetable:history' user.learner.pk %}" {% if request.resolver_match.view_name == 'timetable:history' %}aria-current="page"{% endif %}>Progress</a>
@@ -78,6 +78,18 @@
             <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
             <span class="theme-toggle-label">Dark</span>
           </button>
+          <details class="settings-menu">
+            <summary aria-label="Settings" title="Settings">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </summary>
+            <div>
+              <div class="settings-menu-role">{{ user.username }}{% if role %} · {{ role|title }}{% endif %}</div>
+              <a href="{% url 'change_password' %}">Change password</a>
+            </div>
+          </details>
           <div class="account-desktop">{% include "account_actions.html" %}</div>
           <details class="account-menu">
             <summary>Profile</summary>
@@ -129,6 +141,10 @@
         <a href="{% url 'timetable:tasks' %}" {% if request.resolver_match.view_name == 'timetable:tasks' %}aria-current="page"{% endif %}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 2h6v4H9zM8 13l3 3 5-6"/></svg>
           <span>Tasks</span>
+        </a>
+        <a href="{% url 'timetable:leave_requests' %}" {% if request.resolver_match.view_name == 'timetable:leave_requests' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18M9 14l6 4M15 14l-6 4"/></svg>
+          <span>Leave</span>
         </a>
       {% elif role == "admin" %}
         <a href="{% url 'office:index' %}" {% if request.resolver_match.view_name == 'office:index' or request.resolver_match.view_name == 'office:detail' %}aria-current="page"{% endif %}>

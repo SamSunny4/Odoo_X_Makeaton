@@ -33,9 +33,11 @@ from .fleet_forms import (
     VehicleCreateForm,
     VehicleProfileForm,
 )
+from .forms import OutageForm
 from .models import (
     InstructorLeave,
     InstructorProfile,
+    LeaveRequest,
     Lesson,
     ServiceLog,
     TestChecklist,
@@ -261,6 +263,26 @@ def _issue_vehicles():
     ).distinct().order_by("code")
 
 
+def _fleet_availability_context():
+    now = timezone.now()
+    return {
+        "outage_form": OutageForm(),
+        "open_outages": VehicleOutage.objects.filter(
+            Q(ends_at__isnull=True) | Q(ends_at__gt=now)
+        )
+        .select_related("vehicle")
+        .order_by("-starts_at"),
+    }
+
+
+def _pending_leave_count():
+    return LeaveRequest.objects.filter(
+        status=LeaveRequest.Status.PENDING,
+        date__gte=timezone.localdate(),
+        instructor__profile__active=True,
+    ).count()
+
+
 @require_role("admin")
 @require_safe
 def fleet(request):
@@ -274,6 +296,7 @@ def fleet(request):
     context = fleet_overview(kind_filter=kind_filter)
     context["create_form"] = VehicleCreateForm()
     context["issue_vehicles"] = _issue_vehicles()
+    context.update(_fleet_availability_context())
     return render(request, "timetable/fleet.html", context)
 
 
@@ -318,6 +341,7 @@ def vehicle_create(request):
         context = fleet_overview(kind_filter="all")
         context["create_form"] = form
         context["issue_vehicles"] = _issue_vehicles()
+        context.update(_fleet_availability_context())
         return render(request, "timetable/fleet.html", context, status=400)
     try:
         vehicle, _ = create_vehicle_with_profile(
@@ -335,6 +359,7 @@ def vehicle_create(request):
         context = fleet_overview(kind_filter="all")
         context["create_form"] = form
         context["issue_vehicles"] = _issue_vehicles()
+        context.update(_fleet_availability_context())
         return render(request, "timetable/fleet.html", context, status=400)
     messages.success(request, f"Vehicle {vehicle.code} added to the fleet.")
     return redirect("timetable:vehicle_detail", vehicle_id=vehicle.pk)
@@ -429,6 +454,7 @@ def instructors(request):
         onboarding_filter = "all"
     context = instructors_overview(shift_filter=shift_filter, onboarding_filter=onboarding_filter)
     context["create_form"] = InstructorCreateForm()
+    context["pending_leave_count"] = _pending_leave_count()
     return render(request, "timetable/instructors.html", context)
 
 

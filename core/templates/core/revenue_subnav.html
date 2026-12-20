@@ -1,0 +1,4 @@
+<nav class="section-tabs" aria-label="Revenue section">
+  <a href="{% url 'revenue' %}" {% if request.resolver_match.view_name == 'revenue' %}aria-current="page"{% endif %}>Overview &amp; charts</a>
+  <a href="{% url 'office:collections' %}" {% if request.resolver_match.view_name == 'office:collections' %}aria-current="page"{% endif %}>Collections &amp; dues</a>
+</nav>

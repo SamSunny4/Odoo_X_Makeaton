@@ -1,0 +1,5 @@
+<nav class="section-tabs" aria-label="Fleet section">
+  <a href="{% url 'timetable:fleet' %}" {% if request.resolver_match.view_name == 'timetable:fleet' or request.resolver_match.view_name == 'timetable:vehicle_detail' %}aria-current="page"{% endif %}>Vehicles &amp; availability</a>
+  <a href="{% url 'timetable:equalisation' %}" {% if request.resolver_match.view_name == 'timetable:equalisation' %}aria-current="page"{% endif %}>Equalisation</a>
+  <a href="{% url 'operations' %}" {% if request.resolver_match.view_name == 'operations' %}aria-current="page"{% endif %}>Fuel, service &amp; fines</a>
+</nav>

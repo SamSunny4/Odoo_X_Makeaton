@@ -1,0 +1,4 @@
+<nav class="section-tabs" aria-label="Instructors section">
+  <a href="{% url 'timetable:instructors' %}" {% if request.resolver_match.view_name == 'timetable:instructors' or request.resolver_match.view_name == 'timetable:instructor_detail' %}aria-current="page"{% endif %}>Directory</a>
+  <a href="{% url 'timetable:leave_requests' %}" {% if request.resolver_match.view_name == 'timetable:leave_requests' %}aria-current="page"{% endif %}>Leave requests{% if pending_leave_count %} ({{ pending_leave_count }}){% endif %}</a>
+</nav>

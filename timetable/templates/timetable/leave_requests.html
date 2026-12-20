@@ -4,10 +4,23 @@
 {% block extra_head %}<link rel="stylesheet" href="{% static 'timetable/leave.css' %}">{% endblock %}
 {% block content %}
 <div class="leave-page">
+  {% if office %}{% include "timetable/instructors_subnav.html" %}{% endif %}
   <header class="leave-line">
     <h1>{% if office %}Instructor leave requests{% else %}My leave{% endif %}</h1>
     <a href="{% url 'timetable:day' %}">← {% if office %}Timetable{% else %}My schedule{% endif %}</a>
   </header>
+  {% if office and mark_leave_form %}
+    <section class="panel">
+      <h2>Mark leave directly</h2>
+      <p>Approves leave immediately and flags affected future lessons for reassignment.</p>
+      <form method="post" action="{% url 'timetable:leave' %}" class="leave-form">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="leave_requests">
+        {% for field in mark_leave_form %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+        <button class="btn">Mark leave</button>
+      </form>
+    </section>
+  {% endif %}
   {% if form %}
     <section class="panel">
       <h2>Apply for leave</h2>

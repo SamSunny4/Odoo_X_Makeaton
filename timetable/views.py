@@ -651,13 +651,25 @@ def resolve(request, lesson_id):
     return _back_to_day(request)
 
 
+def _leave_return(request):
+    if request.POST.get("next") == "leave_requests":
+        return redirect("timetable:leave_requests")
+    return _back_to_day(request)
+
+
+def _outage_return(request):
+    if request.POST.get("next") == "fleet":
+        return redirect(reverse("timetable:fleet") + "#availability")
+    return _back_to_day(request)
+
+
 @require_role("admin")
 @require_POST
 def leave(request):
     form = LeaveForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
-        return _back_to_day(request)
+        return _leave_return(request)
     data = form.cleaned_data
     try:
         with transaction.atomic():
@@ -672,7 +684,7 @@ def leave(request):
         messages.error(request, str(exc))
     else:
         messages.success(request, summary_msg)
-    return _back_to_day(request)
+    return _leave_return(request)
 
 
 @require_role("admin")
@@ -681,7 +693,7 @@ def outage(request):
     form = OutageForm(request.POST)
     if not form.is_valid():
         _flash_form_errors(request, form)
-        return _back_to_day(request)
+        return _outage_return(request)
     data = form.cleaned_data
     try:
         with transaction.atomic():
@@ -697,7 +709,7 @@ def outage(request):
         messages.error(request, str(exc))
     else:
         messages.success(request, summary_msg)
-    return _back_to_day(request)
+    return _outage_return(request)
 
 
 @require_role("admin")
@@ -713,7 +725,7 @@ def close_outage(request, outage_id):
         messages.success(request, f"{outage_record.vehicle.code} outage closed. Replacement offers sent: {count}.")
     if request.POST.get("next") == "vehicle" and "outage_record" in locals():
         return redirect("timetable:vehicle_detail", vehicle_id=outage_record.vehicle_id)
-    return _back_to_day(request)
+    return _outage_return(request)
 
 
 @require_role("admin", "instructor")

@@ -593,3 +593,45 @@ main > [role="status"]:not([hidden]) { border-inline-start: 4px solid var(--acce
 .account-desktop { display:flex; gap:.55rem; align-items:center; }
 @media screen and (max-width: 48rem) { .account-desktop { display:none; } }
 @media screen and (min-width: 48.001rem) { .account-menu { display:none; } }
+
+/* Shared admin section sub-tabs */
+.section-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: .25rem;
+  padding: .25rem; margin-bottom: .35rem; justify-self: start;
+  border-radius: 999px; background: var(--surface-alt); border: 1px solid var(--border);
+}
+.section-tabs a {
+  padding: .48rem 1rem; border-radius: 999px;
+  font-size: .9rem; font-weight: 600; text-decoration: none; color: var(--muted);
+}
+.section-tabs a:hover { background: var(--surface); color: var(--text); }
+.section-tabs a[aria-current="page"] {
+  background: var(--accent); color: var(--on-accent); font-weight: 680;
+}
+
+/* Header settings gear popover */
+.settings-menu { position: relative; }
+.settings-menu > summary {
+  list-style: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.75rem; height: 2.75rem; border-radius: 2rem;
+  border: 1px solid var(--border); background: var(--control-face); color: var(--control-ink);
+}
+.settings-menu > summary::-webkit-details-marker { display: none; }
+.settings-menu > summary:hover { background: var(--accent); color: var(--on-accent); }
+.settings-menu > div {
+  position: absolute; right: 0; top: calc(100% + .45rem); z-index: 1000;
+  min-width: 12.5rem; padding: .5rem;
+  display: grid; gap: .2rem;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: .9rem; box-shadow: 0 10px 28px rgb(0 0 0 / 16%);
+}
+.settings-menu > div a {
+  display: block; padding: .55rem .75rem; border-radius: .55rem;
+  font-size: .9rem; font-weight: 600; text-decoration: none; color: var(--text);
+}
+.settings-menu > div a:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.settings-menu-role {
+  padding: .35rem .75rem .45rem; font-size: .78rem; color: var(--muted);
+  border-bottom: 1px solid var(--border); margin-bottom: .15rem;
+}
