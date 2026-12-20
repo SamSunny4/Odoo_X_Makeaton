@@ -159,6 +159,11 @@ def home(request):
         context["latest"] = Quiz.objects.filter(learner=profile).order_by("-taken", "-pk").first()
         context["balance"] = office.summary(request.user)["balance_paise"]
         if profile.stage == Learner.Stage.ENROLLED:
+            enrolments = office.learner_enrolments(profile)
+            context["enrolments"] = enrolments
+            context["active_enrolment"] = next(
+                (item for item in enrolments if item["course_exit"] == ""), None
+            )
             if schedule["available"] is not None and schedule["reserved"] is not None:
                 context["unused"] = schedule["available"] + schedule["reserved"]
                 context["credits"] = timetable.credit_breakdown(profile, schedule)

@@ -13,7 +13,7 @@
     </div>
     {% if learner.stage == "enrolled" and learner.course_exit != "withdrawn" %}
       <div class="tt-header">
-        {% if learner.course_code == "plus" and not learner.course_exit and learner.licence_record.test_result != "pass" %}
+        {% if can_book_test and learner.licence_record.test_result != "pass" %}
           <a href="{% url 'slots' learner.pk %}?purpose=test">Test car &amp; instructor</a>
         {% endif %}
         <a class="btn" href="{% url 'slots' learner.pk %}">Find a lesson</a>
@@ -52,19 +52,24 @@
     <p class="panel">Paid lesson credits will be available after enrolment. <a href="{% url 'home' %}">Check registration status</a></p>
   {% else %}
     <section class="panel credit-summary" aria-label="Lesson credits">
+      {% for course in active_courses %}
       <div class="credit-counts">
-        <h2>Lesson credits</h2>
-        <span><strong>{{ summary.available }}</strong> available</span>
-        <span><strong>{{ summary.reserved }}</strong> reserved</span>
-        <span><strong>{{ summary.used }}</strong> used</span>
+        <h2>{{ course.label }} · Lesson credits</h2>
+        <span><strong>{{ course.available }}</strong> available</span>
+        <span><strong>{{ course.reserved }}</strong> reserved</span>
+        <span><strong>{{ course.used }}</strong> used</span>
+        <a href="{% url 'slots' learner.pk %}?course={{ course.course_code }}">Book lesson</a>
       </div>
+      {% empty %}
+      <p>No active courses. Contact the office to resume lessons.</p>
+      {% endfor %}
       <details><summary>How credits work</summary>
         <p>One credit covers one practice lesson. Booking reserves it. Rescheduling keeps it on the same lesson.</p>
         <p>Cancel at least {{ free_cancel_hours }} hour{{ free_cancel_hours|pluralize }} before the start to use that credit again. A later cancellation uses one credit. No money changes hands.</p>
         <p>If the school needs to move a lesson, your credit stays reserved for the replacement.</p>
       </details>
     </section>
-    {% if not learner.course_exit %}
+    {% if active_courses %}
     <details class="panel"><summary>Practice waitlist{% if waits %} ({{ waits|length }}){% endif %}</summary>
       <p>Choose a day to receive an offer if someone cancels. Joining is free. An offer reserves one available credit until you decide or it expires.</p>
       <form class="tt-fields" method="post" action="{% url 'timetable:waitlist' %}">{% csrf_token %}

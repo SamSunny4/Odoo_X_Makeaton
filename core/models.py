@@ -74,6 +74,45 @@ class Learner(models.Model):
         return self.name
 
 
+class CourseEnrolment(models.Model):
+    """Additional or primary course enrolment under a single learner/user account."""
+
+    learner = models.ForeignKey(
+        Learner, on_delete=models.CASCADE, related_name="enrolments"
+    )
+    course_code = models.CharField(
+        max_length=12,
+        choices=[(code, course["label"]) for code, course in COURSES.items()],
+    )
+    is_primary = models.BooleanField(default=False)
+    added_credits = models.PositiveIntegerField(default=0)
+    course_exit = models.CharField(
+        max_length=12, choices=Learner.Exit, blank=True, default=""
+    )
+    price_charged_paise = models.PositiveIntegerField(default=0)
+    discount_paise = models.PositiveIntegerField(default=0)
+    upgraded_from_code = models.CharField(max_length=12, blank=True, default="")
+    enrolled_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "enrolled_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["learner", "course_code"],
+                name="core_unique_learner_course_enrolment",
+            ),
+        ]
+
+    def get_course_code_display(self):
+        from office.pricing import get_course
+
+        course = get_course(self.course_code)
+        return course["label"] if course else self.course_code
+
+    def __str__(self):
+        return f"{self.learner.name} · {self.get_course_code_display()}"
+
+
 class Instructor(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL

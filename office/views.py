@@ -24,10 +24,18 @@ from academy.portraits import save_photo
 from chatbox.assistant import FALLBACK_REPLY, reply_to_message
 from core.access import phone_owner_conflict
 from core.courses import COURSES
-from .pricing import credit_accounts, free_cancel_hours, get_courses, get_fee_settings
+from .pricing import (
+    additional_course_quote,
+    combo_discount_paise,
+    credit_accounts,
+    free_cancel_hours,
+    get_courses,
+    get_fee_settings,
+    secondary_credit_accounts,
+)
 from core.forms import student_phone
 from . import otp
-from core.models import Learner
+from core.models import CourseEnrolment, Learner
 from core.roles import require_role, role_of
 
 from .forms import (
@@ -50,10 +58,13 @@ from .services import (
     add_extra_charge,
     callback_dashboard,
     close_course_records,
+    close_single_course_enrolment,
     collections_overview,
     create_default_installments,
+    enrol_additional_course,
     enrol_learner,
     installment_status,
+    learner_enrolments,
     ledger_totals,
     licence_status,
     mark_trial,
@@ -63,6 +74,7 @@ from .services import (
     schedule_callback,
     update_callback_outcome,
     update_intake,
+    upgrade_course_to_plus,
     void_charge,
 )
 
@@ -115,6 +127,18 @@ def _reject_uploads_or_forbidden(request, allowlist=None):
     return None
 
 
+def _add_course_options(learner):
+    if learner.stage != Learner.Stage.ENROLLED or learner.course_exit == Learner.Exit.WITHDRAWN:
+        return []
+    options = []
+    for code in COURSES:
+        try:
+            options.append(additional_course_quote(learner, code))
+        except ValidationError:
+            continue
+    return options
+
+
 def _detail_context(
     request,
     learner,
@@ -138,11 +162,18 @@ def _detail_context(
     reversed_payments = [p for p in payments if p.status == Payment.Status.REVERSED]
     totals = ledger_totals(learner)
     included = course["included"] if course and learner.stage == Learner.Stage.ENROLLED else 0
+    enrolments = learner_enrolments(learner) if learner.stage == Learner.Stage.ENROLLED else []
+    enrolment_codes = [item["course_code"] for item in enrolments if item["course_exit"] != Learner.Exit.WITHDRAWN]
+    has_plus_enrolment = any(item["course_code"] == "plus" and item["course_exit"] != Learner.Exit.WITHDRAWN for item in enrolments)
+    has_active_enrolment = any(item["course_exit"] == "" for item in enrolments)
     from timetable.services import instructor_choices
 
     context = {
         "learner": learner,
         "course": course,
+        "enrolments": enrolments,
+        "has_plus_enrolment": has_plus_enrolment,
+        "has_active_enrolment": has_active_enrolment,
         "is_admin": is_admin,
         "licence": licence,
         "licence_status": status,
@@ -229,11 +260,15 @@ def _detail_context(
                 "extra_form": extra_form
                 or ExtraChargeForm(
                     course_code=learner.course_code,
+                    course_codes=enrolment_codes or [learner.course_code],
                     initial={
                         "charged_on": timezone.localdate(),
                         "request_key": _new_request_key("ext"),
                     },
                 ),
+                "add_course_options": _add_course_options(learner),
+                "add_course_request_key": _new_request_key("enr2"),
+                "upgrade_request_key": _new_request_key("upg"),
                 "callback_form": callback_form
                 or CallbackCreateForm(
                     initial={
@@ -504,6 +539,7 @@ def landing(request):
         "office/landing.html",
         {
             "courses": live_courses,
+            "combo_discount_paise": combo_discount_paise(),
             "free_cancel_hours": free_cancel_hours(),
             "enquiry_key": uuid.uuid4(),
             "enquiry_form": PublicEnquiryForm(initial=initial),
@@ -971,7 +1007,10 @@ def close_course(request, learner_id):
     if reason == Learner.Exit.COMPLETED and learner.stage != Learner.Stage.ENROLLED:
         return HttpResponseBadRequest("Only an enrolled learner can complete a course.")
     summary = close_course_records(learner.pk, reason, actor=request.user)
-    messages.success(request, "Course closed. The passport photo has been deleted and share links/waitlists cleared.")
+    if summary.get("photo_kept"):
+        messages.success(request, "Primary course completed. Passport photo and waitlist kept for the remaining active course.")
+    else:
+        messages.success(request, "Course closed. The passport photo has been deleted and share links/waitlists cleared.")
     if summary["cancelled_future"]:
         messages.info(request, f"{summary['cancelled_future']} future lesson(s) released without charge.")
     if summary["review_in_progress"]:
@@ -1099,6 +1138,94 @@ def stage_action(request, learner_id):
             status=400,
         )
 
+    return redirect("office:detail", learner_id=learner.pk)
+
+
+@require_role("admin")
+@require_POST
+def additional_course_enrol(request, learner_id):
+    from .validators import validate_request_key
+
+    rejected = _reject_uploads_or_forbidden(request)
+    if rejected is not None:
+        return rejected
+    learner = get_object_or_404(Learner, pk=learner_id)
+    course_code = (request.POST.get("course_code") or "").strip()
+    try:
+        key = validate_request_key(request.POST.get("request_key", ""))
+        enrolment, charge, created = enrol_additional_course(
+            learner.pk,
+            course_code,
+            request_key=key,
+            actor=request.user,
+        )
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        if created:
+            messages.success(
+                request,
+                f"Added {enrolment.get_course_code_display()} to {learner.name}'s account ({charge.label}).",
+            )
+        else:
+            messages.info(request, "Duplicate course enrolment request ignored.")
+    return redirect("office:detail", learner_id=learner.pk)
+
+
+@require_role("admin")
+@require_POST
+def enrolment_close(request, learner_id, enrolment_id):
+    reason = request.POST.get("reason", "")
+    if reason not in Learner.Exit.values or request.POST.get("confirm") != "yes":
+        return HttpResponseBadRequest("Choose a reason and confirm closing this course.")
+    try:
+        summary = close_single_course_enrolment(
+            learner_id, enrolment_id, reason, actor=request.user
+        )
+    except (Learner.DoesNotExist, CourseEnrolment.DoesNotExist):
+        messages.error(request, "Course enrolment not found.")
+        return redirect("office:index")
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Course enrolment closed. Other active courses remain open.")
+        if summary.get("cancelled_future"):
+            messages.info(request, f"{summary['cancelled_future']} future lesson(s) released without charge.")
+        if summary.get("review_in_progress"):
+            messages.warning(request, f"{summary['review_in_progress']} lesson in progress routed to office outcome review.")
+    return redirect("office:detail", learner_id=learner_id)
+
+
+@require_role("admin")
+@require_POST
+def course_upgrade(request, learner_id):
+    from .validators import validate_request_key
+
+    rejected = _reject_uploads_or_forbidden(request)
+    if rejected is not None:
+        return rejected
+    learner = get_object_or_404(Learner, pk=learner_id)
+    raw_enr = (request.POST.get("enrolment_id") or "").strip()
+    enrolment_id = int(raw_enr) if raw_enr.isdecimal() and len(raw_enr) <= 18 else None
+    try:
+        key = validate_request_key(request.POST.get("request_key", ""))
+        _, charge, created = upgrade_course_to_plus(
+            learner.pk,
+            enrolment_id=enrolment_id,
+            request_key=key,
+            actor=request.user,
+        )
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        if created:
+            msg = "Upgraded Car Learner to Car + Licence."
+            if charge:
+                from core.templatetags.core_money import rupees
+                msg += f" Difference billed: {rupees(charge.amount_paise)}."
+            messages.success(request, msg)
+        else:
+            messages.info(request, "Duplicate upgrade request ignored.")
     return redirect("office:detail", learner_id=learner.pk)
 
 
@@ -1299,8 +1426,11 @@ def extra_create(request, learner_id):
         return rejected
 
     learner = get_object_or_404(Learner, pk=learner_id)
+    enrolments = learner_enrolments(learner)
+    enrolment_codes = [item["course_code"] for item in enrolments if item["course_exit"] != Learner.Exit.WITHDRAWN] or [learner.course_code]
+    selected_course = (request.POST.get("course_code") or "").strip() or learner.course_code
     was_completed = learner.course_exit == Learner.Exit.COMPLETED
-    form = ExtraChargeForm(request.POST, course_code=learner.course_code)
+    form = ExtraChargeForm(request.POST, course_code=learner.course_code, course_codes=enrolment_codes)
     if not form.is_valid():
         return render(
             request,
@@ -1316,6 +1446,7 @@ def extra_create(request, learner_id):
             charged_on=form.cleaned_data["charged_on"],
             request_key=form.cleaned_data["request_key"],
             actor=request.user,
+            course_code=form.cleaned_data.get("course_code") or selected_course,
         )
     except ValidationError as exc:
         form.add_error(None, exc.messages[0])
@@ -1402,6 +1533,7 @@ def installment_action(request, learner_id):
             before_lesson = int(raw_lesson)
         Installment.objects.create(
             learner=learner,
+            course_code=(request.POST.get("course_code") or "").strip()[:12],
             label=label,
             amount_paise=amount_paise,
             due_date=due_date,
@@ -1583,6 +1715,7 @@ def _pricing_settings_context(request):
     courses = get_courses()
     fee_settings = get_fee_settings()
     enrolled = credit_accounts().order_by("name", "pk")
+    secondary = secondary_credit_accounts().order_by("learner__name", "learner_id", "pk")
     learner_rows = []
     total_available_credits = 0
     total_added_credits = 0
@@ -1594,6 +1727,7 @@ def _pricing_settings_context(request):
         learner_rows.append(
             {
                 "learner": learner,
+                "enrolment_id": "",
                 "course_label": course["label"],
                 "included": course["included"],
                 "added": learner.added_credits,
@@ -1603,10 +1737,29 @@ def _pricing_settings_context(request):
                 "can_deduct": learner.added_credits > 0 and available > 0,
             }
         )
+    for enr in secondary:
+        course = courses[enr.course_code]
+        available = course["included"] + enr.added_credits - enr.reserved - enr.used
+        total_available_credits += available
+        total_added_credits += enr.added_credits
+        learner_rows.append(
+            {
+                "learner": enr.learner,
+                "enrolment_id": enr.pk,
+                "course_label": f"{course['label']} (added)",
+                "included": course["included"],
+                "added": enr.added_credits,
+                "reserved": enr.reserved,
+                "used": enr.used,
+                "available": available,
+                "can_deduct": enr.added_credits > 0 and available > 0,
+            }
+        )
     course_rows = []
     for code, info in courses.items():
         included = max(1, int(info["included"]))
         per_credit = info["price_paise"] / included / 100
+        custom_extra = info.get("custom_extra_lesson_paise")
         course_rows.append(
             {
                 "code": code,
@@ -1614,17 +1767,25 @@ def _pricing_settings_context(request):
                 "included": info["included"],
                 "minutes": info["minutes"],
                 "price_rupees": f"{info['price_paise'] / 100:.2f}".rstrip("0").rstrip("."),
+                "extra_price_rupees": (
+                    f"{custom_extra / 100:.2f}".rstrip("0").rstrip(".")
+                    if custom_extra is not None
+                    else ""
+                ),
+                "effective_extra_rupees": f"{info['extra_lesson_paise'] / 100:.2f}".rstrip("0").rstrip("."),
                 "per_credit_rupees": f"{per_credit:.0f}" if per_credit.is_integer() else f"{per_credit:.2f}",
                 "inclusions": info["inclusions"],
             }
         )
+    combo_paise = fee_settings.get("combo_discount_paise", 0)
     return {
         "course_rows": course_rows,
         "extra_lesson_rupees": f"{fee_settings['extra_lesson_paise'] / 100:.2f}".rstrip("0").rstrip("."),
+        "combo_discount_rupees": f"{combo_paise / 100:.2f}".rstrip("0").rstrip(".") if combo_paise else "0",
         "free_cancel_hours": fee_settings["free_cancel_hours"],
         "learner_rows": learner_rows,
         "active_course_count": len(course_rows),
-        "enrolled_count": len(learner_rows),
+        "enrolled_count": len(enrolled),
         "total_available_credits": total_available_credits,
         "total_added_credits": total_added_credits,
     }
@@ -1665,6 +1826,10 @@ def pricing_settings(request):
                 if not 15 <= minutes <= 240:
                     raise ValidationError(f"Lesson duration for {label} must be between 15 and 240 minutes.")
                 price_paise = parse_rupees_to_paise(request.POST.get(f"price_{code}", ""))
+                raw_extra = (request.POST.get(f"extra_price_{code}") or "").strip()
+                course_extra_paise = None
+                if code != "refresh" and raw_extra:
+                    course_extra_paise = parse_rupees_to_paise(raw_extra)
                 inclusions = (request.POST.get(f"inclusions_{code}") or "").strip()[:300]
                 rows.append(
                     {
@@ -1673,11 +1838,16 @@ def pricing_settings(request):
                         "included": included,
                         "minutes": minutes,
                         "price_paise": price_paise,
+                        "extra_lesson_paise": course_extra_paise,
                         "inclusions": inclusions,
                     }
                 )
 
             extra_paise = parse_rupees_to_paise(request.POST.get("extra_lesson_rupees", ""))
+            raw_combo = (request.POST.get("combo_discount_rupees") or "").strip()
+            combo_paise = 0
+            if raw_combo and raw_combo not in ("0", "0.0", "0.00"):
+                combo_paise = parse_rupees_to_paise(raw_combo)
             try:
                 cancel_hours = int(request.POST.get("free_cancel_hours", ""))
             except (TypeError, ValueError) as exc:
@@ -1685,13 +1855,16 @@ def pricing_settings(request):
             if not 0 <= cancel_hours <= 48:
                 raise ValidationError("Free cancellation window must be between 0 and 48 hours.")
 
+            min_full = min(r["price_paise"] for r in rows if r["code"] in ("two", "car", "plus"))
             with transaction.atomic():
-                save_course_settings(rows, actor=request.user)
                 save_school_fee_settings(
                     extra_paise=extra_paise,
+                    combo_discount=combo_paise,
                     free_cancel_hours=cancel_hours,
+                    min_full_price=min_full,
                     actor=request.user,
                 )
+                save_course_settings(rows, actor=request.user, check_discount=combo_paise)
             messages.success(request, "Fee structure and default credits updated.")
             return redirect("office:settings")
         except ValidationError as exc:
@@ -1718,8 +1891,25 @@ def credit_adjust(request):
     reason = (request.POST.get("reason") or "").strip()[:120]
     reason_suffix = f" ({reason})" if reason else ""
 
+    from core.models import CourseEnrolment
+
     try:
-        learner_id = int(request.POST.get("learner_id", ""))
+        raw_learner = str(request.POST.get("learner_id", ""))
+        enrolment_id = None
+        if ":" in raw_learner:
+            raw_learner, raw_enr = raw_learner.split(":", 1)
+            if raw_enr:
+                if not raw_enr.isdecimal() or len(raw_enr) > 18:
+                    raise ValueError
+                enrolment_id = int(raw_enr)
+        elif request.POST.get("enrolment_id"):
+            raw_enr = str(request.POST.get("enrolment_id"))
+            if not raw_enr.isdecimal() or len(raw_enr) > 18:
+                raise ValueError
+            enrolment_id = int(raw_enr)
+        if not raw_learner.isdecimal() or len(raw_learner) > 18:
+            raise ValueError
+        learner_id = int(raw_learner)
         if not 0 < learner_id < 2**63:
             raise ValueError
     except (TypeError, ValueError):
@@ -1733,7 +1923,9 @@ def credit_adjust(request):
             except (TypeError, ValueError):
                 messages.error(request, "Enter a valid whole number for target available credits.")
                 return redirect("office:settings")
-            learner, updated, delta = set_learner_available_credits(learner_id, target, actor=request.user)
+            learner, updated, delta = set_learner_available_credits(
+                learner_id, target, enrolment_id=enrolment_id, actor=request.user
+            )
             if delta == 0:
                 messages.info(request, f"{learner.name} already has {updated['available']} available credit(s).")
             else:
@@ -1747,14 +1939,16 @@ def credit_adjust(request):
             except (TypeError, ValueError):
                 messages.error(request, "Enter a valid whole-number credit adjustment.")
                 return redirect("office:settings")
-            learner, updated = adjust_learner_credits(learner_id, delta, actor=request.user)
+            learner, updated = adjust_learner_credits(
+                learner_id, delta, enrolment_id=enrolment_id, actor=request.user
+            )
             verb = "Added" if delta > 0 else "Deducted"
             messages.success(
                 request,
                 f"{verb} {abs(delta)} credit(s) for {learner.name}{reason_suffix}. Available credits: {updated['available']}.",
             )
-    except Learner.DoesNotExist:
-        messages.error(request, "Selected learner was not found.")
+    except (Learner.DoesNotExist, CourseEnrolment.DoesNotExist):
+        messages.error(request, "Selected learner or course enrolment was not found.")
     except ValidationError as exc:
         messages.error(request, exc.messages[0])
     return redirect("office:settings")

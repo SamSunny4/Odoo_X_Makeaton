@@ -6,11 +6,18 @@
     <p class="sub">FirstGear Pune · Digital Lesson Card</p>
     <h1>{{ person.name }}</h1>
     <p class="sub">{{ course.label }} · {{ person.get_course_exit_display|default:person.get_stage_display }} · {{ today|date:"d M Y" }}</p>
+    {% if enrolments|length > 1 %}
+      <nav class="actions screen" aria-label="Course lesson card" style="margin-top:.4rem">
+        {% for enr in enrolments %}
+          <a class="btn{% if enr.course_code != course_code %} office-btn-secondary{% endif %}" href="?course={{ enr.course_code }}">{{ enr.get_course_code_display }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
   </div>
   <div class="actions screen">
     {% if role != 'instructor' %}<a href="{% url 'learn' person.pk %}">Learning centre</a>{% endif %}
     <a href="{% url 'timetable:history' person.pk %}">Progress history</a>
-    {% if role != 'instructor' and person.stage == 'enrolled' and not person.course_exit and person.course_code == 'plus' %}<a href="{% url 'slots' person.pk %}?purpose=test">Test booking</a>{% endif %}
+    {% if role != 'instructor' and person.stage == 'enrolled' and not course_exit and course_code == 'plus' and record.test_result != 'pass' %}<a href="{% url 'slots' person.pk %}?purpose=test">Test booking</a>{% endif %}
     <button class="btn" type="button" onclick="window.print()">Print or save PDF</button>
   </div>
 </header>
@@ -90,6 +97,7 @@
                 <form method="post" class="actions" style="gap:.4rem">
                   {% csrf_token %}
                   <input type="hidden" name="code" value="{{ item.code }}">
+                  <input type="hidden" name="course_code" value="{{ course_code }}">
                   <select name="status" aria-label="Status for {{ item.label }}">
                     {% for value, label in status_choices %}
                       <option value="{{ value }}"{% if item.status == value %} selected{% endif %}>{{ label }}</option>

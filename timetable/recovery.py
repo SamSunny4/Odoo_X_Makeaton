@@ -56,6 +56,7 @@ def choices(row, now, hours):
                 preferred_id=learner.preferred_instructor_id, car_id=row.vehicle_id,
                 excluded_coach=row.instructor_id if original_day and row.disruption_reason == "Instructor absent or late" else None,
                 require_login=True,
+                enrolment=row.enrolment,
             )
         except s.ScheduleError:
             continue
@@ -155,7 +156,7 @@ def respond(pk, learner, version, decision, actor, now=None):
         target_car = row.offer_vehicle
         s._validate_slot(
             row.learner, target_coach, target_car, target_start, target_end,
-            now=now, exclude_lesson_id=row.pk, purpose=row.purpose,
+            now=now, exclude_lesson_id=row.pk, purpose=row.purpose, enrolment=row.enrolment,
         )
         candidate = Lesson(pk=row.pk, start=target_start, end=target_end, status="booked", updated_at=row.updated_at)
         weather.apply_forecast([candidate], now)
@@ -179,7 +180,7 @@ def respond(pk, learner, version, decision, actor, now=None):
             fill_vacancy(old_slot, now)
         return "Lesson confirmed."
     s._validate_slot(row.learner, row.instructor, row.vehicle, row.start, row.end,
-                     now=now, exclude_lesson_id=row.pk, purpose=row.purpose)
+                     now=now, exclude_lesson_id=row.pk, purpose=row.purpose, enrolment=row.enrolment)
     weather.apply_forecast([row], now)
     if row.weather_hold:
         raise s.ScheduleError("Weather hold in effect. Please contact the office.")
@@ -227,10 +228,27 @@ def fill_vacancy(row, now):
     if not queue.exists() or weather.conditions(Lesson(start=start, end=end), weather.forecast())[0]:
         return
     for entry in queue:
+        from core.models import CourseEnrolment
+
         person = entry.learner
-        if person.course_exit or s.COURSES.get(person.course_code, {}).get("kind") != vehicle.kind:
+        if person.course_exit == "withdrawn":
             continue
-        if s._credit_totals(person)["available"] <= 0:
+        # Consider primary enrolment AND any active secondary enrolment matching vehicle.kind.
+        candidates = []
+        if not person.course_exit and (s.get_course(person.course_code) or {}).get("kind") == vehicle.kind:
+            primary_enr = CourseEnrolment.objects.filter(learner=person, is_primary=True).first()
+            candidates.append(primary_enr)
+        for sec in CourseEnrolment.objects.filter(learner=person, is_primary=False, course_exit="").order_by("enrolled_at", "pk"):
+            if (s.get_course(sec.course_code) or {}).get("kind") == vehicle.kind:
+                candidates.append(sec)
+        chosen_enr = None
+        has_candidate = False
+        for cand in candidates:
+            if s._credit_totals(person, enrolment=cand)["available"] > 0:
+                chosen_enr = cand
+                has_candidate = True
+                break
+        if not has_candidate:
             continue
         if Lesson.objects.filter(learner=person, status__in=s.ACTIVE_STATUSES, start__date=entry.day,
                                  purpose="practice").exists():
@@ -238,13 +256,14 @@ def fill_vacancy(row, now):
         try:
             slots = available(person, entry.day, local.time(), "practice", limit=64,
                               preferred_id=person.preferred_instructor_id, recovery=True, now=now,
-                              require_login=True)
+                              require_login=True, enrolment=chosen_enr)
             if not slots or slots[0]["start"] != start or slots[0]["end"] > end:
                 continue
             slot = slots[0]
             offer = s.create_lesson(learner_id=person.pk, instructor_id=slot["coach"].pk,
                                     vehicle_id=slot["car"].pk, date=entry.day,
-                                    start_time=local.time(), now=now, require_login=True)
+                                    start_time=local.time(), now=now, require_login=True,
+                                    enrolment_id=chosen_enr.pk if chosen_enr else None)
         except s.BusyError:
             raise
         except s.ScheduleError:
@@ -277,8 +296,27 @@ def sweep(now=None, *, scope=None, actor=None):
                     log(row, "Proposal expired", actor)
                 else:
                     release(row, "Offer expired", now)
+                continue
+            if row.has_proposal:
+                from .models import InstructorLeave
+                p_start = row.proposed_start
+                p_end = row.proposed_end
+                p_local = timezone.localtime(p_start)
+                p_coach = row.offer_instructor
+                p_car = row.offer_vehicle
+                p_issue = (
+                    s.vehicle_issue(p_car, p_local.date())
+                    or s.instructor_issue(p_coach, p_car.kind, p_local.date())
+                    or ("Instructor on leave" if InstructorLeave.objects.filter(instructor=p_coach, date=p_local.date()).exists() else None)
+                    or ("Instructor unavailable" if s.instructor_block_exists(p_coach, p_start - timedelta(minutes=row.learner.pickup_minutes), p_end) else None)
+                    or ("Vehicle out of service" if s._vehicle_outage_exists(p_car, p_start - timedelta(minutes=row.learner.pickup_minutes), p_end) else None)
+                )
+                if p_issue:
+                    _clear_proposal(row)
+                    log(row, f"Proposal cleared ({p_issue})"[:80], actor, instructor=p_coach)
         future = list(base.filter(status="booked", start__gt=now))
         weather.apply_forecast(future, now, hours=hours)
+        from .models import InstructorLeave
         for row in future:
             if row.learner.course_exit == "withdrawn":
                 release(row, "Learner withdrawn", now, actor)
@@ -286,6 +324,8 @@ def sweep(now=None, *, scope=None, actor=None):
             local = timezone.localtime(row.start)
             issue = s.vehicle_issue(row.vehicle, local.date()) or s.instructor_issue(
                 row.instructor, row.vehicle.kind, local.date())
+            if not issue and InstructorLeave.objects.filter(instructor=row.instructor, date=local.date()).exists():
+                issue = f"Instructor {row.instructor.code} on leave"
             if not issue and s.instructor_block_exists(
                 row.instructor, row.start - timedelta(minutes=row.learner.pickup_minutes), row.end
             ):

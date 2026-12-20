@@ -2,7 +2,7 @@
 {% block title %}{% if original %}Reschedule{% else %}Book{% endif %} a time{% endblock %}
 {% block workspace %}
 <header><h1>{% if purpose == "test" %}{% if original %}Change your test car or instructor{% else %}Reserve a car for the driving test{% endif %}{% else %}{% if original %}Reschedule{% else %}Book{% endif %} {% if role == "learner" %}your{% else %}a{% endif %} {% if purpose == "practice" %}driving lesson{% else %}trial lesson{% endif %}{% endif %}</h1>
-<p>{{ person.name }} · {{ person.get_course_code_display }}{% if person.pickup_minutes %} · {{ person.pickup_minutes }} minutes for pickup{% endif %}</p>
+<p>{{ person.name }} · {{ active_course_label|default:person.get_course_code_display }}{% if person.pickup_minutes %} · {{ person.pickup_minutes }} minutes for pickup{% endif %}</p>
 {% if role == "learner" %}
   {% if purpose == "test" %}<p>Choose a school instructor and car for your driving test. This reserves school resources only. Confirm your RTO appointment separately.</p>
   {% elif original %}<p>You’re booked for <strong>{{ original.start|date:"D, j M" }} at {{ original.start|time:"H:i" }}</strong> with {{ original.instructor.name }}. Your booking stays in place until you confirm a new time. Rescheduling uses the same credit.</p>
@@ -14,6 +14,19 @@
 {% if purpose != 'practice' %}<p class="badge">No course credit used</p>{% endif %}</header>
 <form class="panel actions" method="get">
 <input type="hidden" name="purpose" value="{{ purpose }}">{% if original %}<input type="hidden" name="move" value="{{ original.pk }}">{% endif %}
+{% if enrolments|length > 1 and not original and purpose == "practice" %}
+<label>Course
+  <select name="enrolment">
+    {% for enr in enrolments %}
+      {% if enr.course_exit != "withdrawn" %}
+        <option value="{{ enr.pk }}"{% if selected_enrolment.pk == enr.pk %} selected{% endif %}>{{ enr.get_course_code_display }}</option>
+      {% endif %}
+    {% endfor %}
+  </select>
+</label>
+{% elif selected_enrolment and not original %}
+<input type="hidden" name="enrolment" value="{{ selected_enrolment.pk }}">
+{% endif %}
 <label>{% if fixed_date %}Recorded test date{% else %}Date{% endif %}<input type="date" name="day" min="{{ today|date:'Y-m-d' }}" value="{{ day|date:'Y-m-d' }}" {% if fixed_date %}readonly{% endif %} required></label>
 <label>Earliest start time<input type="time" name="after" value="{{ after|time:'H:i' }}" required></label>
 <label>{% if role == "admin" %}Instructor{% else %}Preferred instructor{% endif %}

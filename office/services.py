@@ -9,14 +9,21 @@ from django.utils import timezone
 from core.access import phone_owner_conflict
 from core.courses import COURSES
 from core.forms import student_phone
-from core.models import AccountAccess, Learner
+from core.models import AccountAccess, CourseEnrolment, Learner
 from core.roles import role_of
 
 from .models import Callback, Charge, Installment, LicenceRecord, Payment
-from .pricing import extra_lesson_paise, get_course, get_courses, refresher_lesson_paise
+from .pricing import (
+    additional_course_quote,
+    extra_lesson_paise,
+    get_course,
+    get_courses,
+    refresher_lesson_paise,
+    upgrade_quote,
+)
 from core.templatetags.core_money import rupees
 from .validators import MAX_AMOUNT_PAISE
-from .revenue import compare, trend
+from .revenue import allocate_payments_by_course, compare, trend
 
 EXTRA_LESSON_PAISE = 45000
 REFRESHER_LESSON_PAISE = COURSES["refresh"]["price_paise"]
@@ -261,6 +268,84 @@ def mark_trial(learner_id):
         return learner, True
 
 
+def ensure_primary_enrolment(learner):
+    """Ensure a CourseEnrolment row exists mirroring the learner's primary course."""
+    if learner.stage != Learner.Stage.ENROLLED:
+        return None
+    primary = CourseEnrolment.objects.filter(learner=learner, is_primary=True).first()
+    if primary is not None:
+        return primary
+    existing = CourseEnrolment.objects.filter(learner=learner, course_code=learner.course_code).first()
+    if existing is not None:
+        existing.is_primary = True
+        existing.save(update_fields=["is_primary"])
+        return existing
+    initial = Charge.objects.filter(
+        learner=learner, kind=Charge.Kind.INITIAL, course_code=learner.course_code, voided_at__isnull=True
+    ).first()
+    return CourseEnrolment.objects.create(
+        learner=learner,
+        course_code=learner.course_code,
+        is_primary=True,
+        added_credits=learner.added_credits,
+        course_exit=learner.course_exit,
+        price_charged_paise=initial.amount_paise if initial else (get_course(learner.course_code) or {}).get("price_paise", 0),
+    )
+
+
+def learner_enrolments(learner):
+    """Return all course enrolment summaries (primary first, then additional courses)."""
+    if learner.stage != Learner.Stage.ENROLLED:
+        return []
+    from timetable.services import _credit_totals
+
+    courses = get_courses()
+    rows = list(CourseEnrolment.objects.filter(learner=learner).order_by("-is_primary", "enrolled_at", "pk"))
+    primary_row = next((r for r in rows if r.is_primary or r.course_code == learner.course_code), None)
+    secondary_rows = [r for r in rows if r is not primary_row]
+
+    items = []
+    primary_course = courses.get(learner.course_code, {"label": learner.course_code, "included": 0})
+    primary_totals = _credit_totals(learner)
+    primary_upgrade = upgrade_quote(learner, primary_row) if learner.course_code == "car" else None
+    items.append({
+        "enrolment": primary_row,
+        "enrolment_id": primary_row.pk if primary_row else None,
+        "course_code": learner.course_code,
+        "label": primary_course["label"],
+        "is_primary": True,
+        "course_exit": learner.course_exit,
+        "included": primary_course["included"],
+        "added": learner.added_credits,
+        **primary_totals,
+        "price_charged_paise": primary_row.price_charged_paise if primary_row else primary_course.get("price_paise", 0),
+        "discount_paise": primary_row.discount_paise if primary_row else 0,
+        "upgraded_from_code": primary_row.upgraded_from_code if primary_row else "",
+        "upgrade_quote": primary_upgrade,
+        "extra_lesson_paise": extra_lesson_paise(learner.course_code),
+    })
+    for enr in secondary_rows:
+        course = courses.get(enr.course_code, {"label": enr.course_code, "included": 0})
+        totals = _credit_totals(learner, enrolment=enr)
+        items.append({
+            "enrolment": enr,
+            "enrolment_id": enr.pk,
+            "course_code": enr.course_code,
+            "label": course["label"],
+            "is_primary": False,
+            "course_exit": enr.course_exit,
+            "included": course["included"],
+            "added": enr.added_credits,
+            **totals,
+            "price_charged_paise": enr.price_charged_paise,
+            "discount_paise": enr.discount_paise,
+            "upgraded_from_code": enr.upgraded_from_code,
+            "upgrade_quote": upgrade_quote(learner, enr) if enr.course_code == "car" else None,
+            "extra_lesson_paise": extra_lesson_paise(enr.course_code),
+        })
+    return items
+
+
 def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
     with transaction.atomic():
         learner = Learner.objects.get(pk=learner_id)
@@ -271,7 +356,7 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
 
         if learner.stage == Learner.Stage.ENROLLED:
             existing = Charge.objects.filter(
-                learner=learner, kind=Charge.Kind.INITIAL
+                learner=learner, kind=Charge.Kind.INITIAL, course_code=learner.course_code
             ).first()
             if existing is None:
                 course = get_course(learner.course_code)
@@ -286,6 +371,7 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
                     request_key=key,
                     created_by=actor,
                 )
+            ensure_primary_enrolment(learner)
             return learner, existing, False
 
         key = request_key or f"initial-learner-{learner.pk}"
@@ -310,9 +396,11 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
                     created_by=actor,
                 )
         except IntegrityError:
-            charge = Charge.objects.get(learner=learner, kind=Charge.Kind.INITIAL)
+            charge = Charge.objects.get(learner=learner, kind=Charge.Kind.INITIAL, course_code=learner.course_code)
+            ensure_primary_enrolment(learner)
             return learner, charge, False
 
+        ensure_primary_enrolment(learner)
         Callback.objects.filter(
             learner=learner,
             reason=Callback.Reason.ENQUIRY,
@@ -320,6 +408,153 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
         ).update(outcome=Callback.Outcome.REACHED, updated_by=actor, updated_at=timezone.now())
         create_default_installments(learner, base_date=charge.charged_on, actor=actor)
         return learner, charge, True
+
+
+def enrol_additional_course(learner_id, course_code, *, request_key=None, charged_on=None, actor=None):
+    """Add a second course (e.g. Car Learner after Two-Wheeler) to an existing learner account."""
+    charged_on = charged_on or timezone.localdate()
+    if charged_on > timezone.localdate():
+        raise ValidationError("Charge date cannot be in the future.")
+    with transaction.atomic():
+        learner = Learner.objects.select_for_update().get(pk=learner_id)
+        if learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn.")
+        if learner.stage != Learner.Stage.ENROLLED:
+            raise ValidationError("Enrol the learner in their primary course first.")
+        key = request_key or f"enrol2-{learner.pk}-{course_code}"
+        existing_charge = Charge.objects.filter(request_key=key).first()
+        if existing_charge is not None:
+            if existing_charge.learner_id != learner.pk or existing_charge.course_code != course_code:
+                raise ValidationError("Invalid form submission key. Please reload and try again.")
+            enr = CourseEnrolment.objects.filter(learner=learner, course_code=course_code).first()
+            return enr, existing_charge, False
+
+        ensure_primary_enrolment(learner)
+        quote = additional_course_quote(learner, course_code)
+        enrolment = CourseEnrolment.objects.create(
+            learner=learner,
+            course_code=course_code,
+            is_primary=False,
+            price_charged_paise=quote["net_price_paise"],
+            discount_paise=quote["discount_paise"],
+        )
+        label = f"{quote['label']} course fee"
+        if quote["discount_paise"] > 0:
+            label = f"{label} (combo -{rupees(quote['discount_paise'])})"
+        try:
+            with transaction.atomic():
+                charge = Charge.objects.create(
+                    learner=learner,
+                    kind=Charge.Kind.INITIAL,
+                    course_code=course_code,
+                    label=label[:100],
+                    amount_paise=quote["net_price_paise"],
+                    charged_on=charged_on,
+                    request_key=key,
+                    created_by=actor,
+                )
+        except IntegrityError:
+            raise ValidationError(f"Already enrolled in {quote['label']}.")
+
+        # Append installment milestones for the added course fee.
+        total = quote["net_price_paise"]
+        if course_code == "refresh":
+            Installment.objects.create(
+                learner=learner,
+                course_code=course_code,
+                label=f"{quote['label']} lesson fee",
+                amount_paise=total,
+                due_date=charged_on,
+                created_by=actor,
+            )
+        else:
+            first = total // 2
+            second = total - first
+            lesson_gate = 5 if course_code == "two" else 10
+            Installment.objects.create(
+                learner=learner,
+                course_code=course_code,
+                label=f"{quote['label']} deposit (50%)",
+                amount_paise=first,
+                due_date=charged_on,
+                created_by=actor,
+            )
+            if second > 0:
+                Installment.objects.create(
+                    learner=learner,
+                    course_code=course_code,
+                    label=f"{quote['label']} balance before Lesson {lesson_gate}",
+                    amount_paise=second,
+                    due_date=charged_on + timedelta(days=14),
+                    before_lesson=lesson_gate,
+                    created_by=actor,
+                )
+        return enrolment, charge, True
+
+
+def upgrade_course_to_plus(learner_id, *, enrolment_id=None, request_key=None, charged_on=None, actor=None):
+    """Upgrade an enrolled Car Learner course to Car + Licence, charging only the difference."""
+    charged_on = charged_on or timezone.localdate()
+    if charged_on > timezone.localdate():
+        raise ValidationError("Charge date cannot be in the future.")
+    with transaction.atomic():
+        learner = Learner.objects.select_for_update().get(pk=learner_id)
+        if learner.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This learner has withdrawn.")
+        if learner.stage != Learner.Stage.ENROLLED:
+            raise ValidationError("Only enrolled Car Learner accounts can be upgraded.")
+        ensure_primary_enrolment(learner)
+        key = request_key or f"upgrade-{learner.pk}-plus"
+        existing_charge = Charge.objects.filter(request_key=key).first()
+        if existing_charge is not None:
+            if existing_charge.learner_id != learner.pk or existing_charge.kind != Charge.Kind.UPGRADE:
+                raise ValidationError("Invalid form submission key. Please reload and try again.")
+            enr = CourseEnrolment.objects.filter(learner=learner, course_code="plus").first()
+            return enr, existing_charge, False
+
+        target = None
+        if enrolment_id is not None:
+            target = CourseEnrolment.objects.select_for_update().get(pk=enrolment_id, learner=learner)
+        else:
+            target = CourseEnrolment.objects.select_for_update().filter(learner=learner, course_code="car").first()
+        if target is None or target.course_code != "car":
+            raise ValidationError("This learner does not have a Car Learner enrolment to upgrade.")
+        quote = upgrade_quote(learner, target)
+        if quote is None:
+            raise ValidationError("Upgrade to Car + Licence is not available for this learner.")
+
+        charge = None
+        if quote["diff_paise"] > 0:
+            charge = Charge.objects.create(
+                learner=learner,
+                kind=Charge.Kind.UPGRADE,
+                course_code="plus",
+                label="Upgrade: Car Learner → Car + Licence",
+                amount_paise=quote["diff_paise"],
+                charged_on=charged_on,
+                request_key=key,
+                created_by=actor,
+            )
+            if learner.installments.exists():
+                Installment.objects.create(
+                    learner=learner,
+                    course_code="plus",
+                    label="Upgrade balance (Car + Licence)",
+                    amount_paise=quote["diff_paise"],
+                    due_date=charged_on,
+                    created_by=actor,
+                )
+
+        target.course_code = "plus"
+        target.upgraded_from_code = "car"
+        target.price_charged_paise += quote["diff_paise"]
+        target.course_exit = ""
+        target.save(update_fields=["course_code", "upgraded_from_code", "price_charged_paise", "course_exit"])
+        if target.is_primary:
+            learner.course_code = "plus"
+            learner.course_exit = ""
+            learner.save(update_fields=["course_code", "course_exit"])
+        return target, charge, True
 
 
 def record_payment(
@@ -417,16 +652,55 @@ def void_charge(charge_id, reason, actor):
         if charge.voided_at is not None:
             raise ValidationError("This charge has already been voided.")
         learner = Learner.objects.select_for_update().get(pk=charge.learner_id)
+        def _resolve_charge_enrolment(target_code):
+            matched = CourseEnrolment.objects.filter(
+                learner=learner, course_code=target_code
+            ).first()
+            if matched is None and target_code == "car":
+                matched = CourseEnrolment.objects.filter(
+                    learner=learner, course_code="plus", upgraded_from_code="car"
+                ).first()
+            return matched if (matched is not None and not matched.is_primary) else None
+
         if charge.kind == Charge.Kind.INITIAL:
-            if learner.lessons.filter(purpose="practice", status__in=["booked", "needs_reschedule", "completed", "late_cancelled", "no_show"]).exists():
+            target_code = charge.course_code or learner.course_code
+            secondary = _resolve_charge_enrolment(target_code)
+            lesson_q = (
+                Q(enrolment=secondary)
+                if secondary is not None
+                else (Q(enrolment__isnull=True) | Q(enrolment__is_primary=True))
+            )
+            if learner.lessons.filter(
+                lesson_q,
+                purpose="practice",
+                status__in=["booked", "needs_reschedule", "completed", "late_cancelled", "no_show"],
+            ).exists():
                 raise ValidationError("Cannot void the initial course fee after lessons are booked or used.")
+        if charge.kind == Charge.Kind.UPGRADE:
+            if learner.lessons.filter(
+                purpose="test",
+                status__in=["booked", "needs_reschedule", "completed", "late_cancelled", "no_show"],
+            ).exists():
+                raise ValidationError("Cannot void an upgrade charge after a driving test slot is booked or used.")
         if charge.kind in (Charge.Kind.EXTRA, Charge.Kind.REFRESHER):
             from timetable.services import _credit_totals
-            if _credit_totals(learner)["available"] <= 0:
-                raise ValidationError("Cannot void this add-on charge because the credit is already reserved or used.")
-            Learner.objects.filter(pk=learner.pk, added_credits__gt=0).update(
-                added_credits=F("added_credits") - 1
-            )
+            target_code = charge.course_code or learner.course_code
+            secondary = _resolve_charge_enrolment(target_code)
+            if secondary is not None:
+                if _credit_totals(learner, enrolment=secondary)["available"] <= 0:
+                    raise ValidationError("Cannot void this add-on charge because the credit is already reserved or used.")
+                CourseEnrolment.objects.filter(pk=secondary.pk, added_credits__gt=0).update(
+                    added_credits=F("added_credits") - 1
+                )
+            else:
+                if _credit_totals(learner)["available"] <= 0:
+                    raise ValidationError("Cannot void this add-on charge because the credit is already reserved or used.")
+                Learner.objects.filter(pk=learner.pk, added_credits__gt=0).update(
+                    added_credits=F("added_credits") - 1
+                )
+                CourseEnrolment.objects.filter(learner=learner, is_primary=True, added_credits__gt=0).update(
+                    added_credits=F("added_credits") - 1
+                )
         charge.voided_at = timezone.now()
         charge.voided_by = actor
         charge.void_reason = clean[:200]
@@ -434,38 +708,47 @@ def void_charge(charge_id, reason, actor):
         return charge
 
 
-def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
+def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None, *, course_code=None):
     if charged_on > timezone.localdate():
         raise ValidationError("Charge date cannot be in the future.")
-    refresher_paise = refresher_lesson_paise()
-    specs = {
-        Charge.Kind.EXTRA: ("Extra practical lesson", extra_lesson_paise(), None),
-        Charge.Kind.REFRESHER: (
-            "Additional refresher lesson",
-            refresher_paise,
-            "refresh",
-        ),
-    }
-    if kind not in specs:
+    if kind not in (Charge.Kind.EXTRA, Charge.Kind.REFRESHER):
         raise ValidationError("Select a valid add-on charge.")
 
-    label, amount_paise, fixed_course_code = specs[kind]
-
     with transaction.atomic():
-        learner = Learner.objects.get(pk=learner_id)
+        learner = Learner.objects.select_for_update().get(pk=learner_id)
         if learner.course_exit == Learner.Exit.WITHDRAWN:
             raise ValidationError("This learner has withdrawn.")
         if learner.stage != Learner.Stage.ENROLLED:
             raise ValidationError("Extra lessons can only be added for enrolled learners.")
+
+        target_code = course_code or learner.course_code
+        secondary = None
+        if target_code != learner.course_code:
+            secondary = CourseEnrolment.objects.select_for_update().filter(
+                learner=learner, course_code=target_code, is_primary=False
+            ).first()
+            if secondary is None:
+                raise ValidationError("The learner is not enrolled in the selected course.")
+            if secondary.course_exit == Learner.Exit.WITHDRAWN:
+                raise ValidationError("This course enrolment has been withdrawn.")
+
+        refresher_paise = refresher_lesson_paise()
         refresher_rupees = rupees(refresher_paise)
-        if kind == Charge.Kind.EXTRA and learner.course_code == "refresh":
+        if kind == Charge.Kind.EXTRA and target_code == "refresh":
             raise ValidationError(
                 f"Use an additional refresher lesson ({refresher_rupees}) for refresher learners."
             )
-        if kind == Charge.Kind.REFRESHER and learner.course_code != "refresh":
+        if kind == Charge.Kind.REFRESHER and target_code != "refresh":
             raise ValidationError(
                 f"Additional refresher lessons ({refresher_rupees}) apply only to refresher learners."
             )
+
+        if kind == Charge.Kind.REFRESHER:
+            label, amount_paise = "Additional refresher lesson", refresher_paise
+        else:
+            course = get_course(target_code)
+            label = f"Extra practical lesson ({course['label']})" if secondary else "Extra practical lesson"
+            amount_paise = extra_lesson_paise(target_code)
 
         existing = Charge.objects.filter(request_key=request_key).first()
         if existing is not None:
@@ -480,19 +763,33 @@ def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
                 charge = Charge.objects.create(
                     learner=learner,
                     kind=kind,
-                    course_code=fixed_course_code or learner.course_code,
-                    label=label,
+                    course_code=target_code,
+                    label=label[:100],
                     amount_paise=amount_paise,
                     charged_on=charged_on,
                     request_key=request_key,
                     created_by=actor,
                 )
-                Learner.objects.filter(pk=learner.pk).update(
-                    added_credits=F("added_credits") + 1
-                )
-                if learner.course_exit == Learner.Exit.COMPLETED:
-                    learner.course_exit = ""
-                    learner.save(update_fields=["course_exit"])
+                if secondary is not None:
+                    CourseEnrolment.objects.filter(pk=secondary.pk).update(
+                        added_credits=F("added_credits") + 1
+                    )
+                    if secondary.course_exit == Learner.Exit.COMPLETED:
+                        secondary.course_exit = ""
+                        secondary.save(update_fields=["course_exit"])
+                else:
+                    Learner.objects.filter(pk=learner.pk).update(
+                        added_credits=F("added_credits") + 1
+                    )
+                    CourseEnrolment.objects.filter(learner=learner, is_primary=True).update(
+                        added_credits=F("added_credits") + 1
+                    )
+                    if learner.course_exit == Learner.Exit.COMPLETED:
+                        learner.course_exit = ""
+                        learner.save(update_fields=["course_exit"])
+                        CourseEnrolment.objects.filter(learner=learner, is_primary=True).update(
+                            course_exit=""
+                        )
         except IntegrityError:
             existing = Charge.objects.get(request_key=request_key)
             if existing.learner_id != learner.pk or existing.kind != kind:
@@ -505,20 +802,31 @@ def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
 
 
 def collections_overview(today=None):
+    from collections import defaultdict
+
     today = today or timezone.localdate()
-    # Compute sums independently per learner so multiple charges/payments never multiply.
-    charge_by_learner = dict(
+    all_charges = list(
         Charge.objects.filter(voided_at__isnull=True, charged_on__lte=today)
-        .values("learner_id")
-        .annotate(total=Sum("amount_paise"))
-        .values_list("learner_id", "total")
+        .select_related("learner")
+        .order_by("charged_on", "pk")
     )
-    payment_by_learner = dict(
+    all_payments = list(
         Payment.objects.filter(status=Payment.Status.CONFIRMED, paid_on__lte=today)
-        .values("learner_id")
-        .annotate(total=Sum("amount_paise"))
-        .values_list("learner_id", "total")
+        .select_related("learner")
+        .order_by("paid_on", "pk")
     )
+    charge_by_learner = defaultdict(int)
+    charge_by_learner_course = defaultdict(lambda: defaultdict(int))
+    for charge in all_charges:
+        code = charge.course_code or charge.learner.course_code
+        charge_by_learner[charge.learner_id] += charge.amount_paise
+        charge_by_learner_course[charge.learner_id][code] += charge.amount_paise
+
+    payment_by_learner = defaultdict(int)
+    payment_by_learner_course = defaultdict(lambda: defaultdict(int))
+    for payment, code, amount in allocate_payments_by_course(all_charges, all_payments):
+        payment_by_learner[payment.learner_id] += amount
+        payment_by_learner_course[payment.learner_id][code] += amount
 
     courses = get_courses()
     course_totals = {
@@ -535,19 +843,33 @@ def collections_overview(today=None):
     unpaid_learners = []
     withdrawn_unpaid = []
 
-    learners = Learner.objects.filter(stage=Learner.Stage.ENROLLED).order_by("name", "pk")
+    learners = list(Learner.objects.filter(stage=Learner.Stage.ENROLLED).order_by("name", "pk"))
+    extra_enrol_codes = defaultdict(set)
+    for lid, code in CourseEnrolment.objects.filter(learner__in=learners, is_primary=False).values_list(
+        "learner_id", "course_code"
+    ):
+        extra_enrol_codes[lid].add(code)
+
     for learner in learners:
         charged = charge_by_learner.get(learner.pk, 0)
         collected = payment_by_learner.get(learner.pk, 0)
         outstanding = charged - collected
         is_withdrawn = learner.course_exit == Learner.Exit.WITHDRAWN
-        bucket = course_totals.get(learner.course_code)
-        if bucket is not None:
-            bucket["enrolled_count"] += 1
-            bucket["charged_paise"] += charged
-            bucket["collected_paise"] += collected
+        learner_codes = {learner.course_code} | extra_enrol_codes.get(learner.pk, set()) | set(
+            charge_by_learner_course.get(learner.pk, {}).keys()
+        ) | set(payment_by_learner_course.get(learner.pk, {}).keys())
+        for code in learner_codes:
+            bucket = course_totals.get(code)
+            if bucket is None:
+                continue
+            if code == learner.course_code or code in extra_enrol_codes.get(learner.pk, set()):
+                bucket["enrolled_count"] += 1
+            c_amt = charge_by_learner_course.get(learner.pk, {}).get(code, 0)
+            p_amt = payment_by_learner_course.get(learner.pk, {}).get(code, 0)
+            bucket["charged_paise"] += c_amt
+            bucket["collected_paise"] += p_amt
             if not is_withdrawn:
-                bucket["outstanding_paise"] += max(0, outstanding)
+                bucket["outstanding_paise"] += max(0, c_amt - p_amt)
         if outstanding > 0:
             row = {
                 "learner": learner,
@@ -592,11 +914,24 @@ def close_course_records(learner_id, reason, actor=None, now=None):
         "waitlist_cleared": 0,
         "family_revoked": 0,
         "callbacks_closed": 0,
+        "photo_kept": False,
     }
     with transaction.atomic():
-        end_course(learner_id, reason)
-        summary["waitlist_cleared"] = WaitEntry.objects.filter(learner_id=learner_id).delete()[0]
-        summary["family_revoked"] = FamilyAccess.objects.filter(learner_id=learner_id).delete()[0]
+        other_active = (
+            reason == Learner.Exit.COMPLETED
+            and CourseEnrolment.objects.filter(learner_id=learner_id, is_primary=False, course_exit="").exists()
+        )
+        end_course(learner_id, reason, keep_photo=other_active)
+        summary["photo_kept"] = other_active
+        if reason == Learner.Exit.WITHDRAWN:
+            CourseEnrolment.objects.filter(learner_id=learner_id).update(course_exit=reason)
+        else:
+            CourseEnrolment.objects.filter(learner_id=learner_id, is_primary=True).update(course_exit=reason)
+        if not other_active:
+            summary["waitlist_cleared"] = WaitEntry.objects.filter(learner_id=learner_id).delete()[0]
+        summary["family_revoked"] = (
+            0 if other_active else FamilyAccess.objects.filter(learner_id=learner_id).delete()[0]
+        )
         if reason == Learner.Exit.WITHDRAWN:
             future_ids = list(
                 Lesson.objects.select_for_update()
@@ -634,6 +969,58 @@ def close_course_records(learner_id, reason, actor=None, now=None):
                 cb.updated_by = actor
                 cb.save(update_fields=["outcome", "note", "updated_by", "updated_at"])
                 summary["callbacks_closed"] += 1
+    return summary
+
+
+def close_single_course_enrolment(learner_id, enrolment_id, reason, actor=None, now=None):
+    """Close or withdraw a single secondary CourseEnrolment without affecting other active courses."""
+    from timetable import services as tt
+    from timetable.models import Lesson
+
+    if reason not in Learner.Exit.values:
+        raise ValidationError("Choose a valid closure reason.")
+    now = now or timezone.now()
+    summary = {"cancelled_future": 0, "review_in_progress": 0}
+    with transaction.atomic():
+        learner = Learner.objects.select_for_update().get(pk=learner_id)
+        enrolment = CourseEnrolment.objects.select_for_update().get(pk=enrolment_id, learner=learner)
+        if enrolment.is_primary:
+            return close_course_records(learner.pk, reason, actor=actor, now=now)
+        if enrolment.course_exit == Learner.Exit.WITHDRAWN:
+            raise ValidationError("This course enrolment has already been withdrawn.")
+        enrolment.course_exit = reason
+        enrolment.save(update_fields=["course_exit"])
+        if reason == Learner.Exit.WITHDRAWN:
+            future_ids = list(
+                Lesson.objects.select_for_update()
+                .filter(
+                    learner_id=learner_id,
+                    enrolment=enrolment,
+                    status__in=tt.ACTIVE_STATUSES,
+                    start__gt=now,
+                )
+                .values_list("pk", flat=True)
+            )
+            for lesson_id in future_ids:
+                tt.cancel_lesson(
+                    lesson_id=lesson_id,
+                    school=True,
+                    reason=f"Dropped {enrolment.get_course_code_display()}",
+                    now=now,
+                    actor=actor,
+                )
+                summary["cancelled_future"] += 1
+            summary["review_in_progress"] = Lesson.objects.filter(
+                learner_id=learner_id,
+                enrolment=enrolment,
+                status=Lesson.Status.BOOKED,
+                start__lte=now,
+                end__gt=now,
+            ).update(
+                outcome_review_needed=True,
+                outcome_review_reason=f"Course dropped during lesson ({enrolment.get_course_code_display()})",
+                updated_at=now,
+            )
     return summary
 
 
@@ -843,11 +1230,13 @@ def revenue_summary(*, days=30, today=None):
 
 GST_RATES = (5, 12, 18)
 TAXABLE_CHARGE_KINDS = frozenset(
-    {Charge.Kind.INITIAL, Charge.Kind.EXTRA, Charge.Kind.REFRESHER, Charge.Kind.SCHOOL}
+    {Charge.Kind.INITIAL, Charge.Kind.UPGRADE, Charge.Kind.EXTRA, Charge.Kind.REFRESHER, Charge.Kind.SCHOOL}
 )
 
 
 def create_default_installments(learner, *, base_date=None, actor=None, replace=False):
+    from collections import defaultdict
+
     if learner.stage != Learner.Stage.ENROLLED or learner.course_code not in COURSES:
         raise ValidationError("Installment plans apply only to enrolled learners.")
     if learner.course_exit == Learner.Exit.WITHDRAWN:
@@ -856,40 +1245,67 @@ def create_default_installments(learner, *, base_date=None, actor=None, replace=
     with transaction.atomic():
         if not replace and learner.installments.exists():
             return []
-        billed = (
-            Charge.objects.filter(learner=learner, voided_at__isnull=True).aggregate(
-                total=Sum("amount_paise")
-            )["total"]
-            or 0
+        billed_by_course = defaultdict(int)
+        for charge in Charge.objects.filter(learner=learner, voided_at__isnull=True):
+            code = charge.course_code or learner.course_code
+            billed_by_course[code] += charge.amount_paise
+        secondary_codes = list(
+            CourseEnrolment.objects.filter(learner=learner, is_primary=False)
+            .exclude(course_exit=Learner.Exit.WITHDRAWN)
+            .values_list("course_code", flat=True)
         )
-        total = billed if billed > 0 else get_course(learner.course_code)["price_paise"]
-        if learner.course_code == "refresh":
-            specs = [("Course fee (full)", total, base_date, None)]
-        else:
-            first = total // 2
-            second = total - first
-            lesson_gate = 5 if learner.course_code == "two" else 10
-            specs = [
-                ("Enrolment deposit (50%)", first, base_date, None),
-                (
+        courses = get_courses()
+        specs = []
+        if not secondary_codes:
+            total = sum(billed_by_course.values()) or courses[learner.course_code]["price_paise"]
+            if learner.course_code == "refresh":
+                specs.append((learner.course_code, "Course fee (full)", total, base_date, None))
+            else:
+                first = total // 2
+                second = total - first
+                lesson_gate = 5 if learner.course_code == "two" else 10
+                specs.append((learner.course_code, "Enrolment deposit (50%)", first, base_date, None))
+                specs.append((
+                    learner.course_code,
                     f"Balance before Lesson {lesson_gate}",
                     second,
                     base_date + timedelta(days=14),
                     lesson_gate,
-                ),
-            ]
+                ))
+        else:
+            ordered_codes = [learner.course_code, *secondary_codes]
+            for code in ordered_codes:
+                total = billed_by_course.get(code, 0)
+                if total <= 0:
+                    continue
+                label = courses.get(code, {}).get("label", code)
+                if code == "refresh":
+                    specs.append((code, f"{label} lesson fee", total, base_date, None))
+                else:
+                    first = total // 2
+                    second = total - first
+                    lesson_gate = 5 if code == "two" else 10
+                    specs.append((code, f"{label} deposit (50%)", first, base_date, None))
+                    specs.append((
+                        code,
+                        f"{label} balance before Lesson {lesson_gate}",
+                        second,
+                        base_date + timedelta(days=14),
+                        lesson_gate,
+                    ))
         if replace:
             learner.installments.all().delete()
         created = [
             Installment.objects.create(
                 learner=learner,
+                course_code=code,
                 label=label,
                 amount_paise=amount,
                 due_date=due_date,
                 before_lesson=before_lesson,
                 created_by=actor,
             )
-            for label, amount, due_date, before_lesson in specs
+            for code, label, amount, due_date, before_lesson in specs
             if amount > 0
         ]
         return created
@@ -903,7 +1319,11 @@ def installment_status(
     collected_paise=None,
     completed_lessons=None,
     used_lessons=None,
+    completed_by_course=None,
+    used_by_course=None,
 ):
+    from collections import defaultdict
+
     today = today or timezone.localdate()
     if rows is None:
         rows = list(learner.installments.all().order_by("due_date", "before_lesson", "pk"))
@@ -919,20 +1339,23 @@ def installment_status(
         }
     if collected_paise is None:
         collected_paise = ledger_totals(learner)["collected_paise"]
-    if completed_lessons is None or used_lessons is None:
-        from timetable.models import Lesson
+    if completed_by_course is None or used_by_course is None:
+        if completed_lessons is not None and used_lessons is not None:
+            completed_by_course = {learner.course_code: completed_lessons}
+            used_by_course = {learner.course_code: used_lessons}
+        else:
+            from timetable.models import Lesson
 
-        statuses = list(
-            Lesson.objects.filter(learner=learner, purpose=Lesson.Purpose.PRACTICE).values_list(
-                "status", flat=True
-            )
-        )
-        completed_lessons = sum(1 for st in statuses if st == Lesson.Status.COMPLETED)
-        used_lessons = sum(
-            1
-            for st in statuses
-            if st in (Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW)
-        )
+            completed_by_course = defaultdict(int)
+            used_by_course = defaultdict(int)
+            for status, enr_code in Lesson.objects.filter(
+                learner=learner, purpose=Lesson.Purpose.PRACTICE
+            ).values_list("status", "enrolment__course_code"):
+                code = enr_code or learner.course_code
+                if status in (Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW):
+                    used_by_course[code] += 1
+                    if status == Lesson.Status.COMPLETED:
+                        completed_by_course[code] += 1
 
     pool = max(0, collected_paise)
     enriched = []
@@ -947,9 +1370,12 @@ def installment_status(
         remaining = item.amount_paise - paid
         scheduled_paise += item.amount_paise
         paid_on_plan_paise += paid
+        target_code = item.course_code or learner.course_code
+        comp_count = completed_by_course.get(target_code, 0)
+        used_count = used_by_course.get(target_code, 0)
         due_by_lesson = bool(
             item.before_lesson
-            and (completed_lessons >= item.before_lesson - 1 or used_lessons >= item.before_lesson)
+            and (comp_count >= item.before_lesson - 1 or used_count >= item.before_lesson)
         )
         if remaining == 0:
             state = "paid"
@@ -1022,16 +1448,17 @@ def overdue_installment_summary(today=None):
         .annotate(total=Sum("amount_paise"))
         .values_list("learner_id", "total")
     )
-    completed_map = defaultdict(int)
-    used_map = defaultdict(int)
-    for lid, st in Lesson.objects.filter(
+    completed_map = defaultdict(lambda: defaultdict(int))
+    used_map = defaultdict(lambda: defaultdict(int))
+    for lid, st, enr_code in Lesson.objects.filter(
         learner_id__in=learner_ids,
         purpose=Lesson.Purpose.PRACTICE,
         status__in=(Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW),
-    ).values_list("learner_id", "status"):
-        used_map[lid] += 1
+    ).values_list("learner_id", "status", "enrolment__course_code"):
+        code = enr_code or learners[lid].course_code
+        used_map[lid][code] += 1
         if st == Lesson.Status.COMPLETED:
-            completed_map[lid] += 1
+            completed_map[lid][code] += 1
 
     by_learner = {}
     for lid, rows in grouped.items():
@@ -1040,8 +1467,8 @@ def overdue_installment_summary(today=None):
             today=today,
             rows=rows,
             collected_paise=paid_map.get(lid, 0),
-            completed_lessons=completed_map[lid],
-            used_lessons=used_map[lid],
+            completed_by_course=completed_map[lid],
+            used_by_course=used_map[lid],
         )
         if info["overdue_paise"] > 0:
             by_learner[lid] = info["overdue_paise"]

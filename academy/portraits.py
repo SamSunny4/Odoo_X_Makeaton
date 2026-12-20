@@ -34,7 +34,11 @@ def prepare_photo(upload):
 @transaction.atomic
 def save_photo(learner, data):
     locked = Learner.objects.select_for_update().get(pk=learner.pk)
-    if locked.course_exit:
+    has_active_other = (
+        locked.course_exit == Learner.Exit.COMPLETED
+        and locked.enrolments.filter(is_primary=False, course_exit="").exists()
+    )
+    if locked.course_exit and not has_active_other:
         raise ValidationError("This course has ended. No photo can be saved.")
     EnrolmentFile.objects.update_or_create(
         learner=locked, kind=EnrolmentFile.Kind.PHOTO,
@@ -43,9 +47,10 @@ def save_photo(learner, data):
 
 
 @transaction.atomic
-def end_course(learner_id, reason):
+def end_course(learner_id, reason, *, keep_photo=False):
     learner = Learner.objects.select_for_update().get(pk=learner_id)
     if not learner.course_exit:
         learner.course_exit = reason
         learner.save(update_fields=["course_exit"])
-    EnrolmentFile.objects.filter(learner=learner, kind=EnrolmentFile.Kind.PHOTO).delete()
+    if not keep_photo:
+        EnrolmentFile.objects.filter(learner=learner, kind=EnrolmentFile.Kind.PHOTO).delete()

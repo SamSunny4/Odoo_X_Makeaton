@@ -12,6 +12,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from core.courses import COURSES
+from core.forms import student_phone
 from core.models import Learner
 from core.roles import require_role
 from office.models import Callback
@@ -56,9 +57,16 @@ def calls(request):
                 if Callback.objects.filter(request_key=key).exists():
                     continue
                 name = row["name"].strip()
-                lead = Learner.objects.filter(phone=row["phone"], name__iexact=name).first()
+                norm_phone = student_phone(row["phone"]) or row["phone"]
+                lead = next(
+                    (
+                        item for item in Learner.objects.filter(name__iexact=name)
+                        if (student_phone(item.phone) or item.phone.strip()) == norm_phone
+                    ),
+                    None,
+                )
                 if not lead:
-                    lead = Learner.objects.create(name=name, phone=row["phone"], source="call",
+                    lead = Learner.objects.create(name=name, phone=norm_phone, source="call",
                         course_code=row["course_code"], has_ll=row.get("has_ll") is True,
                         preferred_time=row.get("preferred_time", ""))
                 trial = row.get("wants_trial") is True

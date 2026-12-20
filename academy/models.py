@@ -77,6 +77,11 @@ class SkillMilestone(models.Model):
         TEST_READY = "test_ready", "Test-ready"
 
     learner = models.ForeignKey("core.Learner", on_delete=models.CASCADE, related_name="milestones")
+    # The primary card includes legacy milestones from before multi-course enrolment.
+    secondary_enrolment = models.ForeignKey(
+        "core.CourseEnrolment", null=True, blank=True, on_delete=models.CASCADE,
+        related_name="milestones",
+    )
     code = models.CharField(max_length=40)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.NOT_STARTED)
     updated_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -84,5 +89,11 @@ class SkillMilestone(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["learner", "code"], name="one_milestone_per_skill"),
+            models.UniqueConstraint(
+                fields=["learner", "code"], condition=models.Q(secondary_enrolment__isnull=True),
+                name="one_primary_milestone_per_skill",
+            ),
+            models.UniqueConstraint(
+                fields=["secondary_enrolment", "code"], name="one_secondary_milestone_per_skill",
+            ),
         ]

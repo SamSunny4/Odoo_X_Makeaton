@@ -23,6 +23,13 @@ class Lesson(models.Model):
     learner = models.ForeignKey(
         "core.Learner", on_delete=models.PROTECT, related_name="lessons"
     )
+    enrolment = models.ForeignKey(
+        "core.CourseEnrolment",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="lessons",
+    )
     instructor = models.ForeignKey(
         "core.Instructor", on_delete=models.PROTECT, related_name="lessons"
     )
@@ -86,6 +93,10 @@ class Lesson(models.Model):
             models.Index(fields=["vehicle", "start"], name="timetable_l_vehicle_start"),
             models.Index(fields=["status", "start"], name="timetable_l_status_start"),
         ]
+
+    @property
+    def effective_course_code(self):
+        return self.enrolment.course_code if self.enrolment_id else self.learner.course_code
 
     @property
     def assigned_draft(self):

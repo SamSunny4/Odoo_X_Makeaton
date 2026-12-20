@@ -93,6 +93,9 @@
   <div class="section-head">
     <h2 id="courses-heading">Choose your course</h2>
     <p>Transparent pricing, practical lessons, and clear inclusions — pick the plan that fits you.</p>
+    {% if combo_discount_paise %}
+      <p class="combo-note" role="status"><strong>Multi-course offer:</strong> Save {{ combo_discount_paise|rupees }} when you combine Two-Wheeler with a 4-Wheeler course under the same account.</p>
+    {% endif %}
   </div>
   <div class="course-list">
     {% for code, course in courses.items %}

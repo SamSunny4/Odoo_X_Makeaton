@@ -44,7 +44,7 @@ def sync_milestone_from_lesson(lesson):
     """Promote the matching SkillMilestone monotonically when a practice lesson is completed."""
     if lesson.purpose != Lesson.Purpose.PRACTICE or lesson.status != Lesson.Status.COMPLETED:
         return None
-    code = _match_curriculum_code(lesson.learner.course_code, lesson.skill)
+    code = _match_curriculum_code(lesson.effective_course_code, lesson.skill)
     if not code:
         return None
     target = _status_for_rating(lesson.rating)
@@ -52,6 +52,7 @@ def sync_milestone_from_lesson(lesson):
         return None
     milestone, created = SkillMilestone.objects.get_or_create(
         learner=lesson.learner,
+        secondary_enrolment=lesson.enrolment if lesson.enrolment_id and not lesson.enrolment.is_primary else None,
         code=code,
         defaults={
             "status": target,
@@ -65,32 +66,44 @@ def sync_milestone_from_lesson(lesson):
     return milestone
 
 
-def build_lesson_card(learner):
+def build_lesson_card(learner, *, course_code=None):
+    from core.models import CourseEnrolment
     from office.pricing import get_courses
 
-    course_code = learner.course_code
-    course = get_courses().get(course_code, {"label": course_code, "included": 0})
-    curriculum = CURRICULUM.get(course_code, ())
-    reqs = COURSE_REQUIREMENTS.get(course_code, {"theory": 0, "signs": 0, "simulator": 0})
+    enrolments = list(CourseEnrolment.objects.filter(learner=learner).order_by("-is_primary", "enrolled_at", "pk"))
+    selected_enrolment = None
+    if course_code:
+        selected_enrolment = next((e for e in enrolments if e.course_code == course_code), None)
+        if selected_enrolment is None and course_code != learner.course_code:
+            course_code = learner.course_code
+    effective_code = course_code or learner.course_code
+    if selected_enrolment is None and enrolments:
+        selected_enrolment = next((e for e in enrolments if e.course_code == effective_code), None)
+    course = get_courses().get(effective_code, {"label": effective_code, "included": 0})
+    curriculum = CURRICULUM.get(effective_code, ())
+    reqs = COURSE_REQUIREMENTS.get(effective_code, {"theory": 0, "signs": 0, "simulator": 0})
 
+    secondary = selected_enrolment if selected_enrolment and not selected_enrolment.is_primary else None
     saved = {
         row.code: row
-        for row in SkillMilestone.objects.filter(learner=learner).select_related("updated_by")
+        for row in SkillMilestone.objects.filter(learner=learner, secondary_enrolment=secondary).select_related("updated_by")
     }
-    lessons = list(
-        Lesson.objects.filter(
-            learner=learner,
-            purpose=Lesson.Purpose.PRACTICE,
-            status=Lesson.Status.COMPLETED,
-        )
-        .select_related("instructor")
-        .order_by("start", "pk")
+    lessons_qs = Lesson.objects.filter(
+        learner=learner,
+        purpose=Lesson.Purpose.PRACTICE,
+        status=Lesson.Status.COMPLETED,
     )
+    if selected_enrolment is not None and not selected_enrolment.is_primary:
+        lessons_qs = lessons_qs.filter(enrolment=selected_enrolment)
+    elif enrolments:
+        from django.db.models import Q
+        lessons_qs = lessons_qs.filter(Q(enrolment__isnull=True) | Q(enrolment__is_primary=True))
+    lessons = list(lessons_qs.select_related("instructor").order_by("start", "pk"))
 
     by_code = {}
     extra_by_skill = {}
     for lesson in lessons:
-        code = _match_curriculum_code(course_code, lesson.skill)
+        code = _match_curriculum_code(effective_code, lesson.skill)
         if code:
             by_code.setdefault(code, []).append(lesson)
         elif (lesson.skill or "").strip():
@@ -186,6 +199,10 @@ def build_lesson_card(learner):
     }
     return {
         "course": course,
+        "course_code": effective_code,
+        "secondary_enrolment": secondary,
+        "course_exit": secondary.course_exit if secondary else learner.course_exit,
+        "enrolments": enrolments,
         "items": items,
         "extra_skills": extra_skills,
         "readiness": readiness,
@@ -221,27 +238,42 @@ def _scoped_learner(request, pk):
 def view(request, pk):
     learner, role = _scoped_learner(request, pk)
     can_edit = role in ("admin", "instructor") and learner.course_exit != Learner.Exit.WITHDRAWN
+    selected_course = (request.GET.get("course") or request.POST.get("course_code") or "").strip() or None
+    context = build_lesson_card(learner, course_code=selected_course)
+    if selected_course and context["course_code"] != selected_course:
+        raise PermissionDenied
+    secondary = context["secondary_enrolment"]
+    if role == "instructor":
+        from django.db.models import Q
+
+        scope = Q(enrolment=secondary) if secondary else Q(enrolment__isnull=True) | Q(enrolment__is_primary=True)
+        if not learner.lessons.filter(
+            scope, instructor__user=request.user, status__in=(Lesson.Status.BOOKED, Lesson.Status.NEEDS_RESCHEDULE)
+        ).exists():
+            raise PermissionDenied
+    can_edit = can_edit and context["course_exit"] != Learner.Exit.WITHDRAWN
     if request.method == "POST":
         if role == "learner":
             raise PermissionDenied
-        if learner.course_exit == Learner.Exit.WITHDRAWN:
+        if not can_edit:
             messages.error(request, "This learner has withdrawn. Milestones are read-only.")
             return redirect("lesson_card", pk=learner.pk)
         code = request.POST.get("code", "")
         status = request.POST.get("status", "")
-        valid_codes = {item[0] for item in CURRICULUM.get(learner.course_code, ())}
+        valid_codes = {item[0] for item in CURRICULUM.get(context["course_code"], ())}
         if code not in valid_codes or status not in SkillMilestone.Status.values:
             messages.error(request, "Select a valid skill milestone and status.")
             return redirect("lesson_card", pk=learner.pk)
         SkillMilestone.objects.update_or_create(
             learner=learner,
+            secondary_enrolment=secondary,
             code=code,
             defaults={"status": status, "updated_by": request.user},
         )
         messages.success(request, "Lesson card milestone updated.")
-        return redirect("lesson_card", pk=learner.pk)
+        suffix = f"?course={context['course_code']}" if selected_course else ""
+        return redirect(f"/academy/lesson-card/{learner.pk}/{suffix}")
 
-    context = build_lesson_card(learner)
     context.update(
         person=learner,
         role=role,

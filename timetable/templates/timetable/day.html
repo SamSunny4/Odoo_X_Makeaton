@@ -84,7 +84,7 @@
                     </label>
                     <label>Vehicle
                       <select name="vehicle">
-                        {% for item in vehicles %}<option value="{{ item.pk }}" {% if item.pk == lesson.vehicle_id %}selected{% endif %}>{{ item.code }} · {{ item.get_kind_display }}{% if item.profile and not item.profile.active %} (inactive){% endif %}</option>{% endfor %}
+                        {% for item in vehicles %}{% if item.kind == lesson.vehicle.kind %}<option value="{{ item.pk }}" {% if item.pk == lesson.vehicle_id %}selected{% endif %}>{{ item.code }} · {{ item.get_kind_display }}{% if item.profile and not item.profile.active %} (inactive){% endif %}</option>{% endif %}{% endfor %}
                       </select>
                     </label>
                     <label><input type="checkbox" name="apply_now" value="yes"> Apply immediately (learner already confirmed)</label>
@@ -175,14 +175,12 @@
           <button class="btn secondary" type="submit">Log attempt</button>
         </form>
       </details>
-      {% if not item.learner.user.is_active %}
       <form method="post" action="{% url 'timetable:acknowledge' item.pk %}" class="tt-fields">
         {% csrf_token %}<input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
-        <label><input type="checkbox" name="phone_consent" required> I spoke with this learner</label>
+        <label><input type="checkbox" name="phone_consent" required> I spoke with this learner{% if item.learner.user.is_active %} (portal login active — phone reply){% endif %}</label>
         <button class="btn" name="decision" value="accept">Record acceptance</button>
         <button class="btn secondary" name="decision" value="decline">Record decline</button>
       </form>
-      {% endif %}
       {% if item.start > now %}
       <form method="post" action="{% url 'timetable:cancel' item.pk %}" class="tt-fields">
         {% csrf_token %}
@@ -281,8 +279,8 @@
           <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
           <label>Date <input type="date" name="date" min="{{ today|date:'Y-m-d' }}" required></label>
           <label>Start <input type="time" name="start_time" required></label>
-          <label>Vehicle <select name="vehicle">{% for item in vehicles %}<option value="{{ item.pk }}">{{ item.code }}</option>{% endfor %}</select></label>
-          <label>Instructor <select name="instructor">{% for item in instructors %}<option value="{{ item.pk }}" {% if item.pk == lesson.instructor_id %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+          <label>Vehicle <select name="vehicle">{% for item in vehicles %}{% if item.kind == lesson.vehicle.kind %}<option value="{{ item.pk }}">{{ item.code }}{% if item.profile and not item.profile.active %} (inactive){% endif %}</option>{% endif %}{% endfor %}</select></label>
+          <label>Instructor <select name="instructor">{% for item in instructors %}<option value="{{ item.pk }}" {% if item.pk == lesson.instructor_id %}selected{% endif %}>{{ item.code }} · {{ item.name }}{% if not item.profile or not item.profile.active %} (inactive){% elif not item.user or not item.user.is_active or not item.user.has_usable_password %} (no login){% endif %}</option>{% endfor %}</select></label>
           <button class="btn" type="submit">Rebook with the same credit</button>
         </form>
       </details>

@@ -25,21 +25,27 @@ def profile(request, pk):
 
 
 def available(learner, day, earliest, purpose, original=None, limit=3, *, preferred_id=None,
-              car_id=None, recovery=False, now=None, excluded_coach=None, require_login=True):
-    if learner.course_exit == Learner.Exit.WITHDRAWN:
+              car_id=None, recovery=False, now=None, excluded_coach=None, require_login=True,
+              enrolment=None):
+    enrolment_exit = (
+        enrolment.course_exit
+        if (enrolment is not None and not enrolment.is_primary)
+        else learner.course_exit
+    )
+    if learner.course_exit == Learner.Exit.WITHDRAWN or enrolment_exit == Learner.Exit.WITHDRAWN:
         raise s.ScheduleError("This learner has withdrawn.")
-    if learner.course_exit == Learner.Exit.COMPLETED and purpose == "practice":
+    if enrolment_exit == Learner.Exit.COMPLETED and purpose == "practice":
         raise s.ScheduleError("This course is closed. Add an extra lesson or reopen before booking.")
-    course = s._course_for(learner)
+    course = s._course_for(learner, enrolment=enrolment)
     kind = course["kind"]
     now = now or timezone.now()
     if purpose == "test":
-        s.check_test_date(learner, day)
+        s.check_test_date(learner, day, course_code=enrolment.course_code if enrolment else None)
     if original and original.purpose != purpose:
         raise s.ScheduleError("Refresh the original booking.")
     if not original and purpose == "practice" and learner.stage != "enrolled":
         raise s.ScheduleError("Enrol the learner before scheduling paid lessons.")
-    if not original and purpose == "practice" and s._credit_totals(learner)["available"] <= 0:
+    if not original and purpose == "practice" and s._credit_totals(learner, enrolment=enrolment)["available"] <= 0:
         raise s.ScheduleError("All credits are used or reserved. Ask the office about another lesson.")
     if not original and purpose != "practice" and Lesson.objects.filter(
         learner=learner, purpose=purpose, status__in=s.ACTIVE_STATUSES
@@ -157,6 +163,7 @@ def save_instructor(request):
 @require_role("admin", "learner")
 @require_http_methods(["GET", "POST"])
 def slots(request, pk):
+    from core.models import CourseEnrolment
     person = profile(request, pk)
     admin = role_of(request.user) == "admin"
     today = timezone.localdate()
@@ -167,9 +174,28 @@ def slots(request, pk):
             raise PermissionDenied
         original = get_object_or_404(Lesson, pk=data["move"], learner=person, status__in=s.ACTIVE_STATUSES)
     purpose = original.purpose if original else data.get("purpose", "practice")
+    enrolments = list(CourseEnrolment.objects.filter(learner=person).order_by("-is_primary", "enrolled_at", "pk")) if person.stage == "enrolled" else []
+    selected_enrolment = None
+    if original:
+        selected_enrolment = original.enrolment
+    elif data.get("enrolment"):
+        selected_enrolment = next((e for e in enrolments if str(e.pk) == data["enrolment"]), None)
+    elif data.get("course"):
+        selected_enrolment = next((e for e in enrolments if e.course_code == data["course"]), None)
+    elif purpose == "test":
+        selected_enrolment = next((e for e in enrolments if e.course_code == "plus"), None)
+    elif enrolments:
+        selected_enrolment = next((e for e in enrolments if not e.course_exit), enrolments[0])
+    if not original and (data.get("enrolment") or data.get("course")) and selected_enrolment is None:
+        if data.get("enrolment") or data.get("course") != person.course_code:
+            raise PermissionDenied
+    active_course_code = selected_enrolment.course_code if selected_enrolment else person.course_code
+    has_plus = active_course_code == "plus" and not (
+        selected_enrolment.course_exit if selected_enrolment and not selected_enrolment.is_primary else person.course_exit
+    )
     if purpose not in Lesson.Purpose.values or (not admin and (
         purpose not in ("practice", "test") or person.stage != "enrolled" or
-        (purpose == "test" and (person.course_code != "plus" or person.course_exit)) or
+        (purpose == "test" and (not has_plus or person.course_exit == Learner.Exit.WITHDRAWN)) or
         (original and original.status != "booked")
     )):
         raise PermissionDenied
@@ -179,7 +205,7 @@ def slots(request, pk):
     test_car = fixed_date = None
     if purpose == "test":
         from academy.lesson_card import build_lesson_card
-        readiness = build_lesson_card(person)["readiness"]
+        readiness = build_lesson_card(person, course_code="plus")["readiness"]
         familiar_cars = list(Vehicle.objects.filter(
             kind="car", lessons__learner=person, lessons__purpose="practice", lessons__status="completed"
         ).annotate(practices=Count("lessons")).order_by("-practices", "code"))
@@ -203,7 +229,7 @@ def slots(request, pk):
     instructors = []
     preferred = None
     selection = ""
-    instructors = s.instructor_choices(person)
+    instructors = s.instructor_choices(person, course_code=active_course_code)
     selection = data.get("coach", str(person.preferred_instructor_id or ""))
     preferred = next((i for i in instructors if str(i.pk) == selection), None)
     if preferred is None and selection and selection == str(person.preferred_instructor_id):
@@ -230,7 +256,8 @@ def slots(request, pk):
             raise s.ScheduleError("That instructor is no longer listed. Choose another instructor or any available instructor.")
         options = available(person, day, earliest, purpose, original,
                             preferred_id=preferred.pk if preferred else None,
-                            car_id=test_car.pk if test_car else None)
+                            car_id=test_car.pk if test_car else None,
+                            enrolment=selected_enrolment)
         if request.method == "POST":
             selected = next((o for o in options if
                 f"{o['start']:%H%M}-{o['coach'].pk}-{o['car'].pk}" == request.POST.get("choice")), None)
@@ -244,7 +271,7 @@ def slots(request, pk):
                 if purpose == "test" and not admin:
                     current_person = profile(request, pk)
                     current_record = getattr(current_person, "licence_record", None)
-                    if current_person.course_exit or (current_record and current_record.test_result == "pending"
+                    if current_person.course_exit == Learner.Exit.WITHDRAWN or (current_record and current_record.test_result == "pending"
                             and current_record.test_date and current_record.test_date != day):
                         raise s.ScheduleError("Your test details changed. Check your learner record.")
                 if original:
@@ -265,7 +292,11 @@ def slots(request, pk):
                     if not admin:
                         Lesson.objects.filter(pk=updated.pk).update(change_pending=False, recovery_due=None)
                 else:
-                    updated = s.create_lesson(learner_id=person.pk, purpose=purpose, require_login=True, **args)
+                    updated = s.create_lesson(
+                        learner_id=person.pk, purpose=purpose, require_login=True,
+                        enrolment_id=selected_enrolment.pk if selected_enrolment else None,
+                        **args,
+                    )
                 if not admin and purpose == "practice" and preferred and "coach" in data:
                     # Remember the learner's selection, even when they book a substitute.
                     person.preferred_instructor = preferred
@@ -286,6 +317,9 @@ def slots(request, pk):
         error = str(exc)
     return render(request, "academy/slots.html", dict(person=person, day=day, after=earliest,
         options=options, error=error, original=original, today=today,
+        enrolments=enrolments, selected_enrolment=selected_enrolment,
+        active_course_code=active_course_code,
+        active_course_label=s._course_for(person, enrolment=selected_enrolment)["label"],
         instructors=instructors, preferred=preferred,
         familiar_cars=familiar_cars, test_car=test_car, fixed_date=fixed_date,
         different_car=bool(test_car and options and options[0]["car"].pk != test_car.pk),

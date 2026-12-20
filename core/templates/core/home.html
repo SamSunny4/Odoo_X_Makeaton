@@ -6,7 +6,12 @@
 <div class="workspace">
   <header class="workspace-heading">
     <h1>{% if role == "admin" %}School office{% elif role == "instructor" %}Instructor home{% else %}Learner home{% endif %}</h1>
-    {% if role == "learner" and user.learner.course_exit %}
+    {% if role == "learner" and user.learner.course_exit == "withdrawn" %}
+      <span class="learner-id">{{ user.learner.name }} · {{ user.learner.get_course_exit_display }}</span>
+    {% elif role == "learner" and active_enrolment %}
+      <span class="learner-id">{{ user.learner.name }} <span class="badge">Enrolled</span></span>
+      <a class="btn" href="{% url 'slots' user.learner.pk %}{% if not active_enrolment.is_primary %}?course={{ active_enrolment.course_code }}{% endif %}">Book a lesson</a>
+    {% elif role == "learner" and user.learner.course_exit %}
       <span class="learner-id">{{ user.learner.name }} · {{ user.learner.get_course_exit_display }}</span>
     {% elif role == "learner" and user.learner.stage == "enrolled" %}
       <span class="learner-id">{{ user.learner.name }} <span class="badge">Enrolled</span></span>
@@ -148,6 +153,20 @@
           {% include "academy/credits.html" %}
           <a href="{% url 'timetable:history' user.learner.pk %}">My progress →</a>
         </section>
+        {% for item in enrolments %}
+          {% if not item.is_primary %}
+            <section class="panel">
+              <h2>{{ item.label }}</h2>
+              <p><strong>{{ item.available }}</strong> available · {{ item.reserved }} reserved · {{ item.used }} used</p>
+              <div class="card-links">
+                {% if item.course_exit != "withdrawn" %}
+                  <a href="{% url 'slots' user.learner.pk %}?course={{ item.course_code }}">Book a lesson →</a>
+                  <a href="{% url 'lesson_card' user.learner.pk %}?course={{ item.course_code }}">Lesson card →</a>
+                {% endif %}
+              </div>
+            </section>
+          {% endif %}
+        {% endfor %}
         <section class="panel">
           <h2>Balance due</h2>
           <p>{% if balance != None %}<strong class="figure">{{ balance|rupees }}</strong>{% else %}Balance unavailable{% endif %}</p>

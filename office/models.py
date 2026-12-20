@@ -74,6 +74,7 @@ class Charge(models.Model):
         SCHOOL = "school", "Licence service"
         GOV = "gov", "Government fee"
         INITIAL = "initial", "Initial course fee"
+        UPGRADE = "upgrade", "Course upgrade"
         EXTRA = "extra", "Extra lesson"
         REFRESHER = "refresher", "Refresher lesson"
 
@@ -110,9 +111,9 @@ class Charge(models.Model):
         ordering = ["charged_on", "pk"]
         constraints = [
             models.UniqueConstraint(
-                fields=["learner"],
+                fields=["learner", "course_code"],
                 condition=Q(kind="initial"),
-                name="office_one_initial_charge_per_learner",
+                name="office_one_initial_charge_per_learner_course",
             ),
             models.CheckConstraint(
                 condition=Q(amount_paise__gt=0),
@@ -233,6 +234,7 @@ class Installment(models.Model):
     learner = models.ForeignKey(
         "core.Learner", on_delete=models.CASCADE, related_name="installments"
     )
+    course_code = models.CharField(max_length=12, blank=True, default="")
     label = models.CharField(max_length=80)
     amount_paise = models.PositiveIntegerField()
     due_date = models.DateField(db_index=True)
@@ -267,6 +269,7 @@ class CourseSetting(models.Model):
     included_credits = models.PositiveSmallIntegerField()
     minutes = models.PositiveSmallIntegerField()
     price_paise = models.PositiveIntegerField()
+    extra_lesson_paise = models.PositiveIntegerField(null=True, blank=True)
     inclusions = models.CharField(max_length=300, blank=True, default="")
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -292,6 +295,10 @@ class CourseSetting(models.Model):
                 condition=Q(price_paise__gt=0),
                 name="office_course_setting_positive_price",
             ),
+            models.CheckConstraint(
+                condition=Q(extra_lesson_paise__isnull=True) | Q(extra_lesson_paise__gt=0),
+                name="office_course_setting_positive_extra",
+            ),
         ]
 
     def __str__(self):
@@ -302,6 +309,7 @@ class SchoolFeeSetting(models.Model):
     """Singleton row (pk=1) for school-wide add-on fees and cancellation rules."""
 
     extra_lesson_paise = models.PositiveIntegerField(default=45000)
+    combo_discount_paise = models.PositiveIntegerField(default=0)
     free_cancel_hours = models.PositiveSmallIntegerField(default=3)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

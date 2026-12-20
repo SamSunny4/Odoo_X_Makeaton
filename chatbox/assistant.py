@@ -521,7 +521,7 @@ def _faq(text, state, courses, extra_paise, cancel_hours):
         price = c["price_paise"]
         quantity = re.search(r"(?<![\d.])([1-9]\d?)\s+(?:extra|additional|more|refresher|lessons?)\b", low)
         if subject == "extra" or (quantity and code == "refresh"):
-            unit = price if code == "refresh" else extra_paise
+            unit = price if code == "refresh" else courses[code].get("extra_lesson_paise", extra_paise)
             reply = f"{label} · {_rupees_text(unit)} per " + ("lesson." if code == "refresh" else "extra lesson.")
             if quantity:
                 count = int(quantity[1])

@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.courses import COURSES
-from core.models import Instructor, Learner, Vehicle
+from core.models import CourseEnrolment, Instructor, Learner, Vehicle
 from core.roles import role_of
 from office.pricing import free_cancel_hours, get_course
 
@@ -66,8 +66,33 @@ def _local_bounds(day):
     return _aware(day, time.min), _aware(day + timedelta(days=1), time.min)
 
 
-def _course_for(learner):
-    course = get_course(learner.course_code)
+def resolve_enrolment(learner, *, enrolment=None, enrolment_id=None, course_code=None):
+    """Resolve an optional enrolment/course_code on a learner; returns (enrolment_or_None, code, is_primary)."""
+    if enrolment is None and enrolment_id is not None:
+        enrolment = CourseEnrolment.objects.filter(pk=enrolment_id, learner=learner).first()
+        if enrolment is None:
+            raise ScheduleError("Selected course enrolment was not found for this learner.")
+    if enrolment is not None:
+        if course_code and course_code != enrolment.course_code:
+            raise ScheduleError("The course does not match this enrolment.")
+        if enrolment.learner_id != learner.pk:
+            raise ScheduleError("Selected course enrolment does not belong to this learner.")
+        return enrolment, enrolment.course_code, bool(enrolment.is_primary)
+    if course_code:
+        if course_code == learner.course_code:
+            primary = CourseEnrolment.objects.filter(learner=learner, is_primary=True).first()
+            return primary, learner.course_code, True
+        found = CourseEnrolment.objects.filter(learner=learner, course_code=course_code).first()
+        if found is None:
+            raise ScheduleError("This learner is not enrolled in the selected course.")
+        return found, found.course_code, bool(found.is_primary)
+    primary = CourseEnrolment.objects.filter(learner=learner, is_primary=True).first()
+    return primary, learner.course_code, True
+
+
+def _course_for(learner, enrolment=None):
+    code = enrolment.course_code if enrolment is not None else learner.course_code
+    course = get_course(code)
     if not course:
         raise ScheduleError("This learner has no valid course for scheduling.")
     return course
@@ -82,14 +107,34 @@ def _clean_text(value, *, field_name, max_length, required=True):
         raise ScheduleError(str(exc)) from exc
 
 
-def _credit_totals(learner):
+def _credit_totals(learner, enrolment=None):
+    if enrolment is not None and not enrolment.is_primary:
+        course = get_course(enrolment.course_code) or {}
+        included = int(course.get("included", 0))
+        added = int(enrolment.added_credits or 0)
+        reserved = Lesson.objects.filter(
+            learner=learner, enrolment=enrolment, purpose="practice", status__in=RESERVED_STATUSES
+        ).count()
+        used = Lesson.objects.filter(
+            learner=learner, enrolment=enrolment, purpose="practice", status__in=USED_STATUSES
+        ).count()
+        available = included + added - reserved - used
+        return {
+            "reserved": reserved,
+            "used": used,
+            "available": available,
+            "unused": available + reserved,
+        }
     course = get_course(learner.course_code) or {}
     included = int(course.get("included", 0))
     added = int(learner.added_credits or 0)
+    primary_q = Q(enrolment__isnull=True) | Q(enrolment__is_primary=True)
     reserved = Lesson.objects.filter(
-        learner=learner, purpose="practice", status__in=RESERVED_STATUSES
+        primary_q, learner=learner, purpose="practice", status__in=RESERVED_STATUSES
     ).count()
-    used = Lesson.objects.filter(learner=learner, purpose="practice", status__in=USED_STATUSES).count()
+    used = Lesson.objects.filter(
+        primary_q, learner=learner, purpose="practice", status__in=USED_STATUSES
+    ).count()
     available = included + added - reserved - used
     return {
         "reserved": reserved,
@@ -103,12 +148,30 @@ def _finish_practice_course(lesson):
     if lesson.purpose != Lesson.Purpose.PRACTICE:
         return
     learner = Learner.objects.select_for_update().get(pk=lesson.learner_id)
+    enrolment = (
+        CourseEnrolment.objects.select_for_update().filter(pk=lesson.enrolment_id).first()
+        if lesson.enrolment_id
+        else None
+    )
+    if enrolment is not None and not enrolment.is_primary:
+        if enrolment.course_code != "plus" and not enrolment.course_exit and _credit_totals(learner, enrolment=enrolment)["unused"] <= 0:
+            from office.services import close_single_course_enrolment
+            close_single_course_enrolment(learner.pk, enrolment.pk, Learner.Exit.COMPLETED)
+        return
     # The licence package still needs its test, even after all practice credits are used.
     if learner.course_code != "plus" and not learner.course_exit and _credit_totals(learner)["unused"] <= 0:
-        from academy.portraits import end_course
-        from .models import WaitEntry
-        end_course(learner.pk, Learner.Exit.COMPLETED)
-        WaitEntry.objects.filter(learner=learner).delete()
+        other_active = CourseEnrolment.objects.filter(learner=learner, is_primary=False, course_exit="").exists()
+        if enrolment is not None:
+            enrolment.course_exit = Learner.Exit.COMPLETED
+            enrolment.save(update_fields=["course_exit"])
+        if other_active:
+            learner.course_exit = Learner.Exit.COMPLETED
+            learner.save(update_fields=["course_exit"])
+        else:
+            from academy.portraits import end_course
+            from .models import WaitEntry
+            end_course(learner.pk, Learner.Exit.COMPLETED)
+            WaitEntry.objects.filter(learner=learner).delete()
 
 
 def credit_breakdown(learner, totals=None, completed=None):
@@ -166,8 +229,9 @@ def vehicle_issue(vehicle, day):
     return None
 
 
-def instructor_choices(learner):
-    kind = COURSES[learner.course_code]["kind"]
+def instructor_choices(learner, *, course_code=None):
+    code = course_code or learner.course_code
+    kind = COURSES[code]["kind"]
     today = timezone.localdate()
     return [coach for coach in Instructor.objects.select_related("profile", "user").order_by("name", "code")
             if not instructor_issue(coach, kind, today, require_login=True)]
@@ -194,11 +258,17 @@ def sync_test(learner, day):
     record.save(update_fields=["test_date", "test_result"])
 
 
-def check_test_date(learner, day):
+def check_test_date(learner, day, *, course_code=None):
     from office.services import licence_status
     record = getattr(learner, "licence_record", None)
     status = licence_status(record)
-    if learner.course_code != "plus" or status["pending"] or record.test_result == "pass":
+    has_plus = (course_code or learner.course_code) == "plus" and (
+        (learner.course_code == "plus" and not learner.course_exit)
+        or CourseEnrolment.objects.filter(
+            learner=learner, course_code="plus", is_primary=False, course_exit=""
+        ).exists()
+    )
+    if not has_plus or status["pending"] or record.test_result == "pass":
         raise ScheduleError("Test cars require Car + Licence and a current learner licence record.")
     if not status["earliest_test_date"] <= day <= status["expiry_date"]:
         raise ScheduleError("Choose a test date within the eligible licence window.")
@@ -223,11 +293,17 @@ def _validate_slot(
     require_credit=False,
     purpose="practice",
     require_login=False,
+    enrolment=None,
 ):
-    course = _course_for(learner)
-    if learner.course_exit == Learner.Exit.WITHDRAWN:
+    course = _course_for(learner, enrolment=enrolment)
+    enrolment_exit = (
+        enrolment.course_exit
+        if (enrolment is not None and not enrolment.is_primary)
+        else learner.course_exit
+    )
+    if learner.course_exit == Learner.Exit.WITHDRAWN or enrolment_exit == Learner.Exit.WITHDRAWN:
         raise ScheduleError("This learner has withdrawn.")
-    if learner.course_exit == Learner.Exit.COMPLETED and purpose == "practice":
+    if enrolment_exit == Learner.Exit.COMPLETED and purpose == "practice":
         raise ScheduleError("This course is closed. Add an extra lesson or reopen before booking.")
     if purpose == "trial":
         if learner.stage not in ("trial", "enrolled") or (not exclude_lesson_id and learner.stage != "trial"):
@@ -278,7 +354,7 @@ def _validate_slot(
         raise ScheduleError("The vehicle is already booked in that slot.")
 
     if purpose == "test":
-        check_test_date(learner, day)
+        check_test_date(learner, day, course_code=enrolment.course_code if enrolment else None)
     if purpose != "practice" and Lesson.objects.filter(
         learner=learner, purpose=purpose, status__in=ACTIVE_STATUSES
     ).exclude(pk=exclude_lesson_id).exists():
@@ -316,14 +392,17 @@ def _validate_slot(
                 or row.proposed_vehicle_id == vehicle.pk
             ):
                 raise ScheduleError("Allow enough time for pickup around a pending move proposal.")
-    if require_credit and _credit_totals(learner)["available"] <= 0:
+    if require_credit and _credit_totals(learner, enrolment=enrolment)["available"] <= 0:
         raise ScheduleError(
             "No lesson credit is available for this learner. Ask the office to add one."
         )
 
 
 @_busy_guard
-def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, now=None, purpose="practice", require_login=False):
+def create_lesson(
+    *, learner_id, instructor_id, vehicle_id, date, start_time, now=None,
+    purpose="practice", require_login=False, enrolment_id=None, course_code=None,
+):
     if purpose not in Lesson.Purpose.values:
         raise ScheduleError("Invalid booking type.")
     now = now or timezone.now()
@@ -334,7 +413,25 @@ def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, no
             vehicle = Vehicle.objects.get(pk=vehicle_id)
         except (Learner.DoesNotExist, Instructor.DoesNotExist, Vehicle.DoesNotExist):
             raise ScheduleError("Select valid lesson details.")
-        course = _course_for(learner)
+        if purpose == "test" and enrolment_id is None and not course_code:
+            course_code = "plus"
+        enrolment, _code, _is_primary = resolve_enrolment(
+            learner, enrolment_id=enrolment_id, course_code=course_code
+        )
+        course = _course_for(learner, enrolment=enrolment)
+        if enrolment_id is None and not course_code and (
+            vehicle.kind != course["kind"] or learner.course_exit == Learner.Exit.COMPLETED
+        ):
+            matching_enr = next(
+                (
+                    e for e in CourseEnrolment.objects.filter(learner=learner, is_primary=False, course_exit="").order_by("enrolled_at", "pk")
+                    if (get_course(e.course_code) or {}).get("kind") == vehicle.kind
+                ),
+                None,
+            )
+            if matching_enr is not None:
+                enrolment = matching_enr
+                course = _course_for(learner, enrolment=enrolment)
         start = _aware(date, start_time)
         end = start + timedelta(minutes=course["minutes"])
         _validate_slot(
@@ -346,12 +443,14 @@ def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, no
             now=now,
             require_credit=purpose == "practice", purpose=purpose,
             require_login=require_login,
+            enrolment=enrolment,
         )
         if purpose == "test":
             sync_test(learner, date)
         return Lesson.objects.create(
             purpose=purpose,
             learner=learner,
+            enrolment=enrolment,
             instructor=instructor,
             vehicle=vehicle,
             start=start,
@@ -387,7 +486,7 @@ def move_lesson(
             vehicle = Vehicle.objects.get(pk=vehicle_id)
         except (Instructor.DoesNotExist, Vehicle.DoesNotExist):
             raise ScheduleError("Select a valid instructor and vehicle.")
-        course = _course_for(lesson.learner)
+        course = _course_for(lesson.learner, enrolment=lesson.enrolment)
         start = _aware(date, start_time)
         end = start + timedelta(minutes=course["minutes"])
         _validate_slot(
@@ -400,6 +499,7 @@ def move_lesson(
             exclude_lesson_id=lesson.pk,
             require_credit=False, purpose=lesson.purpose,
             require_login=require_login,
+            enrolment=lesson.enrolment,
         )
         from . import recovery
         before = recovery.snapshot(lesson)
@@ -486,7 +586,7 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
             raise ScheduleError("Choose both a new date and time.")
         if date is not None:
             lesson.start = _aware(date, start_time)
-            lesson.end = lesson.start + timedelta(minutes=_course_for(lesson.learner)["minutes"])
+            lesson.end = lesson.start + timedelta(minutes=_course_for(lesson.learner, enrolment=lesson.enrolment)["minutes"])
         _validate_slot(
             lesson.learner,
             instructor,
@@ -497,6 +597,7 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
             exclude_lesson_id=lesson.pk,
             require_credit=False, purpose=lesson.purpose,
             require_login=require_login,
+            enrolment=lesson.enrolment,
         )
         lesson.vehicle = vehicle
         lesson.instructor = instructor
@@ -1166,6 +1267,32 @@ def mark_instructor_leave(*, instructor_id, date, reason="", now=None, actor=Non
             status="approved", decided_at=now, decided_by=actor
         )
         day_start, day_end = _local_bounds(date)
+        # Clear pending move proposals targeting the instructor on that leave day.
+        from . import recovery
+        proposed_rows = list(
+            Lesson.objects.select_for_update().filter(
+                status=Lesson.Status.BOOKED,
+                change_pending=True,
+                proposed_instructor=instructor,
+                proposed_start__gte=day_start,
+                proposed_start__lt=day_end,
+            )
+        )
+        for prop in proposed_rows:
+            recovery._clear_proposal(prop)
+            recovery.log(prop, f"Proposal cleared (instructor {instructor.code} on leave)"[:80], actor, instructor=instructor)
+        # Route already-started/in-progress booked lessons to office outcome review.
+        Lesson.objects.select_for_update().filter(
+            instructor=instructor,
+            status=Lesson.Status.BOOKED,
+            start__gte=day_start,
+            start__lte=now,
+            end__gt=now,
+        ).update(
+            outcome_review_needed=True,
+            outcome_review_reason=f"Instructor {instructor.code} on leave",
+            updated_at=now,
+        )
         affected_ids = list(
             Lesson.objects.select_for_update()
             .filter(
@@ -1231,7 +1358,7 @@ def populate_suggestions(lessons):
 
     for lesson in lessons:
         day = timezone.localdate(lesson.start)
-        kind = COURSES.get(lesson.learner.course_code, {}).get("kind")
+        kind = COURSES.get(lesson.effective_course_code, {}).get("kind")
         candidates = []
         for vehicle in vehicles:
             if vehicle.kind != kind or vehicle_issue(vehicle, day):

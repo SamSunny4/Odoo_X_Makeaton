@@ -114,10 +114,24 @@ def voice_faq():
             f"of {item['minutes']} minutes each. {item['inclusions']}"
         )
     faq["courses"] = "We offer " + ", ".join(offers) + ". Which one interests you?"
+    extra_vals = {item["extra_lesson_paise"] for code, item in courses.items() if code != "refresh"}
+    if len(extra_vals) == 1:
+        extra_text = f"An extra practical lesson costs {rupees(next(iter(extra_vals)))[1:]} rupees"
+    else:
+        parts = ", ".join(
+            f"{item['label']}: {rupees(item['extra_lesson_paise'])[1:]} rupees"
+            for code, item in courses.items() if code != "refresh"
+        )
+        extra_text = f"Extra practical lesson fees vary by course ({parts})"
     faq["extra"] = (
-        f"An extra practical lesson costs {rupees(fees['extra_lesson_paise'])[1:]} rupees, "
+        f"{extra_text}, "
         f"except for the Refresher course at {rupees(courses['refresh']['price_paise'])[1:]} rupees per lesson."
     )
+    if fees.get("combo_discount_paise", 0) > 0:
+        faq["courses"] += (
+            f" Learners combining Two-Wheeler with a car course get "
+            f"{rupees(fees['combo_discount_paise'])[1:]} rupees off the additional course."
+        )
     faq["cancel"] = (
         f"Cancel at least {fees['free_cancel_hours']} hours before your lesson for free. "
         "Late cancellations use a credit, but school breakdowns never do."
@@ -129,12 +143,23 @@ def _live_pricing_text():
     fees = get_fee_settings()
     lines = ["Current live fee structure & credits:"]
     for code, item in get_courses().items():
+        extra_note = (
+            ""
+            if code == "refresh"
+            else f" Extra lesson: {rupees(item['extra_lesson_paise'])}."
+        )
         lines.append(
             f"- {item['label']} (code: {code}): {rupees(item['price_paise'])}, "
-            f"{item['included']} lesson(s) × {item['minutes']} min. {item['inclusions']}"
+            f"{item['included']} lesson(s) × {item['minutes']} min.{extra_note} {item['inclusions']}"
         )
+    combo_note = (
+        f"Combo discount (Two-Wheeler + 4-Wheeler): {rupees(fees['combo_discount_paise'])} off the added course. "
+        if fees.get("combo_discount_paise", 0) > 0
+        else ""
+    )
     lines.append(
-        f"Extra practical lesson (non-refresher): {rupees(fees['extra_lesson_paise'])}. "
+        f"Default extra practical lesson (non-refresher): {rupees(fees['extra_lesson_paise'])}. "
+        f"{combo_note}"
         f"Cancel at least {fees['free_cancel_hours']} hours before the lesson for free. "
         "Late cancellations use a credit. School disruptions never cost a credit."
     )

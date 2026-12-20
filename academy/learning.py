@@ -60,9 +60,16 @@ class AttendanceForm(forms.ModelForm):
         return day
 
 
-def progress(person):
+def progress(person, *, course_code=None):
+    from django.db.models import Q
+
     skills = defaultdict(list)
     lessons = Lesson.objects.filter(learner=person, status="completed", purpose="practice")
+    if course_code:
+        if course_code == person.course_code:
+            lessons = lessons.filter(Q(enrolment__isnull=True) | Q(enrolment__course_code=course_code))
+        else:
+            lessons = lessons.filter(enrolment__course_code=course_code)
     for skill, rating in lessons.values_list("skill", "rating"):
         if rating:
             skills[skill.strip().capitalize() or "General driving"].append(rating)
@@ -147,12 +154,14 @@ def learning(request, pk):
         answers = request.session.pop(result_key, [])
         feedback = [(q.sign, q.choices[int(a)], int(a) == q.key) for q, a in zip(QUESTIONS, answers)]
     from office.pricing import get_course
+    selected_course = (request.GET.get("course") or "").strip() or None
     return render(request, "academy/learning.html", dict(
         refresher=get_course("refresh"),
         person=person, previews=PREVIEWS, questions=QUESTIONS, review=review, feedback=feedback,
         record=record, passed=passed, attendance_form=attendance, access=access,
         files=EnrolmentFile.objects.filter(learner=person).defer("content"),
-        **progress(person)))
+        selected_course=selected_course,
+        **progress(person, course_code=selected_course)))
 
 
 @never_cache
@@ -180,8 +189,12 @@ def portrait(request, pk):
                                    lessons__status__in=("booked", "needs_reschedule"))
     if not learners.exists():
         raise Http404
+    from django.db.models import Q
+    active_learners = learners.filter(
+        Q(course_exit="") | Q(course_exit="completed", enrolments__is_primary=False, enrolments__course_exit="")
+    )
     photo = EnrolmentFile.objects.filter(
-        learner__in=learners.filter(course_exit=""), kind=EnrolmentFile.Kind.PHOTO,
+        learner__in=active_learners, kind=EnrolmentFile.Kind.PHOTO,
         mime__in=("image/jpeg", "image/png"),
     ).first()
     if not photo:

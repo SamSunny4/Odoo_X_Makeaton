@@ -53,13 +53,6 @@ class PublicEnquiryForm(forms.Form):
     )
 
     def clean_name(self):
-        return reject_id_like_text(self.cleaned_data["name"].strip())
-
-    def clean_phone(self):
-        validated = validate_synthetic_phone(self.cleaned_data["phone"])
-        return student_phone(validated) or validated
-
-    def clean_name(self):
         return reject_id_like_text(self.cleaned_data.get("name", "").strip())
 
     def clean_phone(self):
@@ -88,13 +81,6 @@ class OfflineLeadForm(forms.Form):
     instructor_preference = forms.CharField(
         max_length=100, required=False, label="Instructor preference"
     )
-
-    def clean_name(self):
-        return reject_id_like_text(self.cleaned_data["name"].strip())
-
-    def clean_phone(self):
-        validated = validate_synthetic_phone(self.cleaned_data["phone"])
-        return student_phone(validated) or validated
 
     def clean_name(self):
         return reject_id_like_text(self.cleaned_data.get("name", "").strip())
@@ -336,6 +322,7 @@ class LearnerPayForm(forms.Form):
 
 class ExtraChargeForm(forms.Form):
     kind = forms.ChoiceField(label="Add-on lesson")
+    course_code = forms.ChoiceField(required=False, label="For course")
     charged_on = forms.DateField(
         label="Charge date",
         initial=timezone.localdate,
@@ -343,14 +330,35 @@ class ExtraChargeForm(forms.Form):
     )
     request_key = forms.CharField(max_length=64, widget=forms.HiddenInput)
 
-    def __init__(self, *args, course_code=None, **kwargs):
+    def __init__(self, *args, course_code=None, course_codes=None, **kwargs):
         super().__init__(*args, **kwargs)
+        courses = get_courses()
+        codes = list(course_codes) if course_codes else ([course_code] if course_code else list(courses))
         choices = []
-        if course_code != "refresh":
-            choices.append((Charge.Kind.EXTRA, f"Extra lesson ({rupees(extra_lesson_paise())})"))
-        if course_code in {None, "refresh"}:
+        if any(code != "refresh" for code in codes):
+            if len(codes) == 1 and codes[0] != "refresh":
+                choices.append((Charge.Kind.EXTRA, f"Extra lesson ({rupees(extra_lesson_paise(codes[0]))})"))
+            else:
+                choices.append((Charge.Kind.EXTRA, f"Extra lesson ({rupees(extra_lesson_paise(course_code))})"))
+        if "refresh" in codes or course_code in {None, "refresh"}:
             choices.append((Charge.Kind.REFRESHER, f"Additional refresher lesson ({rupees(refresher_lesson_paise())})"))
         self.fields["kind"].choices = choices
+        if len(codes) > 1:
+            self.fields["course_code"].choices = [
+                (
+                    code,
+                    f"{courses[code]['label']} ({rupees(extra_lesson_paise(code))}/extra)"
+                    if code != "refresh"
+                    else f"{courses[code]['label']} ({rupees(refresher_lesson_paise())}/lesson)",
+                )
+                for code in codes
+                if code in courses
+            ]
+            self.fields["course_code"].initial = course_code or codes[0]
+        else:
+            self.fields["course_code"].choices = [(code, courses[code]["label"]) for code in codes if code in courses]
+            self.fields["course_code"].initial = codes[0] if codes else (course_code or "")
+            self.fields["course_code"].widget = forms.HiddenInput()
 
     def clean_request_key(self):
         return validate_request_key(self.cleaned_data["request_key"])
@@ -360,6 +368,17 @@ class ExtraChargeForm(forms.Form):
         if value not in {Charge.Kind.EXTRA, Charge.Kind.REFRESHER}:
             raise ValidationError("Select a valid add-on lesson.")
         return value
+
+    def clean(self):
+        cleaned = super().clean()
+        kind = cleaned.get("kind")
+        course_code = cleaned.get("course_code") or ""
+        if kind and course_code:
+            if course_code == "refresh" and kind != Charge.Kind.REFRESHER:
+                self.add_error("kind", "Choose Additional refresher lesson for the Refresher course.")
+            elif course_code != "refresh" and kind != Charge.Kind.EXTRA:
+                self.add_error("kind", "Choose Extra lesson for Two-Wheeler or Car courses.")
+        return cleaned
 
 
 class CallbackCreateForm(forms.Form):

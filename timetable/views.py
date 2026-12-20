@@ -283,6 +283,10 @@ def day(request):
     if learner is None:
         context.update({"lessons": Lesson.objects.none(), "upcoming": [], "has_learner": False})
         return render(request, "timetable/learner_day.html", context)
+    from office.services import learner_enrolments
+    active_courses = [row for row in learner_enrolments(learner) if not row["course_exit"]]
+    context["active_courses"] = active_courses
+    context["can_book_test"] = any(row["course_code"] == "plus" for row in active_courses)
     calendar = bool(request.GET.get("date"))
     if learner.stage == Learner.Stage.ENROLLED and calendar:
         context["week"] = _week(base.filter(learner=learner), selected_date)
@@ -339,7 +343,7 @@ def acknowledge(request, lesson_id):
         if role_of(request.user) == "admin":
             if not request.POST.get("phone_consent"):
                 raise services.ScheduleError("Record the learner's reply by phone first.")
-            learner = get_object_or_404(Learner.objects.filter(Q(user__isnull=True) | Q(user__is_active=False)), lessons__pk=lesson_id)
+            learner = get_object_or_404(Learner, lessons__pk=lesson_id)
         else:
             learner = get_object_or_404(Learner, user=request.user)
         messages.info(request, recovery.respond(lesson_id, learner, version,
@@ -410,13 +414,15 @@ def flag_review(request, lesson_id):
 @require_POST
 def waitlist(request):
     learner = get_object_or_404(Learner, user=request.user)
+    from office.services import learner_enrolments
+    active = [row for row in learner_enrolments(learner) if not row["course_exit"]]
     day = _parse_date(request.POST.get("day"))
     today = timezone.localdate()
     if request.POST.get("action") == "leave":
         WaitEntry.objects.filter(learner=learner, day=day).delete()
     elif (day and today <= day <= today + timedelta(days=365)
-          and learner.stage == "enrolled" and not learner.course_exit):
-        if services._credit_totals(learner)["available"] <= 0:
+          and active and learner.course_exit != Learner.Exit.WITHDRAWN):
+        if not any(row["available"] > 0 for row in active):
             messages.warning(
                 request,
                 "You currently have 0 available credits. You will stay on the waitlist, but an offer can only be sent once a credit is available.",
@@ -550,6 +556,7 @@ def book(request):
             date=data["date"],
             start_time=data["start_time"],
             purpose=data.get("purpose") or Lesson.Purpose.PRACTICE,
+            course_code=data.get("course_code") or None,
             require_login=True,
         )
     except services.ScheduleError as exc:

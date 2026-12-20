@@ -218,9 +218,29 @@ def report_data(days):
     results = {}
     for learner_id, result in attempts:
         results.setdefault(learner_id, result)
-    paid = dict(Payment.objects.filter(status=Payment.Status.CONFIRMED, paid_on__range=(start, today))
-                .values("learner__course_code").annotate(total=Sum("amount_paise"))
-                .values_list("learner__course_code", "total"))
+    from office.revenue import allocate_payments_by_course
+
+    window_payments = list(
+        Payment.objects.filter(status=Payment.Status.CONFIRMED, paid_on__range=(start, today))
+        .select_related("learner")
+    )
+    paid = Counter()
+    if window_payments:
+        lids = {p.learner_id for p in window_payments}
+        all_charges = list(
+            Charge.objects.filter(
+                learner_id__in=lids, voided_at__isnull=True, charged_on__lte=today
+            ).select_related("learner")
+        )
+        prior = list(
+            Payment.objects.filter(
+                learner_id__in=lids, status=Payment.Status.CONFIRMED, paid_on__lt=start
+            ).select_related("learner")
+        )
+        window_ids = {p.pk for p in window_payments}
+        for payment, code, amount in allocate_payments_by_course(all_charges, prior + window_payments):
+            if payment.pk in window_ids:
+                paid[code] += amount
     minutes = Counter()
     pay_paise = Counter()
     rates = {

@@ -10,7 +10,8 @@
         {% include "core/portrait.html" with student=learner size="large" %}
         <div>
           <h1>{{ learner.name }}</h1>
-          {% if learner.course_exit %}<small>{{ learner.get_course_exit_display }} · Passport photo deleted</small>
+          {% if learner.course_exit == "withdrawn" %}<small>{{ learner.get_course_exit_display }} · Passport photo deleted</small>
+          {% elif learner.course_exit == "completed" and not has_active_enrolment %}<small>{{ learner.get_course_exit_display }} · Passport photo deleted</small>
           {% else %}<a href="{% url 'learn' learner.pk %}#documents">Add or replace photo</a>{% endif %}
         </div>
       </div>
@@ -46,7 +47,7 @@
     <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
     {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
     {% if is_admin and learner.stage == 'trial' and not learner.course_exit %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
-    {% if learner.stage == 'enrolled' and not learner.course_exit and learner.course_code == 'plus' and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
+    {% if learner.stage == 'enrolled' and learner.course_exit != 'withdrawn' and has_plus_enrolment and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
     {% if is_admin %}
       {% if learner.user_id %}Login · {{ learner.user.username }}{% if not learner.user.is_active %} · Pending activation{% endif %}{% endif %}
       {% if not learner.registration and learner.course_exit != "withdrawn" %}
@@ -106,6 +107,99 @@
       {% endif %}
     </div>
   </div>
+
+  {% if learner.stage == "enrolled" %}
+    <section class="panel" aria-labelledby="courses-enrol-heading">
+      <div class="office-header-row">
+        <div>
+          <h2 id="courses-enrol-heading" style="margin: 0;">Enrolled courses ({{ enrolments|length }})</h2>
+          <p class="office-meta">Each course tracks its own credits, lessons, and curriculum under this single account and mobile number.</p>
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top: .75rem;">
+        <table class="office-table">
+          <thead>
+            <tr>
+              <th scope="col">Course</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="office-num">Included + added</th>
+              <th scope="col" class="office-num">Reserved</th>
+              <th scope="col" class="office-num">Used</th>
+              <th scope="col" class="office-num">Available</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in enrolments %}
+              <tr>
+                <td>
+                  <strong>{{ item.label }}</strong>
+                  {% if item.is_primary %}<span class="badge office-badge-muted">Primary</span>{% endif %}
+                  {% if item.upgraded_from_code %}<div class="office-meta">Upgraded from Car Learner</div>{% endif %}
+                  {% if item.discount_paise %}<div class="office-meta">Combo discount applied: −{{ item.discount_paise|rupees }}</div>{% endif %}
+                </td>
+                <td><span class="badge{% if item.course_exit %} office-badge-muted{% endif %}">{% if item.course_exit == 'completed' %}Completed{% elif item.course_exit == 'withdrawn' %}Withdrawn{% else %}Active{% endif %}</span></td>
+                <td class="office-num">{{ item.included }} + {{ item.added }}</td>
+                <td class="office-num">{{ item.reserved }}</td>
+                <td class="office-num">{{ item.used }}</td>
+                <td class="office-num"><strong>{{ item.available }}</strong></td>
+                <td>
+                  <div class="office-actions">
+                    {% if item.course_exit != 'withdrawn' %}
+                      <a class="btn office-btn-secondary office-btn-sm" href="{% url 'slots' learner.pk %}?course={{ item.course_code }}">Find times</a>
+                      <a class="btn office-btn-secondary office-btn-sm" href="{% url 'lesson_card' learner.pk %}?course={{ item.course_code }}">Lesson card</a>
+                    {% endif %}
+                    {% if is_admin and item.upgrade_quote %}
+                      <form method="post" action="{% url 'office:upgrade_course' learner.pk %}">
+                        {% csrf_token %}
+                        {% if item.enrolment_id %}<input type="hidden" name="enrolment_id" value="{{ item.enrolment_id }}">{% endif %}
+                        <input type="hidden" name="request_key" value="{{ upgrade_request_key }}">
+                        <button class="btn office-btn-sm" type="submit">Upgrade to Car + Licence{% if item.upgrade_quote.diff_paise %} (+{{ item.upgrade_quote.diff_paise|rupees }}){% endif %}</button>
+                      </form>
+                    {% endif %}
+                    {% if is_admin and not item.is_primary and item.course_exit != 'withdrawn' and item.enrolment_id %}
+                      <details>
+                        <summary class="office-meta">Drop / close</summary>
+                        <form method="post" action="{% url 'office:close_enrolment' learner.pk item.enrolment_id %}" class="office-cb-actions">
+                          {% csrf_token %}
+                          <select name="reason" required>
+                            <option value="withdrawn">Drop course</option>
+                            <option value="completed">Mark completed</option>
+                          </select>
+                          <label class="office-meta"><input type="checkbox" name="confirm" value="yes" required> Confirm</label>
+                          <button class="btn office-btn-danger office-btn-sm" type="submit">Close</button>
+                        </form>
+                      </details>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if is_admin and add_course_options %}
+        <hr>
+        <h3>Add another course</h3>
+        <p class="office-meta">Enrol {{ learner.name }} in an additional course (for example, add 4-Wheeler after Two-Wheeler) without creating a duplicate login.</p>
+        <form class="office-form" method="post" action="{% url 'office:enrol_course' learner.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="request_key" value="{{ add_course_request_key }}">
+          <div class="office-actions" style="flex-wrap: wrap; align-items: end;">
+            <div class="office-field" style="min-width: 18rem;">
+              <label for="add-course-select">Course to add</label>
+              <select id="add-course-select" name="course_code" required>
+                {% for opt in add_course_options %}
+                  <option value="{{ opt.course_code }}">{{ opt.label }} — {{ opt.net_price_paise|rupees }}{% if opt.combo_applied %} (was {{ opt.base_price_paise|rupees }}, combo −{{ opt.discount_paise|rupees }}){% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button class="btn" type="submit">Enrol in additional course</button>
+          </div>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
 
   {% if licence_status.warnings and licence.test_result != "pass" and not learner.course_exit %}
     <div class="office-alert-box warning" role="alert">
@@ -363,6 +457,21 @@
             <button class="btn office-btn-secondary" type="submit">Add charge &amp; 1 credit</button>
           </div>
         </form>
+        <script>
+          (function () {
+            const form = document.querySelector('form[action$="/extras/"]');
+            if (!form) return;
+            const courseSel = form.querySelector('select[name="course_code"]');
+            const kindSel = form.querySelector('select[name="kind"]');
+            if (!courseSel || !kindSel) return;
+            const syncKind = () => {
+              const want = courseSel.value === "refresh" ? "refresher" : "extra";
+              if ([...kindSel.options].some((o) => o.value === want)) kindSel.value = want;
+            };
+            courseSel.addEventListener("change", syncKind);
+            syncKind();
+          })();
+        </script>
       {% endif %}
     </section>
 

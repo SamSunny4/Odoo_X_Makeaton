@@ -38,14 +38,25 @@ class BookingForm(forms.Form):
     learner = _LearnerChoiceField(
         queryset=Learner.objects.filter(
             Q(stage=Learner.Stage.ENROLLED) | Q(stage=Learner.Stage.TRIAL),
-            course_exit="",
-        ).order_by("name")
+            Q(course_exit="") | Q(course_exit=Learner.Exit.COMPLETED, enrolments__is_primary=False, enrolments__course_exit=""),
+        ).distinct().order_by("name")
     )
     purpose = forms.ChoiceField(
         choices=Lesson.Purpose.choices,
         initial=Lesson.Purpose.PRACTICE,
         required=False,
         label="Lesson type",
+    )
+    course_code = forms.ChoiceField(
+        choices=[
+            ("", "Auto-match vehicle"),
+            ("two", "Two-Wheeler"),
+            ("car", "Car Learner"),
+            ("plus", "Car + Licence"),
+            ("refresh", "Refresher"),
+        ],
+        required=False,
+        label="Course (multi-course)",
     )
     instructor = _InstructorChoiceField(
         queryset=Instructor.objects.select_related("profile", "user").order_by("code")
