@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.models import Group, User
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -40,6 +41,39 @@ def _phone(user, role):
         return student_phone(user.instructor.profile.phone)
     if role == "learner":
         return student_phone(user.learner.phone)
+
+
+def phone_owner_conflict(raw_phone, *, exclude_learner_id=None, exclude_instructor_id=None, exclude_user_id=None):
+    """Return an error message if a normalized 10-digit mobile already belongs to another user/account."""
+    phone = student_phone(raw_phone or "")
+    if not phone:
+        return None
+    from timetable.models import InstructorProfile
+
+    profiles = InstructorProfile.objects.exclude(phone="")
+    if exclude_instructor_id is not None:
+        profiles = profiles.exclude(instructor_id=exclude_instructor_id)
+    if exclude_user_id is not None:
+        profiles = profiles.exclude(instructor__user_id=exclude_user_id)
+    if any(student_phone(other) == phone for other in profiles.values_list("phone", flat=True)):
+        return "This number is already assigned to another instructor."
+
+    learners = Learner.objects.filter(Q(user__isnull=False) | Q(registration__isnull=False))
+    if exclude_learner_id is not None:
+        learners = learners.exclude(pk=exclude_learner_id)
+    if exclude_user_id is not None:
+        learners = learners.exclude(user_id=exclude_user_id)
+    if any((student_phone(other) or other.strip()) == phone for other in learners.values_list("phone", flat=True)):
+        return "This mobile number is already assigned to another user account."
+
+    users = User.objects.all()
+    if exclude_user_id is not None:
+        users = users.exclude(pk=exclude_user_id)
+    if users.filter(username=phone).exists() or any(
+        student_phone(username) == phone for username in users.values_list("username", flat=True)
+    ):
+        return "This mobile number is already assigned to another user account."
+    return None
 
 
 def _digest(user, phone, code):
@@ -118,6 +152,16 @@ def invite(request, person):
     if error:
         _record_invite_failure(person, coach, error, now)
         messages.warning(request, f"Invitation unavailable. {error}")
+        return
+    conflict = phone_owner_conflict(
+        phone,
+        exclude_learner_id=None if coach else person.pk,
+        exclude_instructor_id=person.pk if coach else None,
+        exclude_user_id=person.user_id,
+    )
+    if conflict:
+        _record_invite_failure(person, coach, conflict, now)
+        messages.error(request, conflict)
         return
     username = f"coach_{person.code.lower()}" if coach else f"student_{person.pk}"
     if not person.user_id:

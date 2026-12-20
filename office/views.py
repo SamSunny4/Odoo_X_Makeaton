@@ -11,7 +11,7 @@ from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.models import Group, User
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.db.models import Q
@@ -22,6 +22,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from academy.portraits import save_photo
 from chatbox.assistant import FALLBACK_REPLY, reply_to_message
+from core.access import phone_owner_conflict
 from core.courses import COURSES
 from .pricing import credit_accounts, free_cancel_hours, get_courses, get_fee_settings
 from core.forms import student_phone
@@ -172,10 +173,35 @@ def _detail_context(
             ).count(),
             "family_share": FamilyAccess.objects.filter(learner=learner, expires__gt=now).exists(),
         }
+        normalized_phone = student_phone(learner.phone)
+        from timetable.models import InstructorProfile
+        if normalized_phone:
+            phone_matches = [
+                other for other in Learner.objects.exclude(pk=learner.pk).order_by("name", "pk")
+                if (student_phone(other.phone) or other.phone.strip()) == normalized_phone
+            ]
+            instructor_phone_matches = [
+                prof.instructor for prof in InstructorProfile.objects.select_related("instructor").exclude(phone="")
+                if student_phone(prof.phone) == normalized_phone
+            ]
+        else:
+            phone_matches = list(Learner.objects.filter(phone=learner.phone).exclude(pk=learner.pk))
+            instructor_phone_matches = []
+        upcoming_lessons = list(
+            Lesson.objects.filter(
+                learner=learner,
+                status__in=("booked", "needs_reschedule"),
+                end__gt=now,
+            )
+            .select_related("instructor", "vehicle")
+            .order_by("start", "pk")[:12]
+        )
         context.update(
             {
                 "closure_preview": closure_preview,
-                "phone_matches": Learner.objects.filter(phone=learner.phone).exclude(pk=learner.pk),
+                "phone_matches": phone_matches,
+                "instructor_phone_matches": instructor_phone_matches,
+                "upcoming_lessons": upcoming_lessons,
                 "intake_form": intake_form
                 or IntakeUpdateForm(
                     enrolled=(learner.stage == Learner.Stage.ENROLLED),
@@ -189,6 +215,7 @@ def _detail_context(
                         "pickup": learner.pickup,
                         "pickup_minutes": learner.pickup_minutes,
                         "instructor_preference": learner.instructor_preference,
+                        "preferred_instructor": learner.preferred_instructor_id,
                     },
                 ),
                 "licence_form": licence_form or LicenceRecordForm(instance=licence),
@@ -275,9 +302,7 @@ def register(request):
 
 
 def _taken(phone):
-    return User.objects.filter(username=phone).exists() or Learner.objects.filter(
-        phone=phone
-    ).filter(Q(user__isnull=False) | Q(registration__isnull=False)).exists()
+    return phone_owner_conflict(phone) is not None
 
 
 def _discard_flow(request):
@@ -329,7 +354,11 @@ def _student(phone):
 def _create_registration(data, photo, enquiry_id=None):
     if _taken(data["phone"]) or SchoolRegistration.objects.filter(request_key=data["request_key"]).exists():
         return None
-    user = User.objects.create_user(username=data["phone"], password=None)
+    try:
+        with transaction.atomic():
+            user = User.objects.create_user(username=data["phone"], password=None)
+    except IntegrityError:
+        return None
     user.groups.add(Group.objects.get_or_create(name="learner")[0])
     # Reuse only this browser's own unconverted request after phone verification.
     # Never attach a walk-in, an enrolled account or another family's record by phone.
@@ -987,8 +1016,7 @@ def intake_update(request, learner_id):
         )
 
     try:
-        update_intake(
-            learner.pk,
+        intake_kwargs = dict(
             has_ll=form.cleaned_data["has_ll"],
             preferred_time=form.cleaned_data["preferred_time"],
             pickup=form.cleaned_data["pickup"],
@@ -999,8 +1027,17 @@ def intake_update(request, learner_id):
             phone=form.cleaned_data.get("phone") or None,
             source=form.cleaned_data.get("source") or None,
         )
+        if "preferred_instructor" in request.POST:
+            intake_kwargs["preferred_instructor"] = form.cleaned_data.get("preferred_instructor")
+        update_intake(learner.pk, **intake_kwargs)
     except ValidationError as exc:
-        form.add_error("course_code", exc.messages[0])
+        if hasattr(exc, "error_dict"):
+            for field_name, errors in exc.error_dict.items():
+                target = field_name if field_name in form.fields else None
+                for error in errors:
+                    form.add_error(target, error)
+        else:
+            form.add_error("course_code", exc.messages[0])
         return render(
             request,
             "office/detail.html",

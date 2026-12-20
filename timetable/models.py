@@ -452,6 +452,15 @@ class InstructorProfile(models.Model):
     )
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["phone"],
+                condition=~Q(phone=""),
+                name="timetable_unique_instructor_phone",
+            ),
+        ]
+
     def __str__(self):
         return f"Profile · {self.instructor.code}"
 

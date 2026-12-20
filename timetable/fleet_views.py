@@ -33,7 +33,7 @@ from .fleet_forms import (
     VehicleCreateForm,
     VehicleProfileForm,
 )
-from .forms import OutageForm
+from .forms import LeaveForm, OutageForm
 from .models import (
     InstructorLeave,
     InstructorProfile,
@@ -249,6 +249,7 @@ def _instructor_detail_context(instructor, *, form=None):
         "open_outcomes": open_outcomes,
         "compliance": compliance,
         "form": form or InstructorDetailForm(initial=_instructor_initial(instructor, profile)),
+        "leave_form": LeaveForm(initial={"instructor": instructor.pk, "date": today}),
         "leaves": leaves,
         "upcoming": upcoming,
         "today": today,

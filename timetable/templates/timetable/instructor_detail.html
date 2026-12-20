@@ -17,6 +17,7 @@
       </p>
     </div>
     <div class="fleet-actions">
+      <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}?instructor={{ instructor.pk }}">View timetable</a>
       <a class="btn fleet-btn-secondary" href="{% url 'timetable:instructors' %}">All instructors</a>
       <a class="btn fleet-btn-secondary" href="{% url 'timetable:day' %}">Daily timetable</a>
     </div>
@@ -166,7 +167,26 @@
         {% else %}
           <p class="fleet-meta">No upcoming leave days marked.</p>
         {% endif %}
-        <p class="fleet-meta" style="margin-top: .65rem;">To mark or review leave affecting lessons, use the <a href="{% url 'timetable:day' %}">Daily timetable</a>.</p>
+        <hr class="fleet-hr">
+        <form class="fleet-form" method="post" action="{% url 'timetable:leave' %}">
+          {% csrf_token %}
+          <input type="hidden" name="instructor" value="{{ instructor.pk }}">
+          <input type="hidden" name="next" value="instructor">
+          <div class="fleet-form-grid">
+            <div class="fleet-field">
+              <label for="{{ leave_form.date.id_for_label }}">Mark leave date</label>
+              {{ leave_form.date }}
+            </div>
+            <div class="fleet-field">
+              <label for="{{ leave_form.reason.id_for_label }}">Reason (optional)</label>
+              {{ leave_form.reason }}
+            </div>
+          </div>
+          <div class="fleet-actions">
+            <button class="btn fleet-btn-secondary fleet-btn-sm" type="submit">Mark leave</button>
+          </div>
+        </form>
+        <p class="fleet-meta" style="margin-top: .65rem;">To review pending requests from all instructors, open <a href="{% url 'timetable:leave_requests' %}">Leave requests</a>.</p>
       </section>
 
       <section class="panel" aria-labelledby="inst-upcoming-heading">
@@ -185,8 +205,8 @@
               <tbody>
                 {% for lesson in upcoming %}
                   <tr>
-                    <td>{{ lesson.start|date:"d M, H:i" }}</td>
-                    <td>{{ lesson.learner.name }}</td>
+                    <td><a href="{% url 'timetable:day' %}?date={{ lesson.start|date:'Y-m-d' }}&amp;instructor={{ instructor.pk }}#lesson-{{ lesson.pk }}">{{ lesson.start|date:"d M, H:i" }}</a></td>
+                    <td><a href="{% url 'office:detail' lesson.learner_id %}">{{ lesson.learner.name }}</a></td>
                     <td><a href="{% url 'timetable:vehicle_detail' lesson.vehicle_id %}">{{ lesson.vehicle.code }}</a></td>
                     <td><span class="badge{% if lesson.status == 'needs_reschedule' %} warning{% endif %}">{{ lesson.get_status_display }}</span></td>
                   </tr>

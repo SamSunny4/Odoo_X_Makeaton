@@ -168,8 +168,8 @@ def day(request):
         context.update(
             {
                 "lessons": lessons.order_by("start", "pk"),
-                "instructors": Instructor.objects.order_by("code"),
-                "vehicles": Vehicle.objects.order_by("code"),
+                "instructors": Instructor.objects.select_related("profile", "user").order_by("code"),
+                "vehicles": Vehicle.objects.select_related("profile").order_by("code"),
                 "statuses": Lesson.Status.choices,
                 "book_form": BookingForm(initial={"date": selected_date}),
                 "leave_form": LeaveForm(initial={"date": selected_date}),
@@ -549,6 +549,7 @@ def book(request):
             vehicle_id=data["vehicle"].pk,
             date=data["date"],
             start_time=data["start_time"],
+            purpose=data.get("purpose") or Lesson.Purpose.PRACTICE,
             require_login=True,
         )
     except services.ScheduleError as exc:
@@ -567,6 +568,7 @@ def move(request, lesson_id):
         _flash_form_errors(request, form)
         return _back_to_day(request)
     data = form.cleaned_data
+    apply_now = request.POST.get("apply_now") == "yes"
     try:
         services.move_lesson(
             actor=request.user,
@@ -575,14 +577,18 @@ def move(request, lesson_id):
             vehicle_id=data["vehicle"].pk,
             date=data["date"],
             start_time=data["start_time"],
-            propose=True,
+            propose=not apply_now,
+            confirmed=apply_now,
             expected_version=_require_version(request),
             require_login=True,
         )
     except services.ScheduleError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Move proposed. The original slot stays confirmed until the learner accepts.")
+        if apply_now:
+            messages.success(request, "Lesson moved and confirmed.")
+        else:
+            messages.success(request, "Move proposed. The original slot stays confirmed until the learner accepts.")
     return _back_to_day(request)
 
 
@@ -655,6 +661,10 @@ def resolve(request, lesson_id):
 def _leave_return(request):
     if request.POST.get("next") == "leave_requests":
         return redirect("timetable:leave_requests")
+    if request.POST.get("next") == "instructor":
+        raw_id = request.POST.get("instructor", "")
+        if raw_id.isdecimal() and len(raw_id) <= 18:
+            return redirect("timetable:instructor_detail", instructor_id=int(raw_id))
     return _back_to_day(request)
 
 

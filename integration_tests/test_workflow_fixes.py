@@ -467,3 +467,132 @@ class WorkflowLoopholeFixTests(TestCase):
         self.client.post(reverse("timetable:instructor_confirm_delivery", args=[no_login.pk]))
         self.assertIsNotNone(AccountAccess.objects.get(user=no_login.user).delivered_at)
 
+    def test_admin_scheduling_controls(self):
+        from timetable.models import InstructorLeave
+
+        # 1. Admin sees and can filter by instructor on slots finder for practice lessons.
+        slot_page = self.client.get(
+            reverse("slots", args=[self.learner.pk]) + f"?day={self.day.isoformat()}&coach={self.i02.pk}"
+        )
+        self.assertEqual(slot_page.status_code, 200)
+        self.assertContains(slot_page, 'name="coach"')
+        self.assertEqual(slot_page.context["preferred"], self.i02)
+        self.learner.refresh_from_db()
+        self.assertIsNone(self.learner.preferred_instructor_id)
+
+        # 2. Admin can book a trial lesson from timetable:book using purpose=trial.
+        trial_learner = Learner.objects.create(
+            name="Trial Direct", phone="0000006611", stage="trial", course_code="car"
+        )
+        book_resp = self.client.post(
+            reverse("timetable:book"),
+            {
+                "learner": trial_learner.pk,
+                "purpose": "trial",
+                "instructor": self.i01.pk,
+                "vehicle": self.car01.pk,
+                "date": self.day.isoformat(),
+                "start_time": "08:00",
+                "return_date": self.day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(book_resp, "Lesson booked")
+        trial_lesson = Lesson.objects.get(learner=trial_learner, purpose="trial")
+        self.assertEqual(trial_lesson.instructor, self.i01)
+
+        # 3. Admin can apply a move immediately with apply_now=yes (no stuck pending confirmation).
+        lesson = services.create_lesson(
+            learner_id=self.learner.pk, instructor_id=self.i01.pk, vehicle_id=self.car01.pk,
+            date=self.day, start_time=time(9, 0), require_login=True,
+        )
+        move_resp = self.client.post(
+            reverse("timetable:move", args=[lesson.pk]),
+            {
+                "instructor": self.i02.pk,
+                "vehicle": self.car02.pk,
+                "date": self.day.isoformat(),
+                "start_time": "10:00",
+                "apply_now": "yes",
+                "version": lesson.updated_at.isoformat(),
+                "return_date": self.day.isoformat(),
+            },
+            follow=True,
+        )
+        self.assertContains(move_resp, "moved and confirmed")
+        lesson.refresh_from_db()
+        self.assertFalse(lesson.change_pending)
+        self.assertEqual(lesson.instructor, self.i02)
+        self.assertEqual(lesson.vehicle, self.car02)
+        self.assertEqual(timezone.localtime(lesson.start).time(), time(10, 0))
+
+        # 4. Admin can apply a move immediately from slots?move=... with apply_now=yes.
+        slot_move_url = (
+            reverse("slots", args=[self.learner.pk])
+            + f"?move={lesson.pk}&day={self.day.isoformat()}&after=11:00"
+        )
+        slot_move_get = self.client.get(slot_move_url)
+        self.assertContains(slot_move_get, 'name="apply_now"')
+        opt = slot_move_get.context["options"][0]
+        self.client.post(slot_move_url, {
+            "version": lesson.updated_at.isoformat(),
+            "choice": f"{opt['start']:%H%M}-{opt['coach'].pk}-{opt['car'].pk}",
+            "apply_now": "yes",
+        })
+        lesson.refresh_from_db()
+        self.assertFalse(lesson.change_pending)
+        self.assertEqual(lesson.start, opt["start"])
+
+        # 5. Admin can set preferred_instructor on learner record; partial POST preserves it.
+        intake_url = reverse("office:intake_update", args=[self.learner.pk])
+        self.client.post(intake_url, {
+            "preferred_instructor": self.i02.pk,
+            "course_code": self.learner.course_code,
+            "preferred_time": "Morning",
+            "pickup": "",
+            "instructor_preference": "",
+        })
+        self.learner.refresh_from_db()
+        self.assertEqual(self.learner.preferred_instructor, self.i02)
+        self.client.post(intake_url, {
+            "course_code": self.learner.course_code,
+            "preferred_time": "Afternoon",
+            "pickup": "",
+            "instructor_preference": "",
+        })
+        self.learner.refresh_from_db()
+        self.assertEqual(self.learner.preferred_instructor, self.i02)
+
+        # Learner detail page shows upcoming lessons and Reschedule link.
+        detail_page = self.client.get(reverse("office:detail", args=[self.learner.pk]))
+        self.assertContains(detail_page, "Upcoming lessons (1)")
+        self.assertContains(detail_page, f"?move={lesson.pk}")
+
+        # 6. Admin can mark instructor leave directly from instructor_detail.
+        inst_url = reverse("timetable:instructor_detail", args=[self.i01.pk])
+        inst_page = self.client.get(inst_url)
+        self.assertContains(inst_page, f"?instructor={self.i01.pk}")
+        leave_resp = self.client.post(reverse("timetable:leave"), {
+            "instructor": self.i01.pk,
+            "date": self.day.isoformat(),
+            "reason": "Personal",
+            "next": "instructor",
+        })
+        self.assertRedirects(leave_resp, inst_url)
+        self.assertTrue(InstructorLeave.objects.filter(instructor=self.i01, date=self.day).exists())
+        trial_lesson.refresh_from_db()
+        self.assertEqual(trial_lesson.status, Lesson.Status.NEEDS_RESCHEDULE)
+
+        # 7. Admin sees Withdraw proposal button in recovery panel on day.html.
+        propose_resp = self.client.post(reverse("timetable:move", args=[lesson.pk]), {
+            "instructor": self.i02.pk,
+            "vehicle": self.car02.pk,
+            "date": (self.day + timedelta(days=1)).isoformat(),
+            "start_time": "10:00",
+            "version": lesson.updated_at.isoformat(),
+            "return_date": self.day.isoformat(),
+        })
+        self.assertEqual(propose_resp.status_code, 302)
+        day_page = self.client.get(reverse("timetable:day"), {"date": (self.day + timedelta(days=1)).isoformat()})
+        self.assertContains(day_page, "Withdraw proposal")
+

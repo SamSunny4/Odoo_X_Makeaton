@@ -77,9 +77,10 @@
       </form>
     </details>
   {% endif %}
-  {% if is_admin and phone_matches %}
-    <p class="panel">Check records sharing this phone before enrolment.
+  {% if is_admin and phone_matches or is_admin and instructor_phone_matches %}
+    <p class="panel warning" role="alert">Check records sharing this mobile number before enrolling or issuing a login (one mobile number cannot have two user accounts).
       {% for match in phone_matches %}<a href="{% url 'office:detail' match.pk %}">{{ match.name }} ({{ match.get_stage_display }})</a> {% endfor %}
+      {% for coach in instructor_phone_matches %}<a href="{% url 'timetable:instructor_detail' coach.pk %}">Instructor {{ coach.code }} · {{ coach.name }}</a> {% endfor %}
     </p>
   {% endif %}
   <div class="grid">
@@ -250,6 +251,52 @@
       {% endif %}
     </section>
   </div>
+
+  {% if is_admin %}
+    <section class="panel" aria-labelledby="upcoming-lessons-heading">
+      <div class="office-header-row">
+        <h2 id="upcoming-lessons-heading" style="margin: 0;">Upcoming lessons ({{ upcoming_lessons|length }})</h2>
+        <div class="office-actions">
+          {% if learner.stage == 'enrolled' and not learner.course_exit %}
+            <a class="btn office-btn-secondary office-btn-sm" href="{% url 'slots' learner.pk %}">Find lesson times</a>
+          {% elif learner.stage == 'trial' and not learner.course_exit %}
+            <a class="btn office-btn-secondary office-btn-sm" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>
+          {% endif %}
+          <a class="btn office-btn-secondary office-btn-sm" href="{% url 'timetable:day' %}">Open timetable</a>
+        </div>
+      </div>
+      {% if upcoming_lessons %}
+        <div class="table-wrap" style="margin-top: .75rem;">
+          <table class="office-table">
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Type</th>
+                <th scope="col">Instructor</th>
+                <th scope="col">Vehicle</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for lesson in upcoming_lessons %}
+                <tr>
+                  <td><a href="{% url 'timetable:day' %}?date={{ lesson.start|date:'Y-m-d' }}#lesson-{{ lesson.pk }}">{{ lesson.start|date:"D d M, H:i" }}–{{ lesson.end|date:"H:i" }}</a></td>
+                  <td>{{ lesson.get_purpose_display }}</td>
+                  <td><a href="{% url 'timetable:instructor_detail' lesson.instructor_id %}">{{ lesson.instructor.code }} · {{ lesson.instructor.name }}</a></td>
+                  <td><a href="{% url 'timetable:vehicle_detail' lesson.vehicle_id %}">{{ lesson.vehicle.code }}</a></td>
+                  <td><span class="badge{% if lesson.status == 'needs_reschedule' or lesson.change_pending %} warning{% endif %}">{% if lesson.change_pending %}Awaiting confirmation{% else %}{{ lesson.get_status_display }}{% endif %}</span></td>
+                  <td><a class="btn office-btn-secondary office-btn-sm" href="{% url 'slots' learner.pk %}?move={{ lesson.pk }}">Reschedule</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="office-meta" style="margin-top: .5rem;">No upcoming lessons scheduled.</p>
+      {% endif %}
+    </section>
+  {% endif %}
 
   <div class="office-split">
     <section class="panel" aria-labelledby="charges-heading">

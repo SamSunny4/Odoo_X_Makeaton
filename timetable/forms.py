@@ -1,17 +1,58 @@
 from django import forms
+from django.db.models import Q
 from django.utils import timezone
 
 from core.models import Instructor, Learner, Vehicle
 
+from .models import Lesson
+
+
+class _LearnerChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        if obj.stage == Learner.Stage.TRIAL:
+            return f"{obj.name} (Trial)"
+        return obj.name
+
+
+class _InstructorChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        tags = []
+        profile = getattr(obj, "profile", None)
+        user = getattr(obj, "user", None)
+        if not profile or not profile.active:
+            tags.append("inactive")
+        elif not (user and user.is_active and user.has_usable_password()):
+            tags.append("no login")
+        suffix = f" ({', '.join(tags)})" if tags else ""
+        return f"{obj.code} · {obj.name}{suffix}"
+
+
+class _VehicleChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        profile = getattr(obj, "profile", None)
+        suffix = " (inactive)" if (profile and not profile.active) else ""
+        return f"{obj.code} · {obj.get_kind_display()}{suffix}"
+
 
 class BookingForm(forms.Form):
-    learner = forms.ModelChoiceField(
+    learner = _LearnerChoiceField(
         queryset=Learner.objects.filter(
-            stage=Learner.Stage.ENROLLED, course_exit=""
+            Q(stage=Learner.Stage.ENROLLED) | Q(stage=Learner.Stage.TRIAL),
+            course_exit="",
         ).order_by("name")
     )
-    instructor = forms.ModelChoiceField(queryset=Instructor.objects.order_by("code"))
-    vehicle = forms.ModelChoiceField(queryset=Vehicle.objects.order_by("code"))
+    purpose = forms.ChoiceField(
+        choices=Lesson.Purpose.choices,
+        initial=Lesson.Purpose.PRACTICE,
+        required=False,
+        label="Lesson type",
+    )
+    instructor = _InstructorChoiceField(
+        queryset=Instructor.objects.select_related("profile", "user").order_by("code")
+    )
+    vehicle = _VehicleChoiceField(
+        queryset=Vehicle.objects.select_related("profile").order_by("code")
+    )
     date = forms.DateField(
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
     )
@@ -21,8 +62,12 @@ class BookingForm(forms.Form):
 
 
 class MoveForm(forms.Form):
-    instructor = forms.ModelChoiceField(queryset=Instructor.objects.order_by("code"))
-    vehicle = forms.ModelChoiceField(queryset=Vehicle.objects.order_by("code"))
+    instructor = _InstructorChoiceField(
+        queryset=Instructor.objects.select_related("profile", "user").order_by("code")
+    )
+    vehicle = _VehicleChoiceField(
+        queryset=Vehicle.objects.select_related("profile").order_by("code")
+    )
     date = forms.DateField()
     start_time = forms.TimeField()
 
@@ -55,8 +100,12 @@ class OutageForm(forms.Form):
 class ResolveForm(forms.Form):
     date = forms.DateField(required=False)
     start_time = forms.TimeField(required=False)
-    vehicle = forms.ModelChoiceField(queryset=Vehicle.objects.order_by("code"))
-    instructor = forms.ModelChoiceField(queryset=Instructor.objects.order_by("code"))
+    vehicle = _VehicleChoiceField(
+        queryset=Vehicle.objects.select_related("profile").order_by("code")
+    )
+    instructor = _InstructorChoiceField(
+        queryset=Instructor.objects.select_related("profile", "user").order_by("code")
+    )
 
 
 class ReleaseForm(forms.Form):

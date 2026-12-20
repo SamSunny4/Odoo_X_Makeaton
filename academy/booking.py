@@ -203,13 +203,12 @@ def slots(request, pk):
     instructors = []
     preferred = None
     selection = ""
-    if not admin or purpose == "test":
-        instructors = s.instructor_choices(person)
-        selection = data.get("coach", str(person.preferred_instructor_id or ""))
-        preferred = next((i for i in instructors if str(i.pk) == selection), None)
-        if preferred is None and selection and selection == str(person.preferred_instructor_id):
-            preferred = person.preferred_instructor
-            instructors.append(preferred)
+    instructors = s.instructor_choices(person)
+    selection = data.get("coach", str(person.preferred_instructor_id or ""))
+    preferred = next((i for i in instructors if str(i.pk) == selection), None)
+    if preferred is None and selection and selection == str(person.preferred_instructor_id):
+        preferred = person.preferred_instructor
+        instructors.append(preferred)
     try:
         if data.get("day"):
             day = today.fromisoformat(data["day"])
@@ -252,8 +251,9 @@ def slots(request, pk):
                     current = get_object_or_404(Lesson, pk=original.pk, learner=person)
                     if current.status != original.status or current.updated_at.isoformat() != request.POST.get("version"):
                         raise s.ScheduleError("The original lesson changed. Refresh the schedule.")
+                    apply_now = admin and current.status == "booked" and request.POST.get("apply_now") == "yes"
                     action = s.move_lesson if current.status == "booked" else s.resolve_disruption
-                    extra = {"propose": True} if admin and current.status == "booked" else {}
+                    extra = {"propose": not apply_now, "confirmed": apply_now} if admin and current.status == "booked" else {}
                     updated = action(
                         lesson_id=current.pk,
                         actor=request.user,
@@ -270,7 +270,13 @@ def slots(request, pk):
                     # Remember the learner's selection, even when they book a substitute.
                     person.preferred_instructor = preferred
                     person.save(update_fields=["preferred_instructor"])
-            messages.success(request, f"{selected['coach'].name} · {selected['car'].code} confirmed for {day:%d %b %Y} at {selected['start']:%H:%M}.")
+            if admin and original and original.status == "booked" and request.POST.get("apply_now") != "yes":
+                messages.success(
+                    request,
+                    f"Move proposed with {selected['coach'].name} · {selected['car'].code} for {day:%d %b %Y} at {selected['start']:%H:%M}. Original booking stays confirmed until the learner accepts.",
+                )
+            else:
+                messages.success(request, f"{selected['coach'].name} · {selected['car'].code} confirmed for {day:%d %b %Y} at {selected['start']:%H:%M}.")
             if admin:
                 return redirect(f"{reverse('timetable:day')}?date={day.isoformat()}&booked={updated.pk}")
             return redirect("timetable:day")

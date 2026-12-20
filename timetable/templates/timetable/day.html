@@ -79,15 +79,16 @@
                     <label>Start <input type="time" name="start_time" value="{{ lesson.start|date:'H:i' }}" required></label>
                     <label>Instructor
                       <select name="instructor">
-                        {% for item in instructors %}<option value="{{ item.pk }}" {% if item.pk == lesson.instructor_id %}selected{% endif %}>{{ item }}</option>{% endfor %}
+                        {% for item in instructors %}<option value="{{ item.pk }}" {% if item.pk == lesson.instructor_id %}selected{% endif %}>{{ item.code }} · {{ item.name }}{% if not item.profile or not item.profile.active %} (inactive){% elif not item.user or not item.user.is_active or not item.user.has_usable_password %} (no login){% endif %}</option>{% endfor %}
                       </select>
                     </label>
                     <label>Vehicle
                       <select name="vehicle">
-                        {% for item in vehicles %}<option value="{{ item.pk }}" {% if item.pk == lesson.vehicle_id %}selected{% endif %}>{{ item.code }}</option>{% endfor %}
+                        {% for item in vehicles %}<option value="{{ item.pk }}" {% if item.pk == lesson.vehicle_id %}selected{% endif %}>{{ item.code }} · {{ item.get_kind_display }}{% if item.profile and not item.profile.active %} (inactive){% endif %}</option>{% endfor %}
                       </select>
                     </label>
-                    <button class="btn" type="submit">Propose move</button>
+                    <label><input type="checkbox" name="apply_now" value="yes"> Apply immediately (learner already confirmed)</label>
+                    <button class="btn" type="submit">Move / propose</button>
                   </form>
                 </details>
                 {% if lesson.change_pending %}
@@ -131,6 +132,7 @@
 
 <section class="panel">
   <h2>Book a lesson</h2>
+  <p class="muted">Schedule a practice, trial, or RTO test slot directly. Need automatic free-slot suggestions? Open a <a href="{% url 'office:index' %}">learner record</a> and choose <strong>Find lesson times</strong>.</p>
   <form method="post" action="{% url 'timetable:book' %}" class="tt-fields">
     {% csrf_token %}
     <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
@@ -179,6 +181,14 @@
         <label><input type="checkbox" name="phone_consent" required> I spoke with this learner</label>
         <button class="btn" name="decision" value="accept">Record acceptance</button>
         <button class="btn secondary" name="decision" value="decline">Record decline</button>
+      </form>
+      {% endif %}
+      {% if item.start > now %}
+      <form method="post" action="{% url 'timetable:cancel' item.pk %}" class="tt-fields">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
+        <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+        <button class="btn secondary" type="submit">{% if item.has_proposal %}Withdraw proposal{% else %}Release offer (no charge){% endif %}</button>
       </form>
       {% endif %}
     </div>

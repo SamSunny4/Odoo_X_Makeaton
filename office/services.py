@@ -6,6 +6,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Q, Sum
 from django.utils import timezone
 
+from core.access import phone_owner_conflict
 from core.courses import COURSES
 from core.forms import student_phone
 from core.models import AccountAccess, Learner
@@ -162,6 +163,9 @@ def summary(user):
     return {"balance_paise": None, "expiry_alerts": None}
 
 
+_UNSET = object()
+
+
 def update_intake(
     learner_id,
     *,
@@ -174,6 +178,7 @@ def update_intake(
     name=None,
     phone=None,
     source=None,
+    preferred_instructor=_UNSET,
 ):
     with transaction.atomic():
         learner = Learner.objects.select_for_update().get(pk=learner_id)
@@ -190,10 +195,23 @@ def update_intake(
             normalized = student_phone(phone) or phone.strip()
             if normalized != learner.phone:
                 old_phone = learner.phone
+                same_digits = student_phone(old_phone) == student_phone(normalized)
+                if hasattr(learner, "registration") and not same_digits:
+                    raise ValidationError({
+                        "phone": "Phone number is the sign-in username for this registered account and cannot be changed here."
+                    })
+                if learner.user_id and not same_digits:
+                    conflict = phone_owner_conflict(
+                        normalized,
+                        exclude_learner_id=learner.pk,
+                        exclude_user_id=learner.user_id,
+                    )
+                    if conflict:
+                        raise ValidationError({"phone": conflict})
                 learner.phone = normalized
                 update_fields.append("phone")
                 if learner.user_id and not hasattr(learner, "registration"):
-                    if student_phone(old_phone) != student_phone(normalized):
+                    if not same_digits:
                         AccountAccess.objects.filter(user_id=learner.user_id).update(
                             digest="", expires=None, verified_phone=""
                         )
@@ -222,6 +240,9 @@ def update_intake(
         learner.preferred_time = preferred_time
         learner.pickup = pickup
         learner.instructor_preference = instructor_preference
+        if preferred_instructor is not _UNSET:
+            learner.preferred_instructor = preferred_instructor
+            update_fields.append("preferred_instructor")
         learner.save(update_fields=update_fields)
         return learner
 

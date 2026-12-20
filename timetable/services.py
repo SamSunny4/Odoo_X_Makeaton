@@ -363,8 +363,10 @@ def create_lesson(*, learner_id, instructor_id, vehicle_id, date, start_time, no
 @_busy_guard
 def move_lesson(
     *, lesson_id, instructor_id, vehicle_id, date, start_time, now=None, actor=None, propose=False,
-    expected_version=None, require_login=False,
+    confirmed=False, expected_version=None, require_login=False,
 ):
+    if confirmed and actor is not None and role_of(actor) != "admin":
+        raise PermissionDenied
     now = now or timezone.now()
     with transaction.atomic():
         try:
@@ -427,7 +429,7 @@ def move_lesson(
                 "vehicle": lesson.vehicle,
                 "learner_id": lesson.learner_id,
             }
-        lesson.change_pending = True
+        lesson.change_pending = not confirmed
         lesson.instructor = instructor
         lesson.vehicle = vehicle
         lesson.start = start
@@ -436,11 +438,11 @@ def move_lesson(
         lesson.proposed_end = None
         lesson.proposed_instructor = None
         lesson.proposed_vehicle = None
-        lesson.recovery_due = recovery.deadline(lesson, now)
+        lesson.recovery_due = None if confirmed else recovery.deadline(lesson, now)
         lesson.save()
         if lesson.purpose == "test":
             sync_test(lesson.learner, date)
-        recovery.log(lesson, "Lesson moved", actor, before)
+        recovery.log(lesson, "Lesson moved by office (confirmed)" if confirmed else "Lesson moved", actor, before)
         if vacated:
             recovery.fill_vacancy(vacated, now)
         return lesson

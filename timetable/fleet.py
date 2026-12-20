@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import Instructor, Vehicle
 from core.forms import student_phone
-from core.access import disable
+from core.access import disable, phone_owner_conflict
 
 from .models import InstructorLeave, InstructorProfile, Lesson, ServiceLog, VehicleOutage, VehicleProfile
 from .services import SCHOOL_CLOSE, SCHOOL_OPEN, ScheduleError, _local_bounds, vehicle_issue
@@ -691,9 +691,13 @@ def instructor_phone(raw, instructor=None):
         if raw:
             raise ScheduleError("Use a 10-digit mobile number for instructor access.")
         return ""
-    existing = InstructorProfile.objects.exclude(instructor=instructor).values_list("phone", flat=True)
-    if any(student_phone(other) == phone for other in existing):
-        raise ScheduleError("This number is already assigned to another instructor.")
+    conflict = phone_owner_conflict(
+        phone,
+        exclude_instructor_id=instructor.pk if instructor else None,
+        exclude_user_id=instructor.user_id if instructor else None,
+    )
+    if conflict:
+        raise ScheduleError(conflict)
     return phone
 
 
@@ -731,6 +735,8 @@ def create_instructor_with_profile(
                 updated_by=actor,
             )
     except IntegrityError as exc:
+        if "phone" in str(exc).lower():
+            raise ScheduleError("This number is already assigned to another instructor.") from exc
         raise ScheduleError(f"Instructor code {clean} already exists.") from exc
     return instructor, profile
 
@@ -788,7 +794,11 @@ def update_instructor_and_profile(*, instructor_id, data, now=None, actor=None):
         profile.traffic_rules_assessed = bool(data.get("traffic_rules_assessed"))
         profile.notes = _safe_text(data.get("notes"), field_name="notes", max_length=200)
         profile.updated_by = actor
-        profile.save()
+        try:
+            with transaction.atomic():
+                profile.save()
+        except IntegrityError as exc:
+            raise ScheduleError("This number is already assigned to another instructor.") from exc
         return instructor, profile
 
 

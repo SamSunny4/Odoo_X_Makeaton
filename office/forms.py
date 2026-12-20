@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.templatetags.core_money import rupees
 from .pricing import extra_lesson_paise, get_courses, refresher_lesson_paise
 from core.forms import student_phone
-from core.models import Learner
+from core.models import Instructor, Learner
 
 from .models import Callback, Charge, LicenceRecord, Payment, SchoolRegistration
 from .validators import (
@@ -198,6 +198,12 @@ class IntakeUpdateForm(forms.Form):
     )
     instructor_preference = forms.CharField(
         max_length=100, required=False, label="Instructor preference"
+    )
+    preferred_instructor = forms.ModelChoiceField(
+        queryset=Instructor.objects.order_by("name", "code"),
+        required=False,
+        empty_label="Any available instructor",
+        label="Preferred instructor",
     )
 
     def __init__(self, *args, enrolled=False, **kwargs):

@@ -8,14 +8,15 @@
   {% elif original %}<p>You’re booked for <strong>{{ original.start|date:"D, j M" }} at {{ original.start|time:"H:i" }}</strong> with {{ original.instructor.name }}. Your booking stays in place until you confirm a new time. Rescheduling uses the same credit.</p>
   {% else %}<p>Choose a time to reserve one lesson credit.</p>{% endif %}
   <a href="{% url 'timetable:day' %}">Back to my schedule</a>
+{% elif role == "admin" %}
+  <a href="{% url 'office:detail' person.pk %}">Learner record</a> · <a href="{% url 'timetable:day' %}?date={{ day|date:'Y-m-d' }}">Timetable</a>
 {% endif %}
 {% if purpose != 'practice' %}<p class="badge">No course credit used</p>{% endif %}</header>
 <form class="panel actions" method="get">
 <input type="hidden" name="purpose" value="{{ purpose }}">{% if original %}<input type="hidden" name="move" value="{{ original.pk }}">{% endif %}
 <label>{% if fixed_date %}Recorded test date{% else %}Date{% endif %}<input type="date" name="day" min="{{ today|date:'Y-m-d' }}" value="{{ day|date:'Y-m-d' }}" {% if fixed_date %}readonly{% endif %} required></label>
 <label>Earliest start time<input type="time" name="after" value="{{ after|time:'H:i' }}" required></label>
-{% if role == "learner" or purpose == "test" %}
-<label>Preferred instructor
+<label>{% if role == "admin" %}Instructor{% else %}Preferred instructor{% endif %}
   <select name="coach">
     <option value="">Any available instructor</option>
     {% for coach in instructors %}
@@ -23,7 +24,6 @@
     {% endfor %}
   </select>
 </label>
-{% endif %}
 {% if purpose == "test" %}
 <label>Test car
   <select name="car">
@@ -73,6 +73,9 @@
 {% elif role == "admin" %}<p>{% if option.matched %}Instructor preference matched · {% elif person.instructor_preference %}Check instructor preference · {% endif %}{{ option.previous }} previous lessons in this vehicle · {{ option.minutes }} min reserved that day</p>{% endif %}</div>
 {% if readiness and not readiness.ready and role == "learner" %}
 <label><input type="checkbox" required name="ack_readiness" value="yes"> I understand my training is incomplete and want to reserve the car anyway.</label>
+{% endif %}
+{% if role == "admin" and original and original.status == "booked" %}
+<label><input type="checkbox" name="apply_now" value="yes"> Apply immediately (learner already confirmed)</label>
 {% endif %}
 <button class="btn" name="choice" value="{{ option.start|date:'Hi' }}-{{ option.coach.pk }}-{{ option.car.pk }}">{% if purpose == "test" %}Reserve {{ option.car.code }} at{% else %}Confirm{% endif %} {{ option.start|date:"H:i" }}{% if fallback %} with {{ option.coach.name }}{% endif %}</button>
 </form>

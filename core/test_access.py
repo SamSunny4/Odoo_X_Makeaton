@@ -106,3 +106,127 @@ class AccessTests(TestCase):
         self.assertEqual(result.url, reverse("access_password"))
         self.assertTrue(self.browser.session["access_flow"]["verified"])
         self.assertEqual(firebase.call_count, 2)
+
+    def test_one_mobile_number_cannot_create_two_users(self):
+        from django.conf import settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from office.models import SchoolRegistration
+        from timetable.models import InstructorProfile
+        from core.access import phone_owner_conflict
+
+        # 1. Instructor phone blocks online student registration with same number (any format).
+        photo_bytes = (settings.BASE_DIR / "core" / "demo_portraits" / "01.jpg").read_bytes()
+        reg_url = reverse("office:register")
+        key = str(self.browser.get(reg_url).context["form"]["request_key"].value())
+        resp = self.browser.post(reg_url, {
+            "name": "Student Collision",
+            "phone": "+91 00000 07612",
+            "course_code": "car",
+            "state": "MH",
+            "gender": "male",
+            "has_ll": "yes",
+            "request_key": key,
+            "photo": SimpleUploadedFile("p.jpg", photo_bytes, content_type="image/jpeg"),
+        })
+        self.assertEqual(resp.status_code, 400)
+        self.assertContains(resp, "Cannot register this number again", status_code=400)
+        self.assertIsNotNone(phone_owner_conflict("+91 00000-07612"))
+
+        # 2. Instructor phone blocks inviting a walk-in learner sharing the same number.
+        dup_walkin = Learner.objects.create(name="Dup Walkin", phone="+91 00000 07612", course_code="car")
+        page = self.client.post(reverse("walkin", args=[dup_walkin.pk]), follow=True)
+        dup_walkin.refresh_from_db()
+        self.assertIsNone(dup_walkin.user_id)
+        self.assertContains(page, "already assigned to another instructor")
+
+        # 3. Registered student phone-username blocks instructor creation, walk-in invite, and phone edit.
+        student_phone = "0000008811"
+        student_user = User.objects.create_user(username=student_phone, password="pw")
+        student_user.groups.add(Group.objects.get_or_create(name="learner")[0])
+        registered = Learner.objects.create(user=student_user, name="Reg One", phone=student_phone, course_code="car")
+        SchoolRegistration.objects.create(learner=registered, state="MH", request_key="11111111-1111-1111-1111-111111111111")
+
+        bad_coach = self.client.post(reverse("timetable:instructor_create"), {
+            "code": "I22", "name": "Instructor 22", "shift_start": "06:00", "shift_end": "13:00",
+            "experience_years": 6, "teaches_car": "on", "phone": student_phone,
+        })
+        self.assertEqual(bad_coach.status_code, 400)
+        self.assertContains(bad_coach, "already assigned to another user account", status_code=400)
+        self.assertFalse(Instructor.objects.filter(code="I22").exists())
+
+        other_walkin = Learner.objects.create(name="Walkin Two", phone=student_phone, course_code="car")
+        invite_resp = self.client.post(reverse("walkin", args=[other_walkin.pk]), follow=True)
+        other_walkin.refresh_from_db()
+        self.assertIsNone(other_walkin.user_id)
+        self.assertContains(invite_resp, "already assigned to another user account")
+
+        # Changing registered learner's phone away from its username is rejected on the phone field.
+        edit_reg = self.client.post(reverse("office:intake_update", args=[registered.pk]), {
+            "phone": "0000008822", "course_code": "car", "preferred_time": "",
+            "pickup": "", "instructor_preference": "",
+        })
+        self.assertEqual(edit_reg.status_code, 400)
+        self.assertIn("phone", edit_reg.context["intake_form"].errors)
+        registered.refresh_from_db()
+        self.assertEqual(registered.phone, student_phone)
+
+        # 4. Walk-in learner with an account blocks a second walk-in, instructor update, and non-normalized registration.
+        first_walkin = Learner.objects.create(name="First Walkin", phone="+91 00000 09944", course_code="car")
+        self.client.post(reverse("walkin", args=[first_walkin.pk]))
+        first_walkin.refresh_from_db()
+        self.assertIsNotNone(first_walkin.user_id)
+
+        second_walkin = Learner.objects.create(name="Second Walkin", phone="0000009944", course_code="car")
+        self.client.post(reverse("walkin", args=[second_walkin.pk]))
+        second_walkin.refresh_from_db()
+        self.assertIsNone(second_walkin.user_id)
+
+        bad_coach_update = self.client.post(self.detail, {**self.fields, "phone": "0000009944", "active": "on"})
+        self.assertEqual(bad_coach_update.status_code, 400)
+        self.assertEqual(InstructorProfile.objects.get(instructor=self.coach).phone, self.phone)
+
+        # Updating a walk-in with a user to another user's phone is rejected.
+        bad_walkin_edit = self.client.post(reverse("office:intake_update", args=[first_walkin.pk]), {
+            "phone": student_phone, "course_code": "car", "preferred_time": "",
+            "pickup": "", "instructor_preference": "",
+        })
+        self.assertEqual(bad_walkin_edit.status_code, 400)
+        self.assertIn("phone", bad_walkin_edit.context["intake_form"].errors)
+
+        # Online registration using normalized version of first_walkin's phone is rejected.
+        key2 = str(self.browser.get(reg_url).context["form"]["request_key"].value())
+        dup_reg = self.browser.post(reg_url, {
+            "name": "Dup Reg",
+            "phone": "0000009944",
+            "course_code": "car",
+            "state": "MH",
+            "gender": "male",
+            "has_ll": "yes",
+            "request_key": key2,
+            "photo": SimpleUploadedFile("p.jpg", photo_bytes, content_type="image/jpeg"),
+        })
+        self.assertEqual(dup_reg.status_code, 400)
+        self.assertFalse(User.objects.filter(username="0000009944").exists())
+
+        # DB-level partial unique constraint also rejects duplicate non-empty instructor phone.
+        from django.db import IntegrityError, transaction
+        extra = Instructor.objects.create(code="I23", name="Instructor 23", shift_start="06:00", shift_end="13:00")
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                InstructorProfile.objects.create(instructor=extra, phone=self.phone)
+
+        # 5. Concurrent registration IntegrityError returns None cleanly instead of raising.
+        from unittest.mock import patch as mock_patch
+        from office.views import _create_registration
+        with mock_patch("office.views.User.objects.create_user", side_effect=IntegrityError("duplicate")):
+            result = _create_registration(
+                {"phone": "0000007777", "request_key": "22222222-2222-2222-2222-222222222222",
+                 "name": "Race", "course_code": "car", "state": "MH", "has_ll": "yes",
+                 "preferred_time": "", "pickup": "", "instructor_preference": ""},
+                None,
+            )
+            self.assertIsNone(result)
+
+        # 6. Admin learner detail warns when an instructor already uses the learner's phone.
+        detail_page = self.client.get(reverse("office:detail", args=[dup_walkin.pk]))
+        self.assertContains(detail_page, f"Instructor {self.coach.code}")
