@@ -20,7 +20,7 @@ FAQ = {
     "cancel": "Cancel at least three hours before your lesson for free. Late cancellations use a credit, but school breakdowns never do.",
     "pickup": "Home pickup is included with Car Learner and Car plus Licence. The office will confirm your pickup point.",
     "extra": "An extra practical lesson costs 450 rupees, except for the Refresher course at 700 rupees per lesson.",
-    "courses": "We offer Two-Wheeler, Car Learner, Car plus Licence and Refresher. Which one interests you?",
+    "courses": "We offer Two-Wheeler (₹3,500), Car Learner (₹7,500), Car plus Licence (₹10,500) and Refresher (₹700 per lesson). Which one interests you?",
     **PRICES,
 }
 HANDOFF = "The office can confirm that for you. Would you like a callback?"
@@ -97,12 +97,35 @@ def quick_reply(text, history):
         return FAQ["hours"]
     if re.search(r"extra (practical )?(class|lesson)", t):
         return FAQ["extra"]
-    previous = " ".join(m["content"] for m in history if m["role"] == "user")
     if re.search(r"^(?:hi|hello|hey)[.! ]*$", t):
         return "Welcome to FirstGear in Pune. How can I help you today?"
-    if re.search(r"price|cost|fee|how much", t) and course(t):
+    asks_price = bool(re.search(r"\b(?:pric(?:e|es|ing)|cost|fees?|how much|charges?|rates?|packages?)\b", t))
+    asks_question = (
+        "?" in text
+        or bool(re.search(r"^(?:uh+|um+|hmm+|well|actually)[,\s]+(?:can|could|what|how|when|where|which|do|does|is|are|tell)\b", t))
+        or bool(re.search(r"^(?:can|could|what|how|when|where|which|do|does|is|are|will|tell me)\b", t))
+        or asks_price
+    )
+    if re.search(r"\b(?:stop|never ?mind|forget it|cancel (?:the |this )?call ?back)\b", t):
+        return "No problem, I've paused the callback request. What else can I help you with?"
+    if asks_price and course(t):
         return FAQ[course(t)]
-    if re.search(r"call ?back|call me|trial|enro[l]+|join|book\b", previous + " " + t, re.I):
+    if asks_price:
+        return FAQ["courses"]
+    previous = " ".join(m["content"] for m in history if m["role"] == "user")
+    last_bot = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
+    in_callback_prompt = any(
+        marker in last_bot
+        for marker in (
+            "fictional name should I use",
+            "ten-digit demo phone",
+            "Which one interests you?",
+            "Do you prefer morning, afternoon, or evening",
+            "Do you have a learner's licence?",
+        )
+    )
+    wants_callback_now = bool(re.search(r"\b(?:call ?back|call me|trial|enro[l]+|join|book)\b", t))
+    if (wants_callback_now or in_callback_prompt) and not asks_question:
         info = draft(history + [{"role": "user", "content": text}])
         for key, question in [
             ("name", "What fictional name should I use for the callback?"),
@@ -114,11 +137,11 @@ def quick_reply(text, history):
             if key not in info:
                 return question
         return "Please review the callback form and save it. The office will need to confirm availability."
-    if re.search(r"price|cost|fee|how much|lessons|include|tell me about", t) or len(t.split()) <= 4:
-        code = course(t) or (course(previous) if re.search("price|cost|fee|how much", t) else "")
+    if re.search(r"\b(?:lessons?|include|tell me about)\b", t) or len(t.split()) <= 4:
+        code = course(t) or (course(previous) if asks_price else "")
         if code:
             return FAQ[code]
-        if re.search("course|package|price|fee|cost|how much", t):
+        if re.search(r"\bcourses?\b", t):
             return FAQ["courses"]
     return ""
 

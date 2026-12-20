@@ -271,3 +271,27 @@ class WebsiteAiCallingTests(TestCase):
         parsed = ai_brain.parse_gemini_response("```json\n{not valid json")
         self.assertIn("not valid json", parsed["reply"])
         self.assertEqual(parsed["extracted_lead"], {})
+
+    @override_settings(
+        AI_CALLING_ENABLED=True,
+        GEMINI_API_KEY="secret-test-key",
+        GEMINI_MODEL="gemini-2.5-flash-lite",
+    )
+    def test_callback_prompt_does_not_trap_pricing_question(self):
+        url = reverse("office:ai_call")
+        history = [
+            {"role": "user", "content": "I want to book a trial callback"},
+            {"role": "assistant", "content": "What fictional name should I use for the callback?"},
+        ]
+        r = self.client.post(
+            url,
+            data=json.dumps({"message": "Uh, can I know the pricing?", "history": history}),
+            content_type="application/json",
+        )
+        self.assertEqual(r.status_code, 200)
+        reply = r.json()["reply"]
+        self.assertNotIn("fictional name", reply.lower())
+        self.assertIn("₹3,500", reply)
+        self.assertIn("₹7,500", reply)
+        self.assertIn("₹10,500", reply)
+        self.assertIn("₹700", reply)

@@ -158,7 +158,7 @@
     back.disabled = cancel.disabled = reset.disabled = busy;
     sendBtn.disabled = busy || !input.value.trim();
     status.textContent = busy ? "Getting your reply…" : "";
-    chipsEl.hidden = busy;
+    chipsEl.hidden = busy || !chipsEl.childElementCount;
   }
 
   function appendMessage(text, kind) {
@@ -182,20 +182,23 @@
 
   function renderChips(suggestions, welcome) {
     chipsEl.replaceChildren();
-    chipsEl.classList.toggle("fg-topics", welcome);
+    chipsEl.classList.toggle("fg-topics", Boolean(welcome));
+    if (!welcome) {
+      chipsEl.hidden = true;
+      return;
+    }
     const replies = new Set(suggestions || []);
-    if (!welcome && !state.flow && !replies.has("More questions")) replies.add("Main menu");
     for (const label of replies) {
-      if (state.flow && label === "Cancel") continue;
       const [title, symbol] = topics.get(label) || [label];
       const btn = el("button", "fg-chat-chip");
       btn.type = "button";
       if (symbol) btn.append(icon(symbol));
       btn.append(title);
-      if (welcome) btn.append(icon("next"));
+      btn.append(icon("next"));
       btn.onclick = () => sendMessage(label);
       chipsEl.append(btn);
     }
+    chipsEl.hidden = !chipsEl.childElementCount;
   }
 
   async function sendMessage(text, welcome = false) {

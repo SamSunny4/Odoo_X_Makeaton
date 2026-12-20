@@ -145,6 +145,24 @@ def should_use_gemini(
         return False
     if python_reply == FALLBACK_REPLY or python_reply == "":
         return True
+    # Never let a callback slot-filling prompt swallow a user question.
+    is_callback_prompt = bool(
+        python_reply
+        and any(
+            marker in python_reply
+            for marker in (
+                "fictional name should I use",
+                "ten-digit demo phone",
+                "Do you prefer morning, afternoon, or evening",
+                "Do you have a learner's licence?",
+            )
+        )
+    )
+    if is_callback_prompt and (
+        "?" in clean
+        or re.match(r"^(?:uh+|um+|hmm+|well)[,\s]+(?:can|could|what|how|is|are|do|does)\b", low)
+    ):
+        return True
     if _NUANCE_RE.search(clean):
         return True
     # Multi-clause or longer conversational questions benefit from Gemini reasoning.
