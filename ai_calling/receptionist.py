@@ -11,7 +11,8 @@ try:
 except ImportError:
     from school_knowledge import COURSES, build_knowledge_text
 
-PROMPT = Path(__file__).with_name("prompt.txt").read_text(encoding="utf8") + "\n" + build_knowledge_text()
+BASE_PROMPT = Path(__file__).with_name("prompt.txt").read_text(encoding="utf8")
+PROMPT = BASE_PROMPT + "\n" + build_knowledge_text()
 PRICES = {key: f"{c['label']} costs {c['price_rupees']:,} rupees for {c['included_lessons']} " +
           ("lesson" if c["included_lessons"] == 1 else "lessons") +
           f" of {c['minutes']} minutes each. {c['inclusions']}" for key, c in COURSES.items()}
@@ -85,18 +86,18 @@ def draft(history):
     return fields
 
 
-def quick_reply(text, history):
+def quick_reply(text, history, *, faq=FAQ):
     t = text.lower()
     if sensitive(text):
         return PRIVATE
     if re.search(r"cancel|breakdown|reschedul", t):
-        return FAQ["cancel"]
+        return faq["cancel"]
     if re.search(r"pick[ -]?up", t):
-        return FAQ["pickup"]
+        return faq["pickup"]
     if re.search(r"opening|open\b|hours|timings|close\b", t):
-        return FAQ["hours"]
+        return faq["hours"]
     if re.search(r"extra (practical )?(class|lesson)", t):
-        return FAQ["extra"]
+        return faq["extra"]
     if re.search(r"^(?:hi|hello|hey)[.! ]*$", t):
         return "Welcome to FirstGear in Pune. How can I help you today?"
     asks_price = bool(re.search(r"\b(?:pric(?:e|es|ing)|cost|fees?|how much|charges?|rates?|packages?)\b", t))
@@ -109,9 +110,9 @@ def quick_reply(text, history):
     if re.search(r"\b(?:stop|never ?mind|forget it|cancel (?:the |this )?call ?back)\b", t):
         return "No problem, I've paused the callback request. What else can I help you with?"
     if asks_price and course(t):
-        return FAQ[course(t)]
+        return faq[course(t)]
     if asks_price:
-        return FAQ["courses"]
+        return faq["courses"]
     previous = " ".join(m["content"] for m in history if m["role"] == "user")
     last_bot = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
     in_callback_prompt = any(
@@ -130,7 +131,7 @@ def quick_reply(text, history):
         for key, question in [
             ("name", "What fictional name should I use for the callback?"),
             ("phone", "What is your ten-digit demo phone number starting with three zeros? You can type it."),
-            ("course_code", FAQ["courses"]),
+            ("course_code", faq["courses"]),
             ("preferred_time", "Do you prefer morning, afternoon, or evening lessons?"),
             ("has_ll", "Do you have a learner's licence? You can select Yes or No in the form."),
         ]:
@@ -140,9 +141,9 @@ def quick_reply(text, history):
     if re.search(r"\b(?:lessons?|include|tell me about)\b", t) or len(t.split()) <= 4:
         code = course(t) or (course(previous) if asks_price else "")
         if code:
-            return FAQ[code]
+            return faq[code]
         if re.search(r"\bcourses?\b", t):
-            return FAQ["courses"]
+            return faq["courses"]
     return ""
 
 

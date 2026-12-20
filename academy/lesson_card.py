@@ -66,8 +66,10 @@ def sync_milestone_from_lesson(lesson):
 
 
 def build_lesson_card(learner):
+    from office.pricing import get_courses
+
     course_code = learner.course_code
-    course = COURSES.get(course_code, {"label": course_code, "included": 0})
+    course = get_courses().get(course_code, {"label": course_code, "included": 0})
     curriculum = CURRICULUM.get(course_code, ())
     reqs = COURSE_REQUIREMENTS.get(course_code, {"theory": 0, "signs": 0, "simulator": 0})
 

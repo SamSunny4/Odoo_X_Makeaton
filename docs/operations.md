@@ -172,6 +172,14 @@ Online student checkouts via **Pay balance online** record `Payment.status="demo
 - **Admin management & alerts:** On an active enrolled learner’s office record, staff can **Generate default plan**, **Add milestone** (label, positive INR amount, due date, optional lesson #), or **Remove** a milestone (`POST /office/learners/<learner_id>/installments/`). Overdue totals surface on **Collections**, admin **Home → Payments**, and the live admin banner (**Installments overdue**).
 - **Optional inclusive GST breakup:** On `/academy/statement/<pk>/`, toggle **Show GST breakup** (`?gst=1&rate=18|12|5`) to display an informational inclusive split separating taxable school services (`initial`, `extra`, `refresher`, `school` → base + CGST + SGST in exact integer paise) from exempt government fees (`gov`). Stored invoice totals and payment balances are unchanged.
 
+### Admin fees & credits settings
+
+Open the top-right **Settings** gear menu (admin only) and select **Fees & credits** (`/office/settings/`):
+
+- **Course fee structure & default credits:** Modify each course's label, default lesson credits (`1–200`), lesson duration (`15–240` min), fee (`₹`, stored in integer paise), and inclusions. Each row shows the live effective **₹ / credit** rate. **Reset defaults** clears DB overrides back to `core/courses.py`. Existing billed `Charge` rows are preserved; new fees apply to future enrolments and add-ons, and updated default credits apply dynamically across booking, lesson cards, landing page, and the AI snapshot cache.
+- **School-wide rules:** Configure the **Extra practical lesson fee (`₹`)** and **Free cancellation window (`0–48` hours)**.
+- **Learner credit control:** Adjust any active enrolled learner’s credits either by relative **Add / Deduct (`+/-`)** or **Set exact available count** (with an optional reason note), or use the one-click **`+1`**, **`+2`**, **`+5`**, **`−1`** buttons on each row. All updates run atomically with `select_for_update()` and prevent negative added or available balances.
+
 ## Course completion and withdrawal
 
 In **Learners**, open the student’s record and expand **Complete course or record withdrawal**. Choose **Course completed** for early completion or **Student quit** for withdrawal. Check the confirmation (which previews active lessons, waitlists, open callbacks, and share links) and select **Close course and delete photo**. Only the office can perform this action.

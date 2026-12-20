@@ -260,6 +260,23 @@ class TimetableServiceTests(TestCase):
         totals = services._credit_totals(self.refresh_learner)
         self.assertEqual((totals["reserved"], totals["available"]), (2, 0))
 
+    def test_settings_drive_lesson_duration_cancel_cutoff_and_protect_bookings(self):
+        from django.core.exceptions import ValidationError
+        from office.pricing import get_courses, save_course_settings, save_school_fee_settings
+
+        car = dict(get_courses()["car"], code="car", minutes=55)
+        save_course_settings([car])
+        save_school_fee_settings(extra_paise=50000, free_cancel_hours=4)
+        lesson = self.book(clock=time(10))
+        self.assertEqual(lesson.end, aware(self.day, time(10, 55)))
+        self.book(clock=time(11))
+        with self.assertRaisesMessage(ValidationError, "used and reserved"):
+            save_course_settings([dict(car, included=1)])
+        self.assertEqual(services._credit_totals(self.learner)["available"], 18)
+        services.cancel_lesson(lesson_id=lesson.pk, now=aware(self.day, time(6, 1)))
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.status, Lesson.Status.LATE_CANCELLED)
+
     def test_cancellation_180_is_free_and_179_is_late(self):
         ten = time(10, 0)
         free_lesson = self.book(learner=self.learner, vehicle=self.car["CAR01"], clock=ten)

@@ -12,6 +12,8 @@ from core.models import AccountAccess, Learner
 from core.roles import role_of
 
 from .models import Callback, Charge, Installment, LicenceRecord, Payment
+from .pricing import extra_lesson_paise, get_course, get_courses, refresher_lesson_paise
+from core.templatetags.core_money import rupees
 from .validators import MAX_AMOUNT_PAISE
 from .revenue import compare, trend
 
@@ -251,7 +253,7 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
                 learner=learner, kind=Charge.Kind.INITIAL
             ).first()
             if existing is None:
-                course = COURSES[learner.course_code]
+                course = get_course(learner.course_code)
                 key = request_key or f"initial-learner-{learner.pk}"
                 existing = Charge.objects.create(
                     learner=learner,
@@ -270,7 +272,7 @@ def enrol_learner(learner_id, request_key=None, charged_on=None, actor=None):
         if conflict is not None and conflict.learner_id != learner.pk:
             raise ValidationError("Invalid form submission key. Please reload and try again.")
 
-        course = COURSES[learner.course_code]
+        course = get_course(learner.course_code)
         learner.stage = Learner.Stage.ENROLLED
         learner.save(update_fields=["stage"])
 
@@ -414,11 +416,12 @@ def void_charge(charge_id, reason, actor):
 def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
     if charged_on > timezone.localdate():
         raise ValidationError("Charge date cannot be in the future.")
+    refresher_paise = refresher_lesson_paise()
     specs = {
-        Charge.Kind.EXTRA: ("Extra practical lesson", EXTRA_LESSON_PAISE, None),
+        Charge.Kind.EXTRA: ("Extra practical lesson", extra_lesson_paise(), None),
         Charge.Kind.REFRESHER: (
             "Additional refresher lesson",
-            REFRESHER_LESSON_PAISE,
+            refresher_paise,
             "refresh",
         ),
     }
@@ -433,13 +436,14 @@ def add_extra_charge(learner_id, kind, charged_on, request_key, actor=None):
             raise ValidationError("This learner has withdrawn.")
         if learner.stage != Learner.Stage.ENROLLED:
             raise ValidationError("Extra lessons can only be added for enrolled learners.")
+        refresher_rupees = rupees(refresher_paise)
         if kind == Charge.Kind.EXTRA and learner.course_code == "refresh":
             raise ValidationError(
-                "Use an additional refresher lesson (₹700) for refresher learners."
+                f"Use an additional refresher lesson ({refresher_rupees}) for refresher learners."
             )
         if kind == Charge.Kind.REFRESHER and learner.course_code != "refresh":
             raise ValidationError(
-                "Additional refresher lessons (₹700) apply only to refresher learners."
+                f"Additional refresher lessons ({refresher_rupees}) apply only to refresher learners."
             )
 
         existing = Charge.objects.filter(request_key=request_key).first()
@@ -495,6 +499,7 @@ def collections_overview(today=None):
         .values_list("learner_id", "total")
     )
 
+    courses = get_courses()
     course_totals = {
         code: {
             "code": code,
@@ -504,7 +509,7 @@ def collections_overview(today=None):
             "collected_paise": 0,
             "outstanding_paise": 0,
         }
-        for code, course in COURSES.items()
+        for code, course in courses.items()
     }
     unpaid_learners = []
     withdrawn_unpaid = []
@@ -525,7 +530,7 @@ def collections_overview(today=None):
         if outstanding > 0:
             row = {
                 "learner": learner,
-                "course_label": COURSES.get(learner.course_code, {}).get(
+                "course_label": courses.get(learner.course_code, {}).get(
                     "label", learner.course_code
                 ),
                 "charged_paise": charged,
@@ -836,7 +841,7 @@ def create_default_installments(learner, *, base_date=None, actor=None, replace=
             )["total"]
             or 0
         )
-        total = billed if billed > 0 else COURSES[learner.course_code]["price_paise"]
+        total = billed if billed > 0 else get_course(learner.course_code)["price_paise"]
         if learner.course_code == "refresh":
             specs = [("Course fee (full)", total, base_date, None)]
         else:

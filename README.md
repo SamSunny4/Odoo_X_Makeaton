@@ -12,7 +12,7 @@ FirstGear is a local driving school management app for Pune. Office staff, instr
 | --- | --- |
 | Register a learner, recover access or configure optional Firebase verification | [Registration and phone verification](docs/registration.md) |
 | Identify a learner, update a photo or record withdrawal | [Instructor photo guide](docs/operations.md#identify-a-learner) · [Course closure](docs/operations.md#course-completion-and-withdrawal) |
-| Schedule a trial, handle a breakdown, use the Lesson Card, manage installments or fleet | [School operations](docs/operations.md) |
+| Schedule a trial, handle a breakdown, use the Lesson Card, manage installments, fees/credits or fleet | [School operations](docs/operations.md) |
 | Compare billing and payments, reconcile balances, check installments/GST breakup and export a CSV | [Revenue panel](docs/revenue.md) |
 | Find the routes, models, access rules and calculation code | [Architecture](ARCHITECTURE.md) |
 | Review the mobile layout, themes, static assets and offline fallback | [Interface reference](docs/interface.md) |

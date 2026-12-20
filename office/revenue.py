@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.db.models import Sum
 
-from core.courses import COURSES
+from office.pricing import get_courses
 from .models import Charge, Payment
 
 
@@ -25,7 +25,7 @@ def trend(charges, payments, today, cutoff):
     billed = Counter()
     received = Counter()
     courses = {code: {"label": info["label"], "billed": 0, "paid": 0}
-               for code, info in COURSES.items()}
+               for code, info in get_courses().items()}
     for row in charges:
         billed[row.charged_on] += row.amount_paise
         courses[row.course_code or row.learner.course_code]["billed"] += row.amount_paise

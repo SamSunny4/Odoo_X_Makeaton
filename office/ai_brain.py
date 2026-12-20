@@ -9,6 +9,9 @@ from typing import Any
 from django.core.cache import cache
 
 from ai_calling import receptionist
+from ai_calling.school_knowledge import build_knowledge_text
+from core.templatetags.core_money import rupees
+from .pricing import get_courses, get_fee_settings
 from chatbox.assistant import FALLBACK_REPLY, QUICK_REPLIES_HOME
 from core.courses import COURSE_REQUIREMENTS, COURSES, CURRICULUM
 
@@ -97,6 +100,47 @@ def live_school_snapshot() -> str:
     return text
 
 
+def voice_faq():
+    """Keep the local voice fallback in sync without changing standalone demo defaults."""
+    courses = get_courses()
+    fees = get_fee_settings()
+    faq = dict(receptionist.FAQ)
+    offers = []
+    for code, item in courses.items():
+        label, count, price = item["label"], item["included"], rupees(item["price_paise"])
+        offers.append(f"{label} ({price}{' per lesson' if code == 'refresh' else ''})")
+        faq[code] = (
+            f"{label} costs {price[1:]} rupees for {count} lesson{'s' if count != 1 else ''} "
+            f"of {item['minutes']} minutes each. {item['inclusions']}"
+        )
+    faq["courses"] = "We offer " + ", ".join(offers) + ". Which one interests you?"
+    faq["extra"] = (
+        f"An extra practical lesson costs {rupees(fees['extra_lesson_paise'])[1:]} rupees, "
+        f"except for the Refresher course at {rupees(courses['refresh']['price_paise'])[1:]} rupees per lesson."
+    )
+    faq["cancel"] = (
+        f"Cancel at least {fees['free_cancel_hours']} hours before your lesson for free. "
+        "Late cancellations use a credit, but school breakdowns never do."
+    )
+    return faq
+
+
+def _live_pricing_text():
+    fees = get_fee_settings()
+    lines = ["Current live fee structure & credits:"]
+    for code, item in get_courses().items():
+        lines.append(
+            f"- {item['label']} (code: {code}): {rupees(item['price_paise'])}, "
+            f"{item['included']} lesson(s) × {item['minutes']} min. {item['inclusions']}"
+        )
+    lines.append(
+        f"Extra practical lesson (non-refresher): {rupees(fees['extra_lesson_paise'])}. "
+        f"Cancel at least {fees['free_cancel_hours']} hours before the lesson for free. "
+        "Late cancellations use a credit. School disruptions never cost a credit."
+    )
+    return "\n".join(lines)
+
+
 def build_system_prompt(*, mode: str = "call") -> str:
     style = (
         "Mode: Live voice call. Keep 'reply' ultra-natural, warm, spoken English/Hinglish/Hindi/Marathi, 1–3 concise sentences without bullet points or markdown."
@@ -104,7 +148,9 @@ def build_system_prompt(*, mode: str = "call") -> str:
         else "Mode: Website chatbox. Keep 'reply' clear, helpful, friendly, 2–4 concise sentences (short line breaks allowed if comparing options)."
     )
     return (
-        receptionist.PROMPT
+        receptionist.BASE_PROMPT
+        + "\n" + build_knowledge_text(include_pricing=False)
+        + "\n" + _live_pricing_text()
         + "\n\n"
         + live_school_snapshot()
         + "\n\n"

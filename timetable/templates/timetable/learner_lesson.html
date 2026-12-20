@@ -19,7 +19,7 @@
           <div><div><strong>Reschedule</strong><p>Choose another time. Your booking keeps the same credit.</p></div>
           <a class="btn" href="{% url 'slots' learner.pk %}?move={{ lesson.pk }}">Choose a new time</a></div>
         {% else %}
-          <p>Less than 3 hours remain. Contact the office if you need to reschedule.</p>
+          <p>Less than {{ free_cancel_hours }} hour{{ free_cancel_hours|pluralize }} remain. Contact the office if you need to reschedule.</p>
         {% endif %}
         <details class="lesson-cancel">
           <summary>Cancel lesson</summary>

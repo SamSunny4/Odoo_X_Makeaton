@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
-from core.courses import COURSES
+from office.pricing import free_cancel_hours
 from core.models import Learner, Instructor, Vehicle
 from core.roles import require_role, role_of
 from timetable import services as s, weather
@@ -30,7 +30,7 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
         raise s.ScheduleError("This learner has withdrawn.")
     if learner.course_exit == Learner.Exit.COMPLETED and purpose == "practice":
         raise s.ScheduleError("This course is closed. Add an extra lesson or reopen before booking.")
-    course = COURSES[learner.course_code]
+    course = s._course_for(learner)
     kind = course["kind"]
     now = now or timezone.now()
     if purpose == "test":
@@ -225,8 +225,8 @@ def slots(request, pk):
             raise s.ScheduleError("Respond to the pending offer on your schedule first.")
         if original and original.status == "booked" and original.start <= timezone.now():
             raise s.ScheduleError("This lesson has already started.")
-        if not admin and original and original.start < timezone.now() + timedelta(minutes=s.FREE_CANCEL_MINUTES):
-            raise s.ScheduleError("Within three hours, contact the office to change a lesson.")
+        if not admin and original and original.start < timezone.now() + timedelta(hours=free_cancel_hours()):
+            raise s.ScheduleError("Inside the free cancellation window, contact the office to change a lesson.")
         if selection and not preferred:
             raise s.ScheduleError("That instructor is no longer listed. Choose another instructor or any available instructor.")
         options = available(person, day, earliest, purpose, original,
@@ -299,7 +299,7 @@ def cancel(request, pk):
     now = timezone.now()
     weather.apply_forecast([lesson], now)
     late = (not lesson.change_pending and not getattr(lesson, "weather_hold", False)
-            and lesson.start < now + timedelta(minutes=s.FREE_CANCEL_MINUTES))
+            and lesson.start < now + timedelta(hours=free_cancel_hours()))
     if request.POST.get("version") != lesson.updated_at.isoformat() or (late and not request.POST.get("late")):
         messages.error(request, "The lesson or cancellation cost changed. Check it again.")
     else:

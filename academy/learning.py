@@ -146,7 +146,9 @@ def learning(request, pk):
     if not admin:
         answers = request.session.pop(result_key, [])
         feedback = [(q.sign, q.choices[int(a)], int(a) == q.key) for q, a in zip(QUESTIONS, answers)]
+    from office.pricing import get_course
     return render(request, "academy/learning.html", dict(
+        refresher=get_course("refresh"),
         person=person, previews=PREVIEWS, questions=QUESTIONS, review=review, feedback=feedback,
         record=record, passed=passed, attendance_form=attendance, access=access,
         files=EnrolmentFile.objects.filter(learner=person).defer("content"),

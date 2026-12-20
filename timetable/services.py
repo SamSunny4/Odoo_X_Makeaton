@@ -9,6 +9,7 @@ from django.utils import timezone
 from core.courses import COURSES
 from core.models import Instructor, Learner, Vehicle
 from core.roles import role_of
+from office.pricing import free_cancel_hours, get_course
 
 from . import weather
 from .models import (
@@ -27,7 +28,6 @@ from .validators import FreeTextError, clean_free_text
 
 SCHOOL_OPEN = time(6, 0)
 SCHOOL_CLOSE = time(20, 0)
-FREE_CANCEL_MINUTES = 180
 ACTIVE_STATUSES = (Lesson.Status.BOOKED, Lesson.Status.NEEDS_RESCHEDULE)
 RESERVED_STATUSES = ACTIVE_STATUSES
 USED_STATUSES = (Lesson.Status.COMPLETED, Lesson.Status.LATE_CANCELLED, Lesson.Status.NO_SHOW)
@@ -67,7 +67,7 @@ def _local_bounds(day):
 
 
 def _course_for(learner):
-    course = COURSES.get(learner.course_code)
+    course = get_course(learner.course_code)
     if not course:
         raise ScheduleError("This learner has no valid course for scheduling.")
     return course
@@ -83,7 +83,7 @@ def _clean_text(value, *, field_name, max_length, required=True):
 
 
 def _credit_totals(learner):
-    course = COURSES.get(learner.course_code) or {}
+    course = get_course(learner.course_code) or {}
     included = int(course.get("included", 0))
     added = int(learner.added_credits or 0)
     reserved = Lesson.objects.filter(
@@ -568,7 +568,7 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None, e
             raise ScheduleError("Only a booked lesson can be cancelled.")
         if now >= lesson.start:
             raise ScheduleError("A lesson that has already started cannot be cancelled.")
-        free_at = lesson.start - timedelta(minutes=FREE_CANCEL_MINUTES)
+        free_at = lesson.start - timedelta(hours=free_cancel_hours())
         lesson.status = (
             Lesson.Status.CANCELLED
             if now <= free_at

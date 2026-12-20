@@ -1,5 +1,5 @@
 {% extends 'academy/base.html' %}
-{% load static %}
+{% load static core_money %}
 {% block extra_head %}{{ block.super }}<script defer src="{% static 'academy/centre.js' %}"></script><script defer src="{% static 'academy/quiz.js' %}"></script>{% endblock %}
 {% block title %}Learning centre{% endblock %}
 {% block workspace %}
@@ -11,7 +11,7 @@
 </nav>{% endif %}</header>
 {% if passed %}
 <details class="panel lead" {% if review.errors %}open{% endif %}><summary>Driving test passed · Course review</summary>
-{% if role == 'learner' %}<p>How was your experience? Keep practising with a one-hour refresher for ₹700.</p>
+{% if role == 'learner' %}<p>How was your experience? Keep practising with a {{ refresher.minutes }}-minute refresher for {{ refresher.price_paise|rupees }}.</p>
 <form method="post">{% csrf_token %}{{ review.as_p }}<button name="action" value="review" class="btn">Save review</button></form>
 {% else %}<p>Review requested on the learner's dashboard.</p>{% endif %}</details>
 {% elif record.test_result == 'fail' or record.test_result == 'absent' %}

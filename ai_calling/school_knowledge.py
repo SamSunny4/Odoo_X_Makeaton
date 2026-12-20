@@ -62,20 +62,23 @@ LEAD_SCHEMA_HINT = {
 }
 
 
-def build_knowledge_text() -> str:
+def build_knowledge_text(*, include_pricing=True) -> str:
     lines = [
         f"School: {SCHOOL_INFO['name']} ({SCHOOL_INFO['city']})",
         f"Timings: {SCHOOL_INFO['open_time']} to {SCHOOL_INFO['close_time']} daily (Morning 06:00–12:00, Afternoon 12:00–16:00, Evening 16:00–20:00).",
-        f"Cancellation rule: Free if cancelled at least {SCHOOL_INFO['free_cancel_hours']} hours before start; late cancellations count as a used lesson. School disruptions (breakdowns, instructor leave, weather holds) never cost a lesson.",
-        f"Extra practical lesson fee (non-refresher): ₹{SCHOOL_INFO['extra_lesson_rupees']} per lesson. Refresher is ₹700 per 60-min lesson.",
         "Payment & installments: Cash, card, and UPI recorded by office. Enrolment auto-creates a 50/50 installment plan for Two-Wheeler (balance before Lesson 5) and Car/Car+Licence (balance before Lesson 10); Refresher is 100% per lesson. Printable bills offer an optional inclusive GST breakup (5%/12%/18%) separating taxable school services from exempt government RTO fees.",
         "Progress & Digital Lesson Card: Every enrolled learner gets a printable Digital Lesson Card tracking CMVR curriculum milestones (Not started, Practising, Confident, Test-ready), theory, road signs quiz, and simulator progress, plus an advisory RTO test readiness check.",
         "Instructor preference & safety: Learners can pick a preferred instructor or request a woman instructor; dual-control cars with safety pedals are used. City weather holds are checked via Open-Meteo for thunderstorms, heavy rain/gusts, or low visibility.",
         "Trial & online tools: Free trial requests use no paid credit (office confirms time/vehicle). Free 6-question Maharashtra mock test and 18-sign road signs guide are available on the website. Parent share links last 7 days.",
         f"Learner's licence reminders: test eligibility begins {SCHOOL_INFO['ll_min_days_before_test']} days after issue; validity is {SCHOOL_INFO['ll_validity_months']} calendar months (brief-based reminder, not RTO approval).",
-        "",
-        "Courses:",
     ]
+    if not include_pricing:
+        return "\n".join(lines)
+    lines.extend([
+        f"Cancellation rule: Free if cancelled at least {SCHOOL_INFO['free_cancel_hours']} hours before start; late cancellations count as a used lesson. School disruptions (breakdowns, instructor leave, weather holds) never cost a lesson.",
+        f"Extra practical lesson fee (non-refresher): ₹{SCHOOL_INFO['extra_lesson_rupees']} per lesson. Refresher is ₹700 per 60-min lesson.",
+        "", "Courses:",
+    ])
     for code, info in COURSES.items():
         lines.append(
             f"- {info['label']} (code: {code}): ₹{info['price_rupees']:,}, "

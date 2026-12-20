@@ -87,6 +87,9 @@
             </summary>
             <div>
               <div class="settings-menu-role">{{ user.username }}{% if role %} · {{ role|title }}{% endif %}</div>
+              {% if role == "admin" %}
+                <a href="{% url 'office:settings' %}">Fees &amp; credits</a>
+              {% endif %}
               <a href="{% url 'change_password' %}">Change password</a>
             </div>
           </details>

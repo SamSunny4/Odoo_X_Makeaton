@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from core.courses import COURSES
+from office.pricing import get_courses
 from core.models import Instructor, Learner, Vehicle
 from core.roles import require_role, role_of
 from office.models import Charge, Payment, TestAttempt
@@ -263,7 +263,7 @@ def report_data(days):
         fuel_total=sum(fuel.values()), service_total=sum(service.values()),
         fine_total=sum(fines.values()),
         combined_fleet_total=sum(r[-1] for r in fleet),
-        courses=[(v["label"], paid.get(k, 0)) for k, v in COURSES.items()],
+        courses=[(v["label"], paid.get(k, 0)) for k, v in get_courses().items()],
         fleet=fleet,
     )
 

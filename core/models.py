@@ -64,6 +64,12 @@ class Learner(models.Model):
     added_credits = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def get_course_code_display(self):
+        from office.pricing import get_course
+
+        course = get_course(self.course_code)
+        return course["label"] if course else self.course_code
+
     def __str__(self):
         return self.name
 

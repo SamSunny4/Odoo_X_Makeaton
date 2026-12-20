@@ -23,6 +23,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from academy.portraits import save_photo
 from chatbox.assistant import FALLBACK_REPLY, reply_to_message
 from core.courses import COURSES
+from .pricing import credit_accounts, free_cancel_hours, get_courses, get_fee_settings
 from core.forms import student_phone
 from . import otp
 from core.models import Learner
@@ -125,7 +126,8 @@ def _detail_context(
     callback_form=None,
 ):
     is_admin = role_of(request.user) == "admin"
-    course = COURSES.get(learner.course_code)
+    from .pricing import get_course
+    course = get_course(learner.course_code)
     licence = LicenceRecord.objects.filter(learner=learner).first()
     status = licence_status(licence)
     charges = list(Charge.objects.filter(learner=learner))
@@ -465,13 +467,15 @@ def landing(request):
     phone = _tel_href(settings.SCHOOL_PHONE)
     if phone in {"0000000000", "+910000000000"}:
         phone = ""
+    live_courses = get_courses()
     selected = request.GET.get("course")
-    initial = {"course_code": selected} if selected in COURSES else {}
+    initial = {"course_code": selected} if selected in live_courses else {}
     return render(
         request,
         "office/landing.html",
         {
-            "courses": COURSES,
+            "courses": live_courses,
+            "free_cancel_hours": free_cancel_hours(),
             "enquiry_key": uuid.uuid4(),
             "enquiry_form": PublicEnquiryForm(initial=initial),
             "ai_calling_enabled": settings.AI_CALLING_ENABLED,
@@ -492,7 +496,7 @@ def enquiry(request):
         return render(
             request,
             "office/landing.html",
-            {"courses": COURSES, "enquiry_key": uuid.uuid4(), "enquiry_form": form},
+            {"courses": get_courses(), "free_cancel_hours": free_cancel_hours(), "enquiry_key": uuid.uuid4(), "enquiry_form": form},
             status=400,
         )
 
@@ -573,7 +577,11 @@ def chat(request):
     from ai_calling import receptionist
     from office import ai_brain
 
-    result = reply_to_message(message, state, on_save_lead=save_lead)
+    fees = get_fee_settings()
+    result = reply_to_message(
+        message, state, on_save_lead=save_lead, courses=get_courses(),
+        extra_paise=fees["extra_lesson_paise"], cancel_hours=fees["free_cancel_hours"],
+    )
     result["engine"] = "Python guide"
     raw_history = payload.get("history")
     history = []
@@ -746,7 +754,7 @@ def ai_call(request):
         blocked = True
         engine = "Privacy guard"
     else:
-        python_reply = receptionist.quick_reply(message, history)
+        python_reply = receptionist.quick_reply(message, history, faq=ai_brain.voice_faq())
         use_gemini = ai_brain.should_use_gemini(
             message,
             python_reply=python_reply,
@@ -800,6 +808,7 @@ def ai_call(request):
 
 
 def _index_rows(learners):
+    courses = get_courses()
     learners = learners.select_related("registration")
     licence_map = {
         rec.learner_id: rec
@@ -809,7 +818,7 @@ def _index_rows(learners):
     return [
         {
             "learner": learner,
-            "course_label": COURSES.get(learner.course_code, {}).get(
+            "course_label": courses.get(learner.course_code, {}).get(
                 "label", learner.course_code
             ),
             "totals": ledger_totals(learner),
@@ -1531,3 +1540,184 @@ def callback_update(request, callback_id):
     if request.POST.get("next") == "detail":
         return redirect("office:detail", learner_id=callback.learner_id)
     return redirect("office:callbacks")
+
+
+def _pricing_settings_context(request):
+    courses = get_courses()
+    fee_settings = get_fee_settings()
+    enrolled = credit_accounts().order_by("name", "pk")
+    learner_rows = []
+    total_available_credits = 0
+    total_added_credits = 0
+    for learner in enrolled:
+        course = courses[learner.course_code]
+        available = course["included"] + learner.added_credits - learner.reserved - learner.used
+        total_available_credits += available
+        total_added_credits += learner.added_credits
+        learner_rows.append(
+            {
+                "learner": learner,
+                "course_label": course["label"],
+                "included": course["included"],
+                "added": learner.added_credits,
+                "reserved": learner.reserved,
+                "used": learner.used,
+                "available": available,
+                "can_deduct": learner.added_credits > 0 and available > 0,
+            }
+        )
+    course_rows = []
+    for code, info in courses.items():
+        included = max(1, int(info["included"]))
+        per_credit = info["price_paise"] / included / 100
+        course_rows.append(
+            {
+                "code": code,
+                "label": info["label"],
+                "included": info["included"],
+                "minutes": info["minutes"],
+                "price_rupees": f"{info['price_paise'] / 100:.2f}".rstrip("0").rstrip("."),
+                "per_credit_rupees": f"{per_credit:.0f}" if per_credit.is_integer() else f"{per_credit:.2f}",
+                "inclusions": info["inclusions"],
+            }
+        )
+    return {
+        "course_rows": course_rows,
+        "extra_lesson_rupees": f"{fee_settings['extra_lesson_paise'] / 100:.2f}".rstrip("0").rstrip("."),
+        "free_cancel_hours": fee_settings["free_cancel_hours"],
+        "learner_rows": learner_rows,
+        "active_course_count": len(course_rows),
+        "enrolled_count": len(learner_rows),
+        "total_available_credits": total_available_credits,
+        "total_added_credits": total_added_credits,
+    }
+
+
+@require_role("admin")
+@require_http_methods(["GET", "POST"])
+def pricing_settings(request):
+    from .pricing import reset_pricing_settings, save_course_settings, save_school_fee_settings
+    from .validators import parse_rupees_to_paise
+
+    if request.method == "POST":
+        if request.POST.get("action") == "reset":
+            try:
+                reset_pricing_settings()
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("office:settings")
+            messages.success(request, "Fee structure and default credits reset to school defaults.")
+            return redirect("office:settings")
+
+        try:
+            rows = []
+            for code in COURSES:
+                label = (request.POST.get(f"label_{code}") or "").strip()
+                if not label or len(label) > 60:
+                    raise ValidationError(f"Enter a short label (1–60 chars) for {code}.")
+                try:
+                    included = int(request.POST.get(f"included_{code}", ""))
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"Enter a valid whole number of credits for {label}.") from exc
+                if not 1 <= included <= 200:
+                    raise ValidationError(f"Credits for {label} must be between 1 and 200.")
+                try:
+                    minutes = int(request.POST.get(f"minutes_{code}", ""))
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"Enter valid lesson minutes for {label}.") from exc
+                if not 15 <= minutes <= 240:
+                    raise ValidationError(f"Lesson duration for {label} must be between 15 and 240 minutes.")
+                price_paise = parse_rupees_to_paise(request.POST.get(f"price_{code}", ""))
+                inclusions = (request.POST.get(f"inclusions_{code}") or "").strip()[:300]
+                rows.append(
+                    {
+                        "code": code,
+                        "label": label,
+                        "included": included,
+                        "minutes": minutes,
+                        "price_paise": price_paise,
+                        "inclusions": inclusions,
+                    }
+                )
+
+            extra_paise = parse_rupees_to_paise(request.POST.get("extra_lesson_rupees", ""))
+            try:
+                cancel_hours = int(request.POST.get("free_cancel_hours", ""))
+            except (TypeError, ValueError) as exc:
+                raise ValidationError("Enter a valid free cancellation window in hours.") from exc
+            if not 0 <= cancel_hours <= 48:
+                raise ValidationError("Free cancellation window must be between 0 and 48 hours.")
+
+            with transaction.atomic():
+                save_course_settings(rows, actor=request.user)
+                save_school_fee_settings(
+                    extra_paise=extra_paise,
+                    free_cancel_hours=cancel_hours,
+                    actor=request.user,
+                )
+            messages.success(request, "Fee structure and default credits updated.")
+            return redirect("office:settings")
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+            return render(
+                request,
+                "office/settings.html",
+                _pricing_settings_context(request),
+                status=400,
+            )
+
+    return render(request, "office/settings.html", _pricing_settings_context(request))
+
+
+@require_role("admin")
+@require_POST
+def credit_adjust(request):
+    from .pricing import adjust_learner_credits, set_learner_available_credits
+
+    mode = (request.POST.get("mode") or "delta").strip().lower()
+    if mode not in {"set", "delta"}:
+        messages.error(request, "Select a valid credit action.")
+        return redirect("office:settings")
+    reason = (request.POST.get("reason") or "").strip()[:120]
+    reason_suffix = f" ({reason})" if reason else ""
+
+    try:
+        learner_id = int(request.POST.get("learner_id", ""))
+        if not 0 < learner_id < 2**63:
+            raise ValueError
+    except (TypeError, ValueError):
+        messages.error(request, "Select a valid learner.")
+        return redirect("office:settings")
+
+    try:
+        if mode == "set":
+            try:
+                target = int(request.POST.get("target_available", ""))
+            except (TypeError, ValueError):
+                messages.error(request, "Enter a valid whole number for target available credits.")
+                return redirect("office:settings")
+            learner, updated, delta = set_learner_available_credits(learner_id, target, actor=request.user)
+            if delta == 0:
+                messages.info(request, f"{learner.name} already has {updated['available']} available credit(s).")
+            else:
+                messages.success(
+                    request,
+                    f"Set {learner.name}'s available credits to {updated['available']} ({delta:+d}){reason_suffix}.",
+                )
+        else:
+            try:
+                delta = int(request.POST.get("delta", ""))
+            except (TypeError, ValueError):
+                messages.error(request, "Enter a valid whole-number credit adjustment.")
+                return redirect("office:settings")
+            learner, updated = adjust_learner_credits(learner_id, delta, actor=request.user)
+            verb = "Added" if delta > 0 else "Deducted"
+            messages.success(
+                request,
+                f"{verb} {abs(delta)} credit(s) for {learner.name}{reason_suffix}. Available credits: {updated['available']}.",
+            )
+    except Learner.DoesNotExist:
+        messages.error(request, "Selected learner was not found.")
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    return redirect("office:settings")

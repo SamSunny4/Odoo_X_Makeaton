@@ -111,6 +111,7 @@ def day(request):
         "today": timezone.localdate(),
         "role": role,
         "summary": services.summary(request.user),
+        "free_cancel_hours": services.free_cancel_hours(),
     }
 
     if role == "admin":
@@ -298,7 +299,7 @@ def day(request):
         )
         .order_by("start", "pk")
     )
-    cancellation_window = timedelta(minutes=services.FREE_CANCEL_MINUTES)
+    cancellation_window = timedelta(hours=context["free_cancel_hours"])
     displayed = lessons if calendar else upcoming
     context["weather"] = weather.apply_forecast(displayed, now)
     for lesson in displayed:

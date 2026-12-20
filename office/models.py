@@ -257,3 +257,72 @@ class Installment(models.Model):
 
     def __str__(self):
         return f"{self.label} ({self.amount_paise}p due {self.due_date})"
+
+
+class CourseSetting(models.Model):
+    """Admin-configurable overrides for default course fees and lesson credits."""
+
+    code = models.CharField(max_length=12, primary_key=True)
+    label = models.CharField(max_length=60)
+    included_credits = models.PositiveSmallIntegerField()
+    minutes = models.PositiveSmallIntegerField()
+    price_paise = models.PositiveIntegerField()
+    inclusions = models.CharField(max_length=300, blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(included_credits__gte=1),
+                name="office_course_setting_positive_credits",
+            ),
+            models.CheckConstraint(
+                condition=Q(minutes__gte=15),
+                name="office_course_setting_min_minutes",
+            ),
+            models.CheckConstraint(
+                condition=Q(price_paise__gt=0),
+                name="office_course_setting_positive_price",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.label} ({self.included_credits} credits, {self.price_paise}p)"
+
+
+class SchoolFeeSetting(models.Model):
+    """Singleton row (pk=1) for school-wide add-on fees and cancellation rules."""
+
+    extra_lesson_paise = models.PositiveIntegerField(default=45000)
+    free_cancel_hours = models.PositiveSmallIntegerField(default=3)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(extra_lesson_paise__gt=0),
+                name="office_fee_setting_positive_extra",
+            ),
+            models.CheckConstraint(
+                condition=Q(free_cancel_hours__lte=48),
+                name="office_fee_setting_cancel_hours_cap",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Extra lesson {self.extra_lesson_paise}p, free cancel {self.free_cancel_hours}h"

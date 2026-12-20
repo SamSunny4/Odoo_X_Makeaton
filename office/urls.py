@@ -33,4 +33,6 @@ urlpatterns = [
         views.callback_update,
         name="callback_update",
     ),
+    path("office/settings/", views.pricing_settings, name="settings"),
+    path("office/settings/credits/", views.credit_adjust, name="credit_adjust"),
 ]

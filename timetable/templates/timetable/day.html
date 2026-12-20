@@ -103,7 +103,7 @@
                   {% csrf_token %}
                   <input type="hidden" name="version" value="{{ lesson.updated_at.isoformat }}">
                   <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-                  <small>Inside 3 hours this uses 1 credit (and closes the course if it is the final credit).</small>
+                  <small>Inside {{ free_cancel_hours }} hour{{ free_cancel_hours|pluralize }} this uses 1 credit (and closes the course if it is the final credit).</small>
                   <button class="btn" type="submit">Confirm learner cancellation</button>
                 </form></details>
                 <details><summary>School cancellation</summary>

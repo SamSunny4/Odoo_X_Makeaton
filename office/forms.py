@@ -6,7 +6,8 @@ from .services import add_six_calendar_months
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from core.courses import COURSES
+from core.templatetags.core_money import rupees
+from .pricing import extra_lesson_paise, get_courses, refresher_lesson_paise
 from core.forms import student_phone
 from core.models import Learner
 
@@ -18,11 +19,12 @@ from .validators import (
     validate_synthetic_phone,
 )
 
-COURSE_CHOICES = [(code, course["label"]) for code, course in COURSES.items()]
-ADDON_CHOICES = [
-    (Charge.Kind.EXTRA, "Extra lesson (₹450)"),
-    (Charge.Kind.REFRESHER, "Additional refresher lesson (₹700)"),
-]
+def course_choices():
+    return [(code, course["label"]) for code, course in get_courses().items()]
+
+
+def public_course_choices():
+    return [("", "Choose a course"), *course_choices()]
 
 
 class PublicEnquiryForm(forms.Form):
@@ -37,7 +39,7 @@ class PublicEnquiryForm(forms.Form):
         widget=forms.TextInput(attrs={"placeholder": "e.g. 0000000101"}),
     )
     course_code = forms.ChoiceField(
-        choices=[("", "Choose a course"), *COURSE_CHOICES], label="Course"
+        choices=public_course_choices, label="Course"
     )
     preferred_time = forms.ChoiceField(
         choices=[
@@ -75,7 +77,7 @@ class OfflineLeadForm(forms.Form):
     name = forms.CharField(max_length=100, label="Learner name")
     phone = forms.CharField(max_length=20, label="Phone number")
     source = forms.ChoiceField(choices=Learner.Source.choices, label="Enquiry source")
-    course_code = forms.ChoiceField(choices=COURSE_CHOICES, label="Course")
+    course_code = forms.ChoiceField(choices=course_choices, label="Course")
     has_ll = forms.BooleanField(required=False, label="Has learner's licence")
     preferred_time = forms.CharField(
         max_length=80, required=False, label="Preferred time"
@@ -185,7 +187,7 @@ class IntakeUpdateForm(forms.Form):
     pickup_minutes = forms.IntegerField(required=False, min_value=0, max_value=60,
                                         label="Pickup time before each lesson (minutes)")
     course_code = forms.ChoiceField(
-        choices=COURSE_CHOICES, required=False, label="Course"
+        choices=course_choices, required=False, label="Course"
     )
     has_ll = forms.BooleanField(required=False, label="Has learner's licence")
     preferred_time = forms.CharField(
@@ -327,7 +329,7 @@ class LearnerPayForm(forms.Form):
 
 
 class ExtraChargeForm(forms.Form):
-    kind = forms.ChoiceField(choices=ADDON_CHOICES, label="Add-on lesson")
+    kind = forms.ChoiceField(label="Add-on lesson")
     charged_on = forms.DateField(
         label="Charge date",
         initial=timezone.localdate,
@@ -337,14 +339,12 @@ class ExtraChargeForm(forms.Form):
 
     def __init__(self, *args, course_code=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if course_code == "refresh":
-            self.fields["kind"].choices = [
-                (Charge.Kind.REFRESHER, "Additional refresher lesson (₹700)")
-            ]
-        elif course_code is not None:
-            self.fields["kind"].choices = [
-                (Charge.Kind.EXTRA, "Extra lesson (₹450)")
-            ]
+        choices = []
+        if course_code != "refresh":
+            choices.append((Charge.Kind.EXTRA, f"Extra lesson ({rupees(extra_lesson_paise())})"))
+        if course_code in {None, "refresh"}:
+            choices.append((Charge.Kind.REFRESHER, f"Additional refresher lesson ({rupees(refresher_lesson_paise())})"))
+        self.fields["kind"].choices = choices
 
     def clean_request_key(self):
         return validate_request_key(self.cleaned_data["request_key"])
