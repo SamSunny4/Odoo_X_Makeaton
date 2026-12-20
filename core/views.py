@@ -216,7 +216,7 @@ def manifest(request):
 @require_safe
 def service_worker(request):
     # Cache only public static assets and the offline fallback; never cache authenticated HTML or POST forms.
-    js = """const CACHE_NAME = "firstgear-static-v4";
+    js = """const CACHE_NAME = "firstgear-static-v5";
 const PRECACHE_URLS = [
   "/offline/",
   "/static/core/base.css?v=4",
