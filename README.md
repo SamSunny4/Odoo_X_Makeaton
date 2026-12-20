@@ -77,8 +77,9 @@ Use **Home** to find the next pickup, **My schedule** for training notes and wea
 
 ## Optional tools
 
-- The [chatbot](chatbox/README.md) is connected on the landing page via `POST /chat/` (deduplicating repeat leads and linking `web_enquiry` for registration) and can also run standalone on port 8010 for isolated testing.
-- The [voice receptionist](ai_calling/README.md) runs in a separate notebook. Review the JSON export and paste up to 50 fictional calls into **Home → Import voice leads**. Exact retries are skipped. No live phone or WhatsApp integration is configured.
+- **AI Call & Chatbot (website + `.env`):** Copy [.env.example](.env.example) to `.env` (gitignored) and set `GEMINI_API_KEY`, optional `GEMINI_MODEL` (default `gemini-2.5-flash-lite`), and `FIRSTGEAR_SCHOOL_PHONE`. With a key set, the landing-page **Call** buttons open the hands-free **FirstGear AI Call** UI (`POST /call/`, live pause detection, structured lead extraction, callback saving) and the [chatbot](chatbox/README.md) (`POST /chat/`, also with live voice call mode) routes nuanced/unmatched questions to Gemini with automatic fallback to Python. Without a key, **Call** buttons open the device's default phone dialer (`tel:`) for `FIRSTGEAR_SCHOOL_PHONE`, and the chatbot runs Python-only.
+- The standalone [chatbot sandbox](chatbox/README.md) also runs offline on port 8010 for isolated testing.
+- The [voice receptionist notebook](ai_calling/README.md) runs in Google Colab; office staff can review exported JSON and paste up to 50 fictional calls into **Home → Import voice leads**. Exact retries are skipped. No live telecom or WhatsApp integration is configured.
 
 ## Verify changes
 

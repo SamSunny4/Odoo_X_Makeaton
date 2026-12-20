@@ -2,7 +2,8 @@
 
 FirstGear supports AI voice calling in two ways:
 1. **Website Call button (in-page AI Call UI or direct dialer):** Copy [.env.example](../.env.example) to `.env` in the repository root (gitignored) and paste your `GEMINI_API_KEY` and `FIRSTGEAR_SCHOOL_PHONE`.
-   - When `GEMINI_API_KEY` is set, the **Call AI** buttons on the landing page open the in-page voice receptionist (`POST /call/`, using browser `SpeechRecognition` + `speechSynthesis`, Gemini for open-ended questions, and direct callback saving).
+   - When `GEMINI_API_KEY` is set, the **Call AI** buttons on the landing page open the hands-free **FirstGear AI Call** screen (`POST /call/`, using `chatbox/static/voice_call.js` with `SpeechRecognition` + `speechSynthesis`, automatic `1.15s` pause detection + `+750 ms` filler-word grace, call timer, equalizer, mute/speaker/interrupt controls, Gemini/Python hybrid routing via `office/ai_brain.py` with live non-PII fleet/curriculum context and structured JSON lead extraction, and **Save callback request** directly into `db.sqlite3`).
+   - *Note:* Callers must click **Save callback request** to write the `Learner(source="call")` and due-today `Callback` row; auto-extraction fills demo `000xxxxxxx` phone numbers only, while any valid 10-digit phone typed into the form saves cleanly.
    - When `GEMINI_API_KEY` is blank, the **Call** buttons open the device's default phone dialer (`tel:` link) for `FIRSTGEAR_SCHOOL_PHONE`.
    - Optional `GEMINI_MODEL` overrides the default `gemini-2.5-flash-lite`. Never commit `.env` or put API keys in browser JavaScript.
 2. **Standalone Colab notebook:** [Upload the standalone notebook](firstgear_ai_calling_colab.ipynb) to [Google Colab](https://colab.research.google.com/). It runs inside the notebook output area without a public server or automatic lead import.

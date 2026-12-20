@@ -2,7 +2,7 @@
 
 [Open local dashboard](http://127.0.0.1:8000/revenue/) · [Setup and accounts](../README.md) · [Operations](operations.md) · [Architecture](../ARCHITECTURE.md)
 
-Sign in as office staff. Choose **Today**, **7 days**, **30 days**, **90 days** or **All time**. The default is the most recent 30 days including today in Pune. Future entries are excluded.
+Sign in as office staff. Both **Overview & charts** (`/revenue/`) and **Collections & dues** (`/office/collections/`) sit under the single **Revenue** navigation tab — analytics and charts on `/revenue/`, operational unpaid follow-up and overdue installments on `/office/collections/`. Choose **Today**, **7 days**, **30 days**, **90 days** or **All time**. The default is the most recent 30 days including today in Pune. Future entries are excluded.
 
 ## What the figures mean
 

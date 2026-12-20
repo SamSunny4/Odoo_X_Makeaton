@@ -28,7 +28,7 @@ The sun or moon button in the header switches the entire site between dark and l
 - **Controls and charts** use orange for primary actions and the current tab. Use `--accent-ink` for text links and `--on-accent` for text on an orange button. Mint, violet and gold distinguish chart series.
 - **Home screens** use a decorative [learner car](../static/brand/lesson-car.webp) beside the next lesson. The booking details identify the actual vehicle. On the office dashboard, select a reminder to open the matching lesson in tomorrow’s timetable.
 
-- **Landing page sections & photography:** Photorealistic hero (`office/static/office/firstgear-pune-real.jpg`), **Real roads, calm training** 2-card showcase (`firstgear-fleet-banner.jpg`, `firstgear-lesson-scene.jpg`), followed by redesigned **Choose your course** cards with tier badges, metadata chips, and checkmark inclusions. Preview all brand assets at **`http://127.0.0.1:8000/static/brand/preview.html`**.
+- **Landing page sections & photography:** Photorealistic hero (`office/static/office/firstgear-pune-real.jpg`) with **Call** CTA (in-page AI voice call UI when `GEMINI_API_KEY` is set, or direct `tel:` dialer fallback for `FIRSTGEAR_SCHOOL_PHONE`), **Real roads, calm training** 2-card showcase (`firstgear-fleet-banner.jpg`, `firstgear-lesson-scene.jpg`), followed by redesigned **Choose your course** cards with tier badges, metadata chips, and checkmark inclusions, plus floating **Call AI** / **Call us** and **Ask FirstGear** launchers (both supporting live hands-free voice calls with automatic pause detection). Preview all brand assets at **`http://127.0.0.1:8000/static/brand/preview.html`**.
 
 ### Learner portraits
 
@@ -36,13 +36,22 @@ The sun or moon button in the header switches the entire site between dark and l
 
 On a phone, choose a licence status on **Register** to reveal **Student and course details**. Pick a [demo portrait](../core/demo_portraits/) and check that the preview changes when you select another file. Test both themes at 320 and 390 CSS pixels. On **Schedule**, check that the portrait, name, time and lesson status stay readable together.
 
+### Navigation, settings & sub-tabs
+
+- **Settings gear menu:** All signed-in roles access **Change password** (plus username/role caption) from the header gear popover (`<details class="settings-menu">`). **Sign out** remains separate in the header actions / mobile Profile menu.
+- **Admin top bar (7 tabs):** **Home**, **Timetable**, **Learners**, **Fleet**, **Instructors**, **Callbacks**, **Revenue** — with shared `.section-tabs` sub-navigation inside grouped areas:
+  - **Fleet:** **Vehicles & availability** (`/timetable/fleet/#availability`, including `Mark unavailable` & `Close outage`) | **Equalisation** (`/timetable/fleet/equalisation/`) | **Fuel, service & fines** (`/academy/operations/`).
+  - **Instructors:** **Directory** (`/timetable/instructors/`) | **Leave requests** (`/timetable/leave/requests/`, with live pending count and **Mark leave directly**).
+  - **Revenue:** **Overview & charts** (`/revenue/`) | **Collections & dues** (`/office/collections/`).
+- **Timetable** shows a compact status card linking straight to **Manage leave →** and **Manage vehicle availability →**.
+
 ### Phone layouts
 
-At widths up to 48 rem, use the bottom tabs to switch screens. The top bar keeps the theme switch and, when supported, the install button as icons. The bottom tabs move out of the way while typing in a text field. Tap outside the field to restore them.
+At widths up to 48 rem, use the bottom tabs to switch screens. The top bar keeps the theme switch, settings gear icon and, when supported, the install button as icons. The bottom tabs move out of the way while typing in a text field. Tap outside the field to restore them.
 
 | Account | Bottom tabs |
 | --- | --- |
-| Instructor | Home, Schedule, Tasks |
+| Instructor | Home, Schedule, Tasks, Leave |
 | Learner | Home, Schedule, Learn, Progress, Record |
 | Admin | Home, Timetable, Learners, Fleet, Revenue |
 

@@ -1,6 +1,6 @@
 # FirstGear Chatbox (Standalone Test Sandbox)
 
-The standalone sandbox and the landing page use the same rule-based assistant. The sandbox saves callbacks locally. The landing page sends them to the school office.
+The standalone sandbox and the landing page share the same rule-based assistant (`assistant.py`) and hands-free live voice call controller (`static/voice_call.js`). On the landing page (`POST /chat/`), nuanced, multi-part, Hinglish, and unmatched questions also route to Gemini AI (when `GEMINI_API_KEY` is configured in `.env`) with automatic fallback to Python, while exact FAQs, privacy guards, and the 5-step callback capture flow stay deterministic and save real callbacks to the office queue. Suggestion chips appear only on the initial welcome screen and clear after the first message.
 
 ## Conversation memory
 
@@ -10,7 +10,7 @@ The widget keeps the current course, topic and unfinished callback fields in mem
 
 ## What's inside
 - `assistant.py` — Offline FirstGear assistant powered directly by `core/courses.py`, with privacy guards (blocks Aadhaar/PAN/DL/card numbers) and guided callback capture into `chatbox/sandbox_leads.json`.
-- `static/chatbox.css` and `static/chatbox.js` — The Ask FirstGear widget offers quick replies for lesson credits, instructor selection, fees and cancellations. **More questions** opens the rest of the FAQ.
+- `static/voice_call.js`, `static/chatbox.css` and `static/chatbox.js` — The **Ask FirstGear** widget shows initial welcome quick-reply topics (cleared after the first user message), sends up to 10 turns of bounded conversation history on the live site, and includes a header **Phone** button for hands-free live voice calls with automatic pause detection, filler-word grace, mute/speaker/interrupt controls, and a call timer.
 - `sandbox.html` & `server.py` — Standalone local server on **port 8010** so it won't clash with the main app on port 8000.
 - `tests.py` — Unit + live HTTP integration tests (`8/8 passing`).
 
