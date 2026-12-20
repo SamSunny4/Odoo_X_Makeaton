@@ -26,3 +26,8 @@ captured_leads.json
 captured_leads.csv
 logs/
 *.log
+
+# Local walkthrough recordings and narration
+*.mp4
+/Presentation/FirstGear-Script.*
+/Presentation/FirstGear-Prompter.html
