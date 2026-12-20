@@ -162,15 +162,15 @@
                       </form>
                     {% endif %}
                     {% if is_admin and not item.is_primary and item.course_exit != 'withdrawn' and item.enrolment_id %}
-                      <details>
+                      <details class="office-drop-details">
                         <summary class="office-meta">Drop / close</summary>
-                        <form method="post" action="{% url 'office:close_enrolment' learner.pk item.enrolment_id %}" class="office-cb-actions">
+                        <form method="post" action="{% url 'office:close_enrolment' learner.pk item.enrolment_id %}" class="office-drop-form">
                           {% csrf_token %}
                           <select name="reason" required>
                             <option value="withdrawn">Drop course</option>
                             <option value="completed">Mark completed</option>
                           </select>
-                          <label class="office-meta"><input type="checkbox" name="confirm" value="yes" required> Confirm</label>
+                          <label><input type="checkbox" name="confirm" value="yes" required> Confirm</label>
                           <button class="btn office-btn-danger office-btn-sm" type="submit">Close</button>
                         </form>
                       </details>
@@ -190,7 +190,7 @@
           {% csrf_token %}
           <input type="hidden" name="request_key" value="{{ add_course_request_key }}">
           <div class="office-actions" style="flex-wrap: wrap; align-items: end;">
-            <div class="office-field" style="min-width: 18rem;">
+            <div class="office-field" style="flex: 1 1 18rem; min-width: 0; max-width: 100%;">
               <label for="add-course-select">Course to add</label>
               <select id="add-course-select" name="course_code" required>
                 {% for opt in add_course_options %}

@@ -169,11 +169,16 @@
 .coach .note-form { padding: 0 var(--pad) var(--pad); display: grid; gap: .85rem; }
 .coach .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
 .coach label { display: grid; font-size: .9rem; font-weight: 600; gap: .3rem; }
-.coach main :is(input, select, textarea) {
+.coach main :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
   min-height: 2.75rem; font: inherit; font-weight: 450; padding: .55rem .65rem;
   border: 1px solid var(--border-strong); border-radius: .55rem;
   background: var(--surface); color: var(--text); max-width: 100%;
 }
+.coach main input[type="checkbox"],
+.coach main input[type="radio"] {
+  width: 1.15rem; height: 1.15rem; min-height: 0; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--accent);
+}
+.coach label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
 .coach textarea { resize: vertical; }
 .coach .note-form small { margin-top: -.5rem; }
 

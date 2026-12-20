@@ -26,9 +26,15 @@
     }
     .settings-kpis {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 0.9rem;
       margin-bottom: 1.5rem;
+    }
+    @media (max-width: 780px) {
+      .settings-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 480px) {
+      .settings-kpis { grid-template-columns: minmax(0, 1fr); }
     }
     .settings-kpi {
       background: var(--surface);
@@ -182,13 +188,13 @@
     <form method="post" id="fee-settings-form">
       {% csrf_token %}
       <div class="table-wrap">
-        <table>
+        <table style="font-size:.9rem">
           <thead>
             <tr>
               <th>Code</th>
               <th>Course label</th>
-              <th>Default credits</th>
-              <th>Minutes / lesson</th>
+              <th>Credits</th>
+              <th>Minutes</th>
               <th>Fee (₹)</th>
               <th>Extra (₹)</th>
               <th>₹ / credit</th>
@@ -199,19 +205,19 @@
             {% for row in course_rows %}
               <tr data-course-row="{{ row.code }}">
                 <td><code>{{ row.code }}</code></td>
-                <td><input type="text" name="label_{{ row.code }}" value="{{ row.label }}" maxlength="60" required style="min-width:9.5rem"></td>
-                <td><input type="number" data-credits-input name="included_{{ row.code }}" value="{{ row.included }}" min="1" max="200" required style="width:5.5rem"></td>
-                <td><input type="number" name="minutes_{{ row.code }}" value="{{ row.minutes }}" min="15" max="240" required style="width:5.5rem"></td>
-                <td><input type="number" data-price-input step="0.01" min="1" name="price_{{ row.code }}" value="{{ row.price_rupees }}" required style="width:7.2rem"></td>
+                <td><input type="text" name="label_{{ row.code }}" value="{{ row.label }}" maxlength="60" required style="min-width:8.5rem"></td>
+                <td><input type="number" data-credits-input name="included_{{ row.code }}" value="{{ row.included }}" min="1" max="200" required style="width:4.8rem"></td>
+                <td><input type="number" name="minutes_{{ row.code }}" value="{{ row.minutes }}" min="15" max="240" required style="width:4.8rem"></td>
+                <td><input type="number" data-price-input step="0.01" min="1" name="price_{{ row.code }}" value="{{ row.price_rupees }}" required style="width:6.6rem"></td>
                 <td>
                   {% if row.code == "refresh" %}
-                    <span class="muted" style="font-size:.82rem">Same as fee</span>
+                    <span class="muted" style="font-size:.82rem;white-space:nowrap">Same as fee</span>
                   {% else %}
-                    <input type="number" step="0.01" min="1" name="extra_price_{{ row.code }}" value="{{ row.extra_price_rupees }}" placeholder="{{ extra_lesson_rupees }}" style="width:6.2rem" aria-label="Extra lesson fee for {{ row.label }}">
+                    <input type="number" step="0.01" min="1" name="extra_price_{{ row.code }}" value="{{ row.extra_price_rupees }}" placeholder="{{ extra_lesson_rupees }}" style="width:5.8rem" aria-label="Extra lesson fee for {{ row.label }}">
                   {% endif %}
                 </td>
                 <td><span class="course-rate-pill" data-rate-out>₹{{ row.per_credit_rupees }}</span></td>
-                <td><input type="text" name="inclusions_{{ row.code }}" value="{{ row.inclusions }}" maxlength="300" style="min-width:15rem;width:100%"></td>
+                <td><input type="text" name="inclusions_{{ row.code }}" value="{{ row.inclusions }}" maxlength="300" style="min-width:13rem;width:100%"></td>
               </tr>
             {% endfor %}
           </tbody>

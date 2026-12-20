@@ -6,6 +6,7 @@
 .office-field input[type="text"],
 .office-field input[type="date"],
 .office-field input[type="tel"],
+.office-field input[type="number"],
 .office-field select {
   box-sizing: border-box;
   width: 100%;
@@ -65,6 +66,37 @@
 .office-inline-search { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
 .office-inline-search .office-field { flex: 1 1 15rem; }
 .office-cb-actions { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.office-cb-actions select,
+.office-drop-form select {
+  min-height: 2rem;
+  padding: .2rem .45rem;
+  font: inherit;
+  font-size: .85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .35rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.office-cb-actions input[type="checkbox"],
+.office-drop-form input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  min-height: 0;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.office-cb-actions label:has(input[type="checkbox"]),
+.office-drop-form label:has(input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  font-weight: 600;
+  font-size: .85rem;
+  cursor: pointer;
+}
+.office-drop-details summary { cursor: pointer; font-weight: 600; color: var(--danger-text); }
+.office-drop-form { display: grid; gap: .45rem; justify-items: start; margin-top: .45rem; min-width: 9.5rem; }
 .office-cb-retry { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .office-cb-retry input[type="date"] {
   min-height: 2rem;
@@ -104,3 +136,9 @@
 .course-exit summary { cursor: pointer; font-weight: 650; }
 .course-exit form { margin-top: 1rem; justify-items: start; }
 .course-exit select { font: inherit; padding: .65rem; max-width: 100%; }
+.course-exit label:has(input[type="checkbox"]) {
+  display: flex; align-items: flex-start; gap: .55rem; font-weight: 600; line-height: 1.4; cursor: pointer;
+}
+.course-exit input[type="checkbox"] {
+  width: 1.15rem; height: 1.15rem; min-height: 0; margin: .15rem 0 0; flex: 0 0 auto; accent-color: var(--accent);
+}

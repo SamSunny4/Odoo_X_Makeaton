@@ -9,7 +9,7 @@
     {% if enrolments|length > 1 %}
       <nav class="actions screen" aria-label="Course lesson card" style="margin-top:.4rem">
         {% for enr in enrolments %}
-          <a class="btn{% if enr.course_code != course_code %} office-btn-secondary{% endif %}" href="?course={{ enr.course_code }}">{{ enr.get_course_code_display }}</a>
+          <a class="btn{% if enr.course_code != course_code %} secondary{% endif %}"{% if enr.course_code == course_code %} aria-current="page"{% endif %} href="?course={{ enr.course_code }}">{{ enr.get_course_code_display }}</a>
         {% endfor %}
       </nav>
     {% endif %}

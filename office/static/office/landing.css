@@ -135,6 +135,18 @@
 .section { padding-block: clamp(3.5rem, 5vw, 5.5rem); }
 .section-head { text-align: center; margin-bottom: 2.2rem; }
 .section-head p { margin-top: .65rem; font-size: 1.05rem; }
+.section-head .combo-note {
+  display: inline-block;
+  margin-top: 1rem;
+  padding: .5rem 1.05rem;
+  border-radius: 999px;
+  background: var(--peach-soft);
+  border: 1px solid var(--orange);
+  color: var(--accent-ink);
+  font-size: .92rem;
+  font-weight: 600;
+}
+.section-head .combo-note strong { color: var(--text); }
 .course-list { gap: 1.25rem; align-items: stretch; }
 .course {
   display: flex;

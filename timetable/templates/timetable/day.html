@@ -169,7 +169,7 @@
     {% if event.previous %}{{ event.previous }} → {% endif %}{{ event.current }}</p>{% empty %}<p>No changes recorded.</p>{% endfor %}</details>
   {% for item in pending_changes %}
     {% if forloop.first %}<h2>Awaiting learner confirmation</h2>{% endif %}
-    <div class="panel">
+    <div class="panel tt-recovery-card">
       <p>
         <strong>{{ item.learner.name }}</strong> ·
         {% if item.has_proposal %}
@@ -185,27 +185,29 @@
         · Reply by {{ item.recovery_due|date:"d M H:i" }} · <a href="{% url 'office:detail' item.learner_id %}">Follow up{% if not item.learner.user.is_active %} by phone{% endif %}</a>
       </p>
       <details><summary>Log call attempt</summary>
-        <form method="post" action="{% url 'timetable:log_contact' item.pk %}" class="tt-fields">
+        <form method="post" action="{% url 'timetable:log_contact' item.pk %}" class="tt-fields" style="margin-top:.45rem">
           {% csrf_token %}<input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
           <input type="text" name="note" maxlength="200" placeholder="Call note (optional)">
           <label><input type="checkbox" name="reached" value="yes"> Reached learner</label>
           <button class="btn secondary" type="submit">Log attempt</button>
         </form>
       </details>
-      <form method="post" action="{% url 'timetable:acknowledge' item.pk %}" class="tt-fields">
-        {% csrf_token %}<input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
-        <label><input type="checkbox" name="phone_consent" required> I spoke with this learner{% if item.learner.user.is_active %} (portal login active — phone reply){% endif %}</label>
-        <button class="btn" name="decision" value="accept">Record acceptance</button>
-        <button class="btn secondary" name="decision" value="decline">Record decline</button>
-      </form>
-      {% if item.start > now %}
-      <form method="post" action="{% url 'timetable:cancel' item.pk %}" class="tt-fields">
-        {% csrf_token %}
-        <input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
-        <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
-        <button class="btn secondary" type="submit">{% if item.has_proposal %}Withdraw proposal{% else %}Release offer (no charge){% endif %}</button>
-      </form>
-      {% endif %}
+      <div class="tt-recovery-actions">
+        <form method="post" action="{% url 'timetable:acknowledge' item.pk %}">
+          {% csrf_token %}<input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
+          <label><input type="checkbox" name="phone_consent" required> I spoke with this learner{% if item.learner.user.is_active %} (portal login active — phone reply){% endif %}</label>
+          <button class="btn" name="decision" value="accept">Record acceptance</button>
+          <button class="btn secondary" name="decision" value="decline">Record decline</button>
+        </form>
+        {% if item.start > now %}
+        <form method="post" action="{% url 'timetable:cancel' item.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="version" value="{{ item.updated_at.isoformat }}">
+          <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
+          <button class="btn secondary" type="submit">{% if item.has_proposal %}Withdraw proposal{% else %}Release offer (no charge){% endif %}</button>
+        </form>
+        {% endif %}
+      </div>
     </div>
   {% endfor %}
   {% if overdue_outcomes %}

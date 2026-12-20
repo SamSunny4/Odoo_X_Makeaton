@@ -9,8 +9,11 @@
 .work .row{border-top:1px solid var(--border);padding:.85rem 0;overflow-wrap:anywhere}
 .work form p,.work form label{display:grid;gap:.4rem}
 .work input,.work select,.work textarea{max-width:100%;border:1px solid var(--border-strong);border-radius:.5rem;padding:.65rem;background:var(--surface);color:var(--text);font:inherit}
-.work input[type=radio],.work input[type=checkbox]{width:auto;accent-color:var(--accent)}
-.work label.option,.work form p:has(input[type=checkbox]){display:flex;gap:.55rem;padding:.55rem 0;align-items:center}
+.work input[type=radio],.work input[type=checkbox]{width:1.1rem;height:1.1rem;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--accent);cursor:pointer}
+.work label.option,.work label:has(input[type=checkbox]),.work form p:has(input[type=checkbox]){display:flex;gap:.5rem;padding:.35rem 0;align-items:center;font-weight:600;cursor:pointer}
+.work .btn.secondary{background:var(--surface);color:var(--text);border:1px solid var(--border-strong)}
+.work .btn.secondary:hover{background:var(--surface-elevated)}
+.work .btn[aria-current="page"]{box-shadow:0 0 0 2px var(--accent-soft)}
 .work fieldset{border:0;border-top:1px solid var(--border);padding:1rem 0}
 .work legend{font-weight:650;padding:.6rem 0}
 .work summary{cursor:pointer;font-weight:650;padding:.55rem 0}
