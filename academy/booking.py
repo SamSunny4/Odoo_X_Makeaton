@@ -40,7 +40,7 @@ def available(learner, day, earliest, purpose, original=None, limit=3, *, prefer
     kind = course["kind"]
     now = now or timezone.now()
     if purpose == "test":
-        s.check_test_date(learner, day, course_code=enrolment.course_code if enrolment else None)
+        s.check_test_date(learner, day, course_code=enrolment.course_code if enrolment and not enrolment.is_primary else None)
     if original and original.purpose != purpose:
         raise s.ScheduleError("Refresh the original booking.")
     if not original and purpose == "practice" and learner.stage != "enrolled":

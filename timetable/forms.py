@@ -27,6 +27,14 @@ class _InstructorChoiceField(forms.ModelChoiceField):
         return f"{obj.code} · {obj.name}{suffix}"
 
 
+class _VehicleSelect(forms.Select):
+    def create_option(self, name, value, *args, **kwargs):
+        option = super().create_option(name, value, *args, **kwargs)
+        if hasattr(value, "instance"):
+            option["attrs"]["data-kind"] = value.instance.kind
+        return option
+
+
 class _VehicleChoiceField(forms.ModelChoiceField):
     def label_from_instance(self, obj):
         profile = getattr(obj, "profile", None)
@@ -35,6 +43,15 @@ class _VehicleChoiceField(forms.ModelChoiceField):
 
 
 class BookingForm(forms.Form):
+    def __init__(self, *args, **kwargs):
+        from office.pricing import get_courses
+
+        super().__init__(*args, **kwargs)
+        self.fields["course_code"].choices = [
+            ("", "Auto-match vehicle"),
+            *((code, course["label"]) for code, course in get_courses().items()),
+        ]
+
     learner = _LearnerChoiceField(
         queryset=Learner.objects.filter(
             Q(stage=Learner.Stage.ENROLLED) | Q(stage=Learner.Stage.TRIAL),
@@ -48,13 +65,6 @@ class BookingForm(forms.Form):
         label="Lesson type",
     )
     course_code = forms.ChoiceField(
-        choices=[
-            ("", "Auto-match vehicle"),
-            ("two", "Two-Wheeler"),
-            ("car", "Car Learner"),
-            ("plus", "Car + Licence"),
-            ("refresh", "Refresher"),
-        ],
         required=False,
         label="Course (multi-course)",
     )
@@ -62,6 +72,7 @@ class BookingForm(forms.Form):
         queryset=Instructor.objects.select_related("profile", "user").order_by("code")
     )
     vehicle = _VehicleChoiceField(
+        widget=_VehicleSelect,
         queryset=Vehicle.objects.select_related("profile").order_by("code")
     )
     date = forms.DateField(

@@ -339,7 +339,7 @@ class ExtraChargeForm(forms.Form):
             if len(codes) == 1 and codes[0] != "refresh":
                 choices.append((Charge.Kind.EXTRA, f"Extra lesson ({rupees(extra_lesson_paise(codes[0]))})"))
             else:
-                choices.append((Charge.Kind.EXTRA, f"Extra lesson ({rupees(extra_lesson_paise(course_code))})"))
+                choices.append((Charge.Kind.EXTRA, "Extra lesson at selected course rate"))
         if "refresh" in codes or course_code in {None, "refresh"}:
             choices.append((Charge.Kind.REFRESHER, f"Additional refresher lesson ({rupees(refresher_lesson_paise())})"))
         self.fields["kind"].choices = choices

@@ -946,6 +946,7 @@ def close_course_records(learner_id, reason, actor=None, now=None):
                 tt.cancel_lesson(
                     lesson_id=lesson_id,
                     school=True,
+                    cancel_booking=True,
                     reason="Learner withdrawn",
                     now=now,
                     actor=actor,
@@ -985,11 +986,21 @@ def close_single_course_enrolment(learner_id, enrolment_id, reason, actor=None, 
         learner = Learner.objects.select_for_update().get(pk=learner_id)
         enrolment = CourseEnrolment.objects.select_for_update().get(pk=enrolment_id, learner=learner)
         if enrolment.is_primary:
+            if reason == Learner.Exit.WITHDRAWN and learner.enrolments.filter(is_primary=False, course_exit="").exists():
+                raise ValidationError("Use the account withdrawal action to close all courses.")
             return close_course_records(learner.pk, reason, actor=actor, now=now)
         if enrolment.course_exit == Learner.Exit.WITHDRAWN:
             raise ValidationError("This course enrolment has already been withdrawn.")
         enrolment.course_exit = reason
         enrolment.save(update_fields=["course_exit"])
+        if learner.course_exit and not learner.enrolments.filter(is_primary=False, course_exit="").exists():
+            from academy.models import FamilyAccess
+            from academy.portraits import end_course
+            from timetable.models import WaitEntry
+
+            end_course(learner.pk, learner.course_exit)
+            WaitEntry.objects.filter(learner=learner).delete()
+            FamilyAccess.objects.filter(learner=learner).delete()
         if reason == Learner.Exit.WITHDRAWN:
             future_ids = list(
                 Lesson.objects.select_for_update()
@@ -1005,6 +1016,7 @@ def close_single_course_enrolment(learner_id, enrolment_id, reason, actor=None, 
                 tt.cancel_lesson(
                     lesson_id=lesson_id,
                     school=True,
+                    cancel_booking=True,
                     reason=f"Dropped {enrolment.get_course_code_display()}",
                     now=now,
                     actor=actor,

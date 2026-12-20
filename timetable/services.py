@@ -91,7 +91,7 @@ def resolve_enrolment(learner, *, enrolment=None, enrolment_id=None, course_code
 
 
 def _course_for(learner, enrolment=None):
-    code = enrolment.course_code if enrolment is not None else learner.course_code
+    code = enrolment.course_code if enrolment is not None and not enrolment.is_primary else learner.course_code
     course = get_course(code)
     if not course:
         raise ScheduleError("This learner has no valid course for scheduling.")
@@ -354,7 +354,7 @@ def _validate_slot(
         raise ScheduleError("The vehicle is already booked in that slot.")
 
     if purpose == "test":
-        check_test_date(learner, day, course_code=enrolment.course_code if enrolment else None)
+        check_test_date(learner, day, course_code=enrolment.course_code if enrolment and not enrolment.is_primary else None)
     if purpose != "practice" and Lesson.objects.filter(
         learner=learner, purpose=purpose, status__in=ACTIVE_STATUSES
     ).exclude(pk=exclude_lesson_id).exists():
@@ -615,7 +615,7 @@ def resolve_disruption(*, lesson_id, vehicle_id=None, instructor_id=None,
 
 
 @_busy_guard
-def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None, expected_version=None):
+def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None, expected_version=None, cancel_booking=False):
     from . import recovery
     now = now or timezone.now()
     with transaction.atomic():
@@ -630,7 +630,7 @@ def cancel_lesson(*, lesson_id, school=False, reason="", now=None, actor=None, e
                 school = True
                 reason = "Weather hold"
         # Withdrawing a pending proposal keeps the original confirmed booking intact.
-        if lesson.has_proposal and lesson.status == "booked" and not reason.startswith("Learner withdrawn"):
+        if lesson.has_proposal and lesson.status == "booked" and not (school and cancel_booking):
             if school or lesson.change_pending:
                 lesson.change_pending = False
                 lesson.proposed_start = None
@@ -1346,10 +1346,17 @@ def populate_suggestions(lessons):
     busy = defaultdict(list)
     minutes = Counter()
     rows = Lesson.objects.filter(
-        start__gte=start, start__lt=end,
+        Q(start__gte=start, start__lt=end) | Q(change_pending=True, proposed_start__gte=start, proposed_start__lt=end),
         status__in=(*ACTIVE_STATUSES, Lesson.Status.COMPLETED),
-    ).values_list("pk", "vehicle_id", "start", "end", "status", "learner__pickup_minutes")
-    for pk, vid, begins, ends, status, buffer in rows:
+    ).values_list(
+        "pk", "vehicle_id", "start", "end", "status", "learner__pickup_minutes",
+        "proposed_vehicle_id", "proposed_start", "proposed_end", "change_pending",
+    )
+    for pk, vid, begins, ends, status, buffer, proposed_vehicle, proposed_start, proposed_end, pending in rows:
+        if pending and proposed_start and proposed_end:
+            busy[proposed_vehicle or vid, timezone.localdate(proposed_start)].append(
+                (pk, proposed_start - timedelta(minutes=buffer), proposed_end)
+            )
         key = (vid, timezone.localdate(begins))
         if status in ACTIVE_STATUSES:
             busy[key].append((pk, begins - timedelta(minutes=buffer), ends))

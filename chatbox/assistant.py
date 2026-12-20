@@ -275,6 +275,7 @@ def reply_to_message(
     courses=COURSES,
     extra_paise=EXTRA_LESSON_RUPEES * 100,
     cancel_hours=FREE_CANCEL_HOURS,
+    combo_paise=0,
     leads_path: Path = DEFAULT_LEADS_PATH,
     on_save_lead: Callable[[dict], None] | None = None,
 ) -> dict:
@@ -336,7 +337,7 @@ def reply_to_message(
             context["course"] = state["lead"].get("course_code") or state.get("course")
             if step == "cb_ll" and re.search(r"\b(?:one|have it|need it|without it)\b", low):
                 text = "Learner’s licence"
-            side = _faq(text, context, courses, extra_paise, cancel_hours)
+            side = _faq(text, context, courses, extra_paise, cancel_hours, combo_paise)
             if not state["lead"].get("course_code") and context.get("course"):
                 state["course"] = context["course"]
             return _resume(state, courses, side["reply"])
@@ -357,7 +358,7 @@ def reply_to_message(
         next_state = {"flow": "cb_name", "lead": {}, "course": course}
         detail = f" for {courses[course]['label']}" if course else ""
         return _resume(next_state, courses, f"I can take a callback request{detail}. The office confirms trials and bookings separately.")
-    return _faq(text, state, courses, extra_paise, cancel_hours)
+    return _faq(text, state, courses, extra_paise, cancel_hours, combo_paise)
 
 
 PROMPTS = {
@@ -384,7 +385,7 @@ def _resume(state, courses, prefix=""):
     return _answer(state, (prefix + "\n\n" + prompt).strip(), choices + ["Cancel"])
 
 
-def _faq(text, state, courses, extra_paise, cancel_hours):
+def _faq(text, state, courses, extra_paise, cancel_hours, combo_paise):
     low = text.casefold().strip(" .!?")
     explicit = _detect_course_code(low, courses)
     code = explicit or state.get("course")
@@ -404,6 +405,22 @@ def _faq(text, state, courses, extra_paise, cancel_hours):
         return re.search(r"\b(?:" + pattern + r")\b", low)
 
     choices = [c["label"] for c in courses.values()]
+    rates = {c["label"]: c.get("extra_lesson_paise", extra_paise)
+             for key, c in courses.items() if key != "refresh"}
+    if len(set(rates.values())) == 1:
+        extra_text = f"Extra practice costs {_rupees_text(next(iter(rates.values())))} per lesson outside the Refresher course."
+    else:
+        extra_text = "Extra lessons: " + ", ".join(
+            f"{label} {_rupees_text(amount)}" for label, amount in rates.items()
+        ) + "."
+    if asks(r"combo|bundle|both courses|combination"):
+        options = []
+        for key in ("car", "plus"):
+            total = courses["two"]["price_paise"] + courses[key]["price_paise"] - combo_paise
+            options.append(f"{courses['two']['label']} + {courses[key]['label']}: {_rupees_text(total)}")
+        note = f"Combo discount: {_rupees_text(combo_paise)}." if combo_paise else "No combo discount is active."
+        return say("\n".join([note, *options]), choices)
+
     callback = "Request a callback"
     compare = "Compare all courses"
     follow = ["How long is each lesson?", "Is pickup included?", "Extra lesson cost", callback]
@@ -449,7 +466,9 @@ def _faq(text, state, courses, extra_paise, cancel_hours):
                 codes = named
         state.pop("course", None)
         lines = [_course_summary(k, courses) for k in codes]
-        lines.append(f"Extra practice costs {_rupees_text(extra_paise)} per lesson outside the Refresher course.")
+        lines.append(extra_text)
+        if combo_paise:
+            lines.append(f"Save {_rupees_text(combo_paise)} when combining Two-Wheeler with either full car course.")
         return say("\n".join(lines), [courses[k]["label"] for k in codes] + [callback])
 
     if asks(r"mock test|study guide|road signs?|quiz|practice test"):
@@ -510,9 +529,9 @@ def _faq(text, state, courses, extra_paise, cancel_hours):
     if not code and subject == "pickup":
         return say("Home pickup is included with Car Learner and Car + Licence. Enter your pickup area during registration.", choices, subject)
     if not code and subject == "extra":
-        return say(f"Extra practical lessons cost {_rupees_text(extra_paise)} each. Refresher lessons cost {_rupees_text(courses['refresh']['price_paise'])} each. Which course should I calculate the total for?", choices, subject)
+        return say(f"{extra_text} Refresher lessons cost {_rupees_text(courses['refresh']['price_paise'])} each. Which course should I calculate the total for?", choices, subject)
     if not code and (subject == "price" or asks("courses|packages")):
-        return _faq("Compare all courses", state, courses, extra_paise, cancel_hours)
+        return _faq("Compare all courses", state, courses, extra_paise, cancel_hours, combo_paise)
     if not code and subject:
         return say("Which course do you mean?", choices, subject)
     if code and (explicit or subject or low in {"that one", "this one", "more", "tell me more"}):

@@ -26,8 +26,8 @@
   <p>This certifies that</p>
   <h2>{{ person.name }}</h2>
   <hr>
-  <p>has completed the <strong>{{ person.get_course_code_display }}</strong> course at FirstGear Pune.</p>
-  <p>Issued {{ issued|date:"j F Y" }} · School record FG-{{ person.pk|stringformat:"06d" }}</p>
+  <p>has completed the <strong>{{ course_label }}</strong> course at FirstGear Pune.</p>
+  <p>Issued {{ issued|date:"j F Y" }} · School record FG-{{ person.pk|stringformat:"06d" }}-{{ course_code|upper }}</p>
   <small>This certificate records school training only. It does not confer a driving licence.</small>
 </article>
 <div class="award-actions"><button type="button" class="btn" onclick="window.print()">Print or save PDF</button></div>

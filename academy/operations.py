@@ -316,6 +316,18 @@ def reports(request):
 @require_safe
 def certificate(request, pk):
     person = profile(request, pk)
-    if person.course_exit != Learner.Exit.COMPLETED:
+    code = request.GET.get("course") or person.course_code
+    if person.course_exit == Learner.Exit.WITHDRAWN:
         raise Http404
-    return render(request, "academy/certificate.html", {"person": person, "issued": timezone.localdate()})
+    if code == person.course_code:
+        if person.course_exit != Learner.Exit.COMPLETED:
+            raise Http404
+        label = person.get_course_code_display()
+    else:
+        enrolment = get_object_or_404(
+            person.enrolments, course_code=code, is_primary=False, course_exit=Learner.Exit.COMPLETED
+        )
+        label = enrolment.get_course_code_display()
+    return render(request, "academy/certificate.html", {
+        "person": person, "course_label": label, "course_code": code, "issued": timezone.localdate(),
+    })

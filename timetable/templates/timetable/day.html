@@ -133,7 +133,7 @@
 <section class="panel">
   <h2>Book a lesson</h2>
   <p class="muted">Schedule a practice, trial, or RTO test slot directly. Need automatic free-slot suggestions? Open a <a href="{% url 'office:index' %}">learner record</a> and choose <strong>Find lesson times</strong>.</p>
-  <form method="post" action="{% url 'timetable:book' %}" class="tt-fields">
+  <form id="manual-booking" method="post" action="{% url 'timetable:book' %}" class="tt-fields">
     {% csrf_token %}
     <input type="hidden" name="return_date" value="{{ selected_date|date:'Y-m-d' }}">
     {% for field in book_form %}
@@ -141,6 +141,23 @@
     {% endfor %}
     <p><button class="btn" type="submit">Book lesson</button></p>
   </form>
+  <script>
+    (() => {
+      const {purpose, course_code: course, vehicle} = document.getElementById("manual-booking").elements;
+      function sync() {
+        if (purpose.value === "test") course.value = "plus";
+        const kind = course.value === "two" ? "scooter" : course.value ? "car" : "";
+        for (const option of vehicle.options) {
+          const excluded = !!(kind && option.value && option.dataset.kind !== kind);
+          option.disabled = option.hidden = excluded;
+          if (excluded && option.selected) vehicle.value = "";
+        }
+      }
+      purpose.addEventListener("change", sync);
+      course.addEventListener("change", sync);
+      sync();
+    })();
+  </script>
 </section>
 
 <section class="panel">

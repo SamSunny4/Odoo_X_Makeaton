@@ -277,6 +277,24 @@ class TimetableServiceTests(TestCase):
         lesson.refresh_from_db()
         self.assertEqual(lesson.status, Lesson.Status.LATE_CANCELLED)
 
+    def test_dropping_a_course_releases_booking_and_pending_move(self):
+        from office.services import enrol_additional_course, close_single_course_enrolment
+
+        course, _, _ = enrol_additional_course(self.learner.pk, "refresh")
+        lesson = services.create_lesson(
+            learner_id=self.learner.pk, instructor_id=self.i01.pk, vehicle_id=self.car["CAR01"].pk,
+            date=self.day, start_time=time(8), now=self.now, enrolment_id=course.pk,
+        )
+        changed = services.move_lesson(
+            lesson_id=lesson.pk, instructor_id=self.i02.pk, vehicle_id=self.car["CAR02"].pk,
+            date=self.day, start_time=time(9), now=self.now, propose=True,
+        )
+        self.assertTrue(changed.has_proposal)
+        close_single_course_enrolment(self.learner.pk, course.pk, "withdrawn", now=self.now)
+        lesson.refresh_from_db()
+        self.assertFalse(lesson.has_proposal)
+        self.assertEqual(lesson.status, Lesson.Status.CANCELLED)
+
     def test_cancellation_180_is_free_and_179_is_late(self):
         ten = time(10, 0)
         free_lesson = self.book(learner=self.learner, vehicle=self.car["CAR01"], clock=ten)

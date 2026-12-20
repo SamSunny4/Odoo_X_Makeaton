@@ -504,3 +504,69 @@ class AdminPricingSettingsTests(TestCase):
             {"request_key": "upg-primary-0002"},
         )
         self.assertEqual(Charge.objects.filter(learner=self.learner, kind=Charge.Kind.UPGRADE).count(), 1)
+
+    def test_milestones_belong_to_the_selected_enrolment(self):
+        from academy.lesson_card import build_lesson_card
+        from academy.models import SkillMilestone
+        from office.services import enrol_additional_course
+
+        learner, _, _ = enrol_learner(self.learner.pk, actor=self.admin)
+        refresher, _, _ = enrol_additional_course(learner.pk, "refresh", actor=self.admin)
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse("lesson_card", args=[learner.pk]), {
+            "course_code": "refresh", "code": "parking_reversing", "status": "test_ready",
+        })
+        self.assertEqual(response.status_code, 302)
+        milestone = SkillMilestone.objects.get(learner=learner, code="parking_reversing")
+        self.assertEqual(milestone.secondary_enrolment, refresher)
+        self.assertEqual(build_lesson_card(learner, course_code="car")["readiness"]["skills_ready"], 0)
+        self.assertEqual(build_lesson_card(learner, course_code="refresh")["readiness"]["skills_ready"], 1)
+
+    def test_pass_and_certificate_belong_to_secondary_licence_course(self):
+        from datetime import timedelta
+        from office.services import enrol_additional_course
+
+        self.learner.course_code = "two"
+        self.learner.save()
+        learner, _, _ = enrol_learner(self.learner.pk, actor=self.admin)
+        plus, _, _ = enrol_additional_course(learner.pk, "plus", actor=self.admin)
+        self.client.force_login(self.admin)
+        day = timezone.localdate()
+        result = self.client.post(reverse("office:licence", args=[learner.pk]), {
+            "ll_issue_date": day - timedelta(days=43), "test_date": day, "test_result": "pass",
+        })
+        self.assertEqual(result.status_code, 302)
+        learner.refresh_from_db()
+        plus.refresh_from_db()
+        self.assertEqual(learner.course_exit, "")
+        self.assertEqual(plus.course_exit, "completed")
+        url = reverse("certificate", args=[learner.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertContains(self.client.get(url + "?course=plus"), "Car + Licence")
+
+    def test_waitlist_open_until_last_enrolment_closes(self):
+        from office.services import close_course_records, close_single_course_enrolment, enrol_additional_course
+        from timetable.models import WaitEntry
+        from timetable.forms import BookingForm
+
+        learner, _, _ = enrol_learner(self.learner.pk, actor=self.admin)
+        two, _, _ = enrol_additional_course(learner.pk, "two", actor=self.admin)
+        close_course_records(learner.pk, "completed", actor=self.admin)
+        self.assertTrue(BookingForm().fields["learner"].queryset.filter(pk=learner.pk).exists())
+        self.client.force_login(self.student_user)
+        self.assertContains(self.client.get(reverse("timetable:day")), "Practice waitlist")
+        self.client.post(reverse("timetable:waitlist"), {"day": timezone.localdate()})
+        self.assertTrue(WaitEntry.objects.filter(learner=learner).exists())
+        close_single_course_enrolment(learner.pk, two.pk, "withdrawn", actor=self.admin)
+        self.assertFalse(WaitEntry.objects.filter(learner=learner).exists())
+
+    def test_chat_quotes_course_specific_rates_and_combo(self):
+        from chatbox.assistant import reply_to_message
+        courses = get_courses()
+        courses["two"]["extra_lesson_paise"] = 30000
+        courses["car"]["extra_lesson_paise"] = 55000
+        reply = reply_to_message("What is the combo discount?", courses=courses, combo_paise=50000)
+        self.assertIn("₹10,500", reply["reply"])
+        reply = reply_to_message("Compare all courses", courses=courses)
+        self.assertIn("Two-Wheeler ₹300", reply["reply"])
+        self.assertIn("Car Learner ₹550", reply["reply"])

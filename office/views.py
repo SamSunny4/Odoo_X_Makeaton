@@ -164,7 +164,7 @@ def _detail_context(
     included = course["included"] if course and learner.stage == Learner.Stage.ENROLLED else 0
     enrolments = learner_enrolments(learner) if learner.stage == Learner.Stage.ENROLLED else []
     enrolment_codes = [item["course_code"] for item in enrolments if item["course_exit"] != Learner.Exit.WITHDRAWN]
-    has_plus_enrolment = any(item["course_code"] == "plus" and item["course_exit"] != Learner.Exit.WITHDRAWN for item in enrolments)
+    has_plus_enrolment = any(item["course_code"] == "plus" and not item["course_exit"] for item in enrolments)
     has_active_enrolment = any(item["course_exit"] == "" for item in enrolments)
     from timetable.services import instructor_choices
 
@@ -646,6 +646,7 @@ def chat(request):
     result = reply_to_message(
         message, state, on_save_lead=save_lead, courses=get_courses(),
         extra_paise=fees["extra_lesson_paise"], cancel_hours=fees["free_cancel_hours"],
+        combo_paise=fees["combo_discount_paise"],
     )
     result["engine"] = "Python guide"
     raw_history = payload.get("history")
@@ -1269,10 +1270,20 @@ def licence_update(request, learner_id):
     record.checked_at = timezone.now()
     record.save()
     if record.test_result == LicenceRecord.TestResult.PASS:
-        close_course_records(learner.pk, Learner.Exit.COMPLETED, actor=request.user)
-        if learner.lessons.filter(purpose="practice", status__in=["booked", "needs_reschedule"]).exists():
+        secondary_plus = learner.enrolments.filter(
+            course_code="plus", is_primary=False
+        ).exclude(course_exit=Learner.Exit.WITHDRAWN).first()
+        if secondary_plus:
+            close_single_course_enrolment(
+                learner.pk, secondary_plus.pk, Learner.Exit.COMPLETED, actor=request.user
+            )
+            practice = learner.lessons.filter(enrolment=secondary_plus)
+        else:
+            close_course_records(learner.pk, Learner.Exit.COMPLETED, actor=request.user)
+            practice = learner.lessons.exclude(enrolment__is_primary=False)
+        if practice.filter(purpose="practice", status__in=["booked", "needs_reschedule"]).exists():
             messages.warning(request, "Test passed — review remaining practice bookings in the timetable.")
-        if learner.course_code != "plus":
+        if not secondary_plus and learner.course_code != "plus":
             from timetable.services import _credit_totals
             unused = _credit_totals(learner)["unused"]
             if unused > 0:

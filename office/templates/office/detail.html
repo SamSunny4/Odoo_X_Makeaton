@@ -45,7 +45,7 @@
     {% if is_admin and learner.course_exit != "withdrawn" %}<a href="{% url 'learn' learner.pk %}#family">Parent link</a>{% endif %}
     <a href="{% url 'lesson_card' learner.pk %}">Lesson card</a>
     <a href="{% url 'statement' learner.pk %}">Itemised bill</a>
-    {% if learner.stage == 'enrolled' and not learner.course_exit %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
+    {% if has_active_enrolment %}<a href="{% url 'slots' learner.pk %}">Find lesson times</a>{% endif %}
     {% if is_admin and learner.stage == 'trial' and not learner.course_exit %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=trial">Book free trial</a>{% endif %}
     {% if learner.stage == 'enrolled' and learner.course_exit != 'withdrawn' and has_plus_enrolment and licence.test_result != 'pass' %}<a class="btn" href="{% url 'slots' learner.pk %}?purpose=test">Reserve familiar test car</a>{% endif %}
     {% if is_admin %}
@@ -146,7 +146,11 @@
                 <td>
                   <div class="office-actions">
                     {% if item.course_exit != 'withdrawn' %}
-                      <a class="btn office-btn-secondary office-btn-sm" href="{% url 'slots' learner.pk %}?course={{ item.course_code }}">Find times</a>
+                      {% if item.course_exit == 'completed' %}
+                        <a class="btn office-btn-secondary office-btn-sm" href="{% url 'certificate' learner.pk %}?course={{ item.course_code }}">Certificate</a>
+                      {% else %}
+                        <a class="btn office-btn-secondary office-btn-sm" href="{% url 'slots' learner.pk %}?course={{ item.course_code }}">Find times</a>
+                      {% endif %}
                       <a class="btn office-btn-secondary office-btn-sm" href="{% url 'lesson_card' learner.pk %}?course={{ item.course_code }}">Lesson card</a>
                     {% endif %}
                     {% if is_admin and item.upgrade_quote %}

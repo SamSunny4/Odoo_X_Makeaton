@@ -49,7 +49,7 @@ def save_photo(learner, data):
 @transaction.atomic
 def end_course(learner_id, reason, *, keep_photo=False):
     learner = Learner.objects.select_for_update().get(pk=learner_id)
-    if not learner.course_exit:
+    if not learner.course_exit or reason == Learner.Exit.WITHDRAWN:
         learner.course_exit = reason
         learner.save(update_fields=["course_exit"])
     if not keep_photo:
